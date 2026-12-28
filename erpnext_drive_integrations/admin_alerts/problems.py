@@ -124,7 +124,7 @@ def _write_fault(application, what, code, tell, page, may_open):
     else:
         name = frappe.get_doc({
             'severity': 'warning', **{k: v for k, v in values.items() if k != '_seen'}, 'doctype': api.DOCTYPE, 'alert_key': f'problem:{number}',
-            'source': application, 'status': 'Open', 'link': page + number, 'first_seen': now, 'repeat_count': 1, 'problem': number, 'fault': fault,
+            'source': application, 'status': 'Open', 'link': page + number if page else '', 'first_seen': now, 'repeat_count': 1, 'problem': number, 'fault': fault,
             'earlier': earlier[0] if earlier else None, 'people': '[]', 'waiting_since': now}).insert(ignore_permissions=True).name
     if mail:
         api.notify(frappe.get_doc(api.DOCTYPE, name))
@@ -134,7 +134,7 @@ def _write_fault(application, what, code, tell, page, may_open):
 def raise_fault(application, what, code, tell, page, may_open=lambda: True):
     """A fault that PCs report by themselves (fault_logs): one open number for each kind, as `raise_problem`, but nobody is told when it is
     solved. `tell(number)`, under the series' lock, keeps the report and answers {title, detail, severity}; a problem that turns critical is mailed
-    once. `page` + the number is where its log stands. A fault without an open number
+    once. `page` + the number is where its log stands ('': nowhere). A fault without an open number
     gets one only when `may_open()` says so, else ''. None when nothing could be written; then nothing of the report was kept either."""
     if application not in APPLICATIONS:
         raise ValueError('no such application')

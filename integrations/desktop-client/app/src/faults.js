@@ -11,7 +11,11 @@ const path = require('node:path');
 
 const CALL = '/api/method/erpnext_drive_integrations.fault_logs.api.report';
 const MINUTE = 60000, BEFORE = 10 * MINUTE, HOUR = 60 * MINUTE, WEEK = 7 * 24 * HOUR;
-const EVENTS = 200, KEPT = 20, AN_HOUR = 6, AGAIN = 10 * MINUTE, SIZE = 32 * 1024;
+const EVENTS = 200, KEPT = 20, AGAIN = 10 * MINUTE, SIZE = 32 * 1024;
+// Reports an hour and a day, for each class by itself, as the ERP counts them: a website that hangs all day keeps no frozen screen away.
+const ALLOWED = { serious: [6, 30], other: [6, 30], website: [2, 6] };
+const SERIOUS = new Set(['screen_frozen', 'program_crashed', 'start_failed', 'sign_in_failed', 'update_failed']), ORDER = ['serious', 'other', 'website'];
+const classOf = r => (SERIOUS.has(r.kind) ? 'serious' : r.part === 'browser' ? 'website' : 'other');
 const TRIES = [1, 5, 15, 60].map(n => n * MINUTE);
 const BEAT = 5000, STOOD = 30000, ASLEEP = 10 * MINUTE;      // the main process stood still for so long; longer than ASLEEP was a sleep
 const DROPS = 5, DROPS_IN = 30 * MINUTE;
@@ -70,7 +74,7 @@ function post(origin, body, done) {
 }
 
 class Faults {
-  #events = []; #queue = []; #sent = []; #drops = []; #last = new Map(); #tries = 0; #timer = null; #busy = false; #beatAt = 0; #beat = null; #woke = -Infinity; #held = 0; #offer = '';
+  #events = []; #queue = []; #sent = []; #drops = []; #last = new Map(); #tries = 0; #timer = null; #busy = false; #beatAt = 0; #beat = null; #woke = -Infinity; #held = 0; #held_back = new Map(); #offer = '';
   // {data, version, origin ('' without a server), now, up, write(file, text) -> whether, read(file), post, memory() -> {total_mb, free_mb, app_mb}, sign(sha) -> Promise of {signature, machine_key} or null, mode() -> 'work' or 'none'}
   constructor(start) {
     Object.assign(this, { post, sign: async () => null, mode: () => 'none', memory: () => ({ total_mb: whole(os.totalmem() / 2 ** 20, 2 ** 31 - 1), free_mb: whole(os.freemem() / 2 ** 20, 2 ** 31 - 1) }) }, start);
@@ -81,7 +85,7 @@ class Faults {
     try {
       const kept = JSON.parse(this.read(this.file, 1 << 20) || '{}');
       if (Array.isArray(kept.queue)) this.#queue = kept.queue.filter(r => r && /^[0-9a-f]{32}$/.test(r.id) && Number.isFinite(r.at)).slice(-KEPT);
-      if (Array.isArray(kept.sent)) this.#sent = kept.sent.filter(Number.isFinite);
+      if (Array.isArray(kept.sent)) this.#sent = kept.sent.filter(x => Array.isArray(x) && ALLOWED[x[0]] && Number.isFinite(x[1]));
       if (typeof kept.offer === 'string') this.#offer = kept.offer;
     } catch { /* damaged: nothing waits */ }
   }
@@ -109,7 +113,8 @@ class Faults {
     if (memory) report.mem = this.memory();
     this.#last.set(key, { at, id: report.id, again: 0 });
     this.#queue.push(report);
-    if (this.#queue.length > KEPT) this.#queue.shift();
+    // Too many wait: the oldest of the least serious class goes.
+    if (this.#queue.length > KEPT) { const least = ORDER.findLast(c => this.#queue.some(r => classOf(r) === c)); this.#queue.splice(this.#queue.findIndex(r => classOf(r) === least), 1); }
     this.#keep();
     this.soon();
   }
@@ -171,6 +176,11 @@ class Faults {
 
   // Something changed for the better (the private network is there, the PC was approved): try at once.
   soon() { this.#tries = 0; this.#plan(0); }
+  // When this class may send again, by our own count.
+  #free(of, now) {
+    const mine = this.#sent.filter(x => x[0] === of).map(x => x[1]), hour = mine.filter(t => now - t < HOUR), [anHour, aDay] = ALLOWED[of];
+    return Math.max(now, hour.length >= anHour ? hour[hour.length - anHour] + HOUR : 0, mine.length >= aDay ? mine[mine.length - aDay] + 24 * HOUR : 0);
+  }
   #plan(ms) { clearTimeout(this.#timer); if (this.#queue.length && !this.ending) { this.#timer = setTimeout(() => this.send(), ms); if (this.#timer.unref) this.#timer.unref(); } }
 
   async send() {
@@ -185,10 +195,12 @@ class Faults {
   async #one() {
     const now = this.now(), fresh = r => Math.abs(now - r.at) <= WEEK, kept = this.#queue.filter(fresh);
     if (kept.length !== this.#queue.length) { this.#queue = kept; this.#keep(); }
-    const report = this.#queue[0];
-    if (!report) return 0;
-    this.#sent = this.#sent.filter(t => now - t >= 0 && now - t < HOUR);
-    if (this.#sent.length >= AN_HOUR) return HOUR - (now - this.#sent[0]);
+    if (!this.#queue.length) return 0;
+    this.#sent = this.#sent.filter(([, t]) => now - t >= 0 && now - t < 24 * HOUR);
+    // The most serious first, then the oldest; one that the ERP refused for now, or whose class has used its allowance, lets the others pass.
+    const when = r => Math.max(this.#free(classOf(r), now), this.#held_back.get(r.id) || 0);
+    const report = ORDER.flatMap(c => this.#queue.filter(r => classOf(r) === c)).find(r => when(r) <= now);
+    if (!report) return Math.max(1000, Math.min(...this.#queue.map(when)) - now);
     // Which PC we are, the node says with its answer; the first one is for nothing else.
     this.machine ??= ((await this.sign(sha256(''))) || {}).machine_key;
     if (!this.machine) return this.#later();
@@ -203,12 +215,12 @@ class Faults {
     const [status, code] = await new Promise(done => this.post(this.origin, JSON.stringify({ report: text, signature: signed.signature }), (...said) => done(said)));
     if ((status === 200 && code === 'ok') || DONE.has(code)) {
       this.#queue = this.#queue.filter(r => r.id !== report.id);
-      if (status === 200) this.#sent.push(now);
+      if (status === 200) this.#sent.push([classOf(report), now]);
       this.#tries = 0;
       this.#keep();
       return 0;
     }
-    if (status === 429) return HOUR;
+    if (status === 429) { this.#held_back.set(report.id, now + HOUR); return 0; }      // this one waits an hour; the next may go
     if (code === 'not_known') { this.machine = undefined; return HOUR; }      // not approved any more, or not yet
     return this.#later();
   }

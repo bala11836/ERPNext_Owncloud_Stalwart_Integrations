@@ -80,6 +80,47 @@ test('six an hour, twenty kept, a week at most', async () => {
   assert.equal(f.waiting, 0);
 });
 
+test('the most serious goes first and is dropped last', async () => {
+  const { f, goes, report } = make(), kinds = () => JSON.parse(fs.readFileSync(f.file, 'utf8')).queue.map(r => `${r.kind} ${r.part}`);
+  f.happened('page_hung', 'browser'); f.happened('page_hung', 'desk'); f.happened('screen_frozen', 'screen');
+  for (let i = 0; i < 25; i++) f.happened('page_crashed', 'p' + i);
+  assert.equal(f.waiting, 20);
+  assert.ok(kinds().includes('screen_frozen screen') && !kinds().includes('page_hung browser') && kinds().includes('page_crashed p24'));
+  await goes(); await goes();
+  assert.equal(report(0).kind, 'screen_frozen');
+});
+
+test('a report that is refused for now lets the next one pass', async () => {
+  const { f, sent, goes, pass, report } = make({ answers: [[429, 'too_many'], [200, 'ok'], [200, 'ok']] });
+  f.happened('start_failed', 'start'); f.happened('screen_frozen', 'screen');
+  await goes(); await goes();
+  assert.deepEqual([report(0).kind, report(1).kind, f.waiting], ['start_failed', 'screen_frozen', 1]);
+  await goes();
+  assert.equal(sent.length, 2);      // it waits its hour
+  pass(61 * MIN); await goes();
+  assert.deepEqual([report(2).kind, f.waiting], ['start_failed', 0]);
+});
+
+test('a website that hangs all day keeps no frozen screen away', async () => {
+  const { f, sent, goes, pass } = make();
+  for (let m = 0; m < 20 * 60; m += 11) {
+    f.happened('page_hung', 'browser');
+    if (m === 660) f.happened('screen_frozen', 'screen');
+    await goes(); await goes();
+    if (m === 660) assert.ok(sent.some(s => JSON.parse(s.report).kind === 'screen_frozen'), 'at once');
+    pass(11 * MIN);
+  }
+  const of = part => sent.filter(s => JSON.parse(s.report).part === part).length;
+  assert.deepEqual([of('browser'), of('screen')], [6, 1]);
+});
+
+test('the classes and allowances are the ERP\'s own', () => {
+  const rules = fs.readFileSync(path.join(__dirname, '../../../../../erpnext_drive_integrations/fault_logs/rules.py'), 'utf8'), ours = fs.readFileSync(path.join(__dirname, '../../src/faults.js'), 'utf8');
+  for (const m of /ALLOWED = \{(.*)\}/.exec(rules)[1].matchAll(/'(\w+)': \((\d+), (\d+)/g)) assert.ok(ours.includes(`${m[1]}: [${m[2]}, ${m[3]}]`), m[0]);
+  const kinds = [.../^SERIOUS = \{(.*)\}/m.exec(rules)[1].matchAll(/'(\w+)'/g)].map(m => m[1]);
+  assert.deepEqual([.../SERIOUS = new Set\(\[(.*?)\]/.exec(ours)[1].matchAll(/'(\w+)'/g)].map(m => m[1]).sort(), kinds.sort());
+});
+
 test('without a network it stays on the disk and goes after the next start', async () => {
   const one = make({ answers: [[0, '']] });
   one.f.slow('desk'); await one.goes();
@@ -176,7 +217,7 @@ test('the network drops again and again; an update that did not come up is told 
 
 test('a damaged file, a full disk and a server that is not there stop nothing', async () => {
   const data = fs.mkdtempSync(path.join(os.tmpdir(), 'wc-faults-'));
-  for (const bad of ['{', 'null', '[]', '{"queue":[1,{"id":"x"}],"sent":["a"]}']) { fs.writeFileSync(path.join(data, 'faults.json'), bad); assert.equal(make({ data }).f.waiting, 0); }
+  for (const bad of ['{', 'null', '[]', '{"queue":[1,{"id":"x"}],"sent":["a",["x",1],["serious"]]}']) { fs.writeFileSync(path.join(data, 'faults.json'), bad); assert.equal(make({ data }).f.waiting, 0); }
   const { f, sent, goes } = make({ over: { write: () => false } });
   f.slow('desk'); await goes();
   assert.equal(sent.length, 1);

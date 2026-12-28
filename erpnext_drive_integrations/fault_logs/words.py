@@ -18,6 +18,8 @@ SHOW, TITLE, EMPTY = 'Show log', 'Log', 'The log was deleted.'
 ONLY = f'{GUEST}: only that it hung is reported.'
 MEMORY = '{free} of {total} MB memory free'
 AGAIN = '{count} more times'
+BY_PC = 'Written by the PC'          # before a technical line
+CAPPED, CAPPED_DETAIL = 'Too many reports from {pcs}', 'Last {when}, from {pc}. The rest waits on the PCs.'
 
 
 def title(kind, part, client, pcs):
@@ -41,9 +43,13 @@ def detail(first, last, version, before):
     return text
 
 
+def capped(client, pc, now):
+    return {'title': CAPPED.format(pcs=ON[client][1]), 'detail': CAPPED_DETAIL.format(when=f'{_day(now)} {now:%H:%M}', pc=pc), 'severity': 'warning'}
+
+
 def said(code, inside=False):
     text = rules.EVENTS[code][0]
-    return (text[0].lower() + text[1:] if inside and text[0] != '{' else text).format(guest=GUEST)
+    return text[0].lower() + text[1:] if inside else text
 
 
 def event(entry):

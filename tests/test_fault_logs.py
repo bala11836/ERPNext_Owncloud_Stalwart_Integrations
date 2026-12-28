@@ -3,14 +3,17 @@
 The real rules, service, call, problems and mail decision on a fake database in memory; the PCs' keys and signatures are real.
 Written with AI assistance (Claude).
 """
+import contextlib
 import datetime
 import hashlib
 import importlib
 import json
 import re
 import shutil
+import sqlite3
 import subprocess
 import sys
+import time
 import types
 import unittest
 from pathlib import Path
@@ -34,14 +37,15 @@ class Row(dict):
 
 class Database:
     def __init__(self):
-        self.rows, self.series, self.log = {}, 0, []
+        self.rows, self.series, self.log = {}, {}, []
 
     def find(self, doctype, filters):
         filters = {'name': filters} if isinstance(filters, str) else filters or {}
 
         def fits(have, want):
             if isinstance(want, list):
-                return {'>=': lambda: have >= want[1], '<': lambda: have < want[1]}[want[0]]()
+                return {'>=': lambda: have >= want[1], '<': lambda: have < want[1], '>': lambda: have > want[1], '!=': lambda: have != want[1],
+                        'is': lambda: have is not None}[want[0]]()
             return have == want
         return [r for r in self.rows.get(doctype, {}).values() if all(fits(r.get(k), v) for k, v in filters.items())]
 
@@ -55,16 +59,27 @@ class Database:
         return Row({f: found[0].get(f) for f in fields}) if as_dict else found[0].get(fields)
 
     def set_value(self, doctype, name, values, update_modified=True):
-        self.rows[doctype][name].update(values)
+        for row in self.find(doctype, name):
+            row.update(values)
 
     def delete(self, doctype, filters):
         for row in self.find(doctype, filters):
             del self.rows[doctype][row['name']]
 
     def sql(self, query, values):
-        if query.startswith('UPDATE'):
-            self.series += 1
-        return ((self.series,),)
+        if '`tabSeries`' in query:
+            if query.startswith('UPDATE'):
+                self.series[values[0]] = self.series.get(values[0], 0) + 1
+            return ((self.series.get(values[0], 0),),)
+        self.log.append(query)
+        with contextlib.closing(sqlite3.connect(':memory:')) as real:          # the real statement on a real table
+            return self.ask(real, query, values)
+
+    def ask(self, real, query, values):
+        names = ('problem', 'pc', 'fault_at', 'fault_kind', 'client', 'again')
+        real.execute(f'CREATE TABLE `tab{RECORD}` ({", ".join(names)})')
+        real.executemany(f'INSERT INTO `tab{RECORD}` VALUES (?, ?, ?, ?, ?, ?)', [[str(r[n]) if n == 'fault_at' else r[n] for n in names] for r in self.find(RECORD, {})])
+        return real.execute(query.replace('%s', '?'), [str(v) if isinstance(v, datetime.datetime) else v for v in values]).fetchall()
 
     def commit(self):
         self.log.append('commit')
@@ -94,6 +109,7 @@ class Base(unittest.TestCase):
         f, utils, limiter, model = (types.ModuleType(n) for n in ('frappe', 'frappe.utils', 'frappe.rate_limiter', 'frappe.model'))
         f.conf, f.db, f.errors = {'host_name': ORIGIN}, self.db, []
         f.local = types.SimpleNamespace(response={})
+        f._, f.PageDoesNotExistError = str, LookupError
         f.PermissionError, f.QueryDeadlockError = PermissionError, RuntimeError
         f.whitelist = lambda **kw: lambda fn: setattr(fn, 'how', kw) or fn
         f.get_doc = lambda a, b=None: Doc(a) if isinstance(a, dict) else Doc(self.db.rows[a][b])
@@ -102,11 +118,13 @@ class Base(unittest.TestCase):
         def get_all(doctype, filters=None, fields=None, pluck=None, order_by='', limit=None, limit_page_length=0):
             by, _, way = order_by.partition(' ')
             found = sorted(self.db.find(doctype, filters), key=lambda r: str(r.get(by)), reverse=way == 'desc')
-            return [r.get(pluck) if pluck else Row({k: r.get(k) for k in fields}) for r in found]
+            most = limit_page_length or limit or len(found)
+            return [r.get(pluck) if pluck else Row({k: r.get(k) for k in fields}) for r in found[:most]]
         f.get_all = get_all
         f.cache = types.SimpleNamespace(make_key=lambda k: k, expire=lambda *_: None,
                                         incr=lambda k: self.counts.__setitem__(k, self.counts.get(k, 0) + 1) or self.counts[k])
-        utils.now_datetime, utils.get_datetime = lambda: self.at, lambda v: v
+        utils.now_datetime = lambda: self.at
+        utils.get_datetime = lambda v: datetime.datetime.fromisoformat(v) if isinstance(v, str) else v
         utils.add_days = utils.escape_html = utils.get_url = lambda *a: a[0]
         f.utils = utils
         limiter.rate_limit = lambda **_: lambda fn: fn
@@ -183,25 +201,72 @@ class WhoMaySend(Base):
         other = self.text(client='thin', name='thinclient-2', machine_key=None)     # it speaks for itself only
         self.assertEqual(self.call(report=other, key=public, signature=self.sign(other, 'thinclient-1')), ('not_known', 403))
 
-    def test_a_thin_client_with_its_ticket(self):
+    def tickets(self):
         from erpnext_drive_integrations.thinclient_sessions import rules as sessions
         api = types.ModuleType('api')
         api._key, api.settings = lambda: b'k' * 32, lambda: {'ticket_max_hours': 24}
-        import time
-        session = '1' * 32
+        for change in (mock.patch.dict(sys.modules, {f'{APP}.thinclient_sessions.api': api}),
+                       mock.patch.object(sys.modules[f'{APP}.thinclient_sessions'], 'api', api, create=True)):
+            change.start()
+            self.addCleanup(change.stop)
+        self.session = '1' * 32
         try:
-            sessions.check_request('work', session, 'thinclient-1')
+            sessions.check_request('work', self.session, 'thinclient-1')
         except sessions.Refused:
-            session = '11111111-1111-4111-8111-111111111111'
-        make = lambda age: sessions.make_ticket(b'k' * 32, session, 'ravi@example.com', 'work', 'thinclient-1', 'Asia/Kolkata', time.time() - age)
-        text = self.text(client='thin', name='thinclient-1', machine_key=None)
-        with mock.patch.dict(sys.modules, {f'{APP}.thinclient_sessions.api': api}), mock.patch.object(sys.modules[f'{APP}.thinclient_sessions'], 'api', api, create=True):
-            self.assertEqual(self.call(report=text, ticket=make(0)), ('ok', 200))
-            self.assertNotIn('ravi', json.dumps(self.reports(), default=str))
-            for bad in (make(90000), make(0)[:-2] + 'xx', '', 5):
-                self.assertEqual(self.call(report=self.text(client='thin', name='thinclient-1', machine_key=None), ticket=bad), ('not_known', 403))
-            self.assertEqual(self.call(report=self.text(client='thin', name='thinclient-9', machine_key=None), ticket=make(0)), ('not_known', 403))
-            self.assertEqual(self.call(report=self.text(), ticket=make(0)), ('not_known', 403))
+            self.session = '11111111-1111-4111-8111-111111111111'
+        return lambda name='thinclient-1', age=0, user='ravi@example.com': sessions.make_ticket(b'k' * 32, self.session, user, 'work', name, 'Asia/Kolkata', time.time() - age)
+
+    def opened(self, proof, name='thinclient-1', user='ravi@example.com'):
+        self.db.rows['Thin Client Session'] = {self.session: Row(name=self.session, user=user, device=name, proof=proof)}
+
+    def by_ticket(self, ticket, name='thinclient-1', **changes):
+        return self.call(report=self.text(client='thin', name=name, machine_key=None, **changes), ticket=ticket)
+
+    def test_a_ticket_counts_when_the_thin_client_opened_the_session_itself(self):
+        make = self.tickets()
+        self.opened('TPM')
+        self.assertEqual(self.by_ticket(make(), tech=[{'s': 1, 'f': 'kernel', 't': GOOD['kernel']}]), ('ok', 200))
+        self.assertNotIn('ravi', json.dumps(self.reports(), default=str) + str(self.counts))
+        self.assertEqual(self.reports()[0]['tech'], '[]')         # a person's word, not the PC's
+        for bad in (make(age=90000), make()[:-2] + 'xx', '', 5):
+            self.assertEqual(self.by_ticket(bad), ('not_known', 403))
+        self.assertEqual(self.by_ticket(make(), 'thinclient-9'), ('not_known', 403))
+        self.assertEqual(self.call(report=self.text(), ticket=make()), ('not_known', 403))
+
+    def test_a_ticket_alone_proves_no_thin_client(self):
+        make = self.tickets()
+        self.assertEqual(self.by_ticket(make()), ('not_known', 403))                 # no session on record
+        for session in ({'proof': None}, {'proof': 'none'}, {'proof': 'TPM', 'name': 'thinclient-2'}, {'proof': 'TPM', 'user': 'meena@example.com'}):
+            self.opened(**session)
+            self.assertEqual(self.by_ticket(make()), ('not_known', 403), session)
+        self.assertEqual((self.reports(), self.counts), ([], {}))
+        public = self.add_thin('thinclient-1')         # a thin client of that name is approved now
+        self.assertEqual(self.by_ticket(make()), ('ok', 200))
+        self.db.rows['Thin Client Key'][public]['valid_until'] = datetime.datetime(2026, 1, 1)
+        self.assertEqual(self.by_ticket(make()), ('not_known', 403))
+
+    def test_one_person_cannot_use_many_names(self):
+        make, said = self.tickets(), []
+        for n in range(20):
+            self.add_thin(f'thinclient-{n}')
+            said.append(self.by_ticket(make(f'thinclient-{n}'), f'thinclient-{n}', kind='screen_frozen', part='screen', version=f'v{n}')[0])
+        self.assertEqual(said, ['ok'] * 5 + ['too_many'] * 15)
+
+    def test_an_approval_that_ran_out(self):
+        row, today = self.db.rows['Windows Client']['1' * 32], datetime.datetime.now(datetime.timezone.utc).date()
+        for until, answer in ((today, 'ok'), (str(today), 'ok'), (None, 'ok'), (today - datetime.timedelta(days=1), 'not_known'), (str(today - datetime.timedelta(days=1)), 'not_known')):
+            row['until'] = until
+            self.assertEqual(self.send()[0], answer, until)
+
+    def test_another_call_in_the_body_is_refused(self):
+        guard = importlib.import_module(f'{APP}.portal.guard')
+        for form, refused in (({}, False), ({'report': 'x', 'cmd': 'frappe.ping'}, True)):      # Frappe runs `cmd` on any path; this stands before it on every one
+            self.frappe.form_dict, self.frappe.throw = form, mock.Mock()
+            guard.refuse_rpc_cmd()
+            self.assertEqual(self.frappe.throw.called, refused)
+        self.assertIn('erpnext_drive_integrations.portal.guard.refuse_rpc_cmd', (ROOT / APP / 'portal/hooks.py').read_text(encoding='utf-8'))
+        text = self.text()
+        self.assertEqual(self.call(report=text, signature=self.sign(text, 'wc-1'), cmd='frappe.ping'), ('bad_request', 400))
 
     def test_strangers_all_get_the_same_answer_and_leave_nothing(self):
         text = self.text()
@@ -249,8 +314,8 @@ class TheForm(Base):
         self.assertEqual(self.call(report=text, signature=self.sign(text, 'wc-1')), ('too_big', 400))
 
     def test_the_largest_report_fits(self):
-        line = 'i915 0000:00:02.0: [drm] ' + 'GPU HANG ' * 19
-        self.assertEqual(self.send(log=[{'s': 600, 'e': 'private_network_back', 'n': 2147483647}] * 200, tech=[{'s': 600, 'f': 'kernel', 't': line[:200]}] * 40,
+        line = MORE['kernel'][7]
+        self.assertEqual(self.send(log=[{'s': 600, 'e': 'private_network_back', 'n': 2147483647}] * 200, tech=[{'s': 600, 'f': 'kernel', 't': line}] * 40,
                                    mem={'total_mb': 9, 'free_mb': 1, 'app_mb': 1}), ('ok', 200))
         self.assertEqual(len(json.loads(self.reports()[0]['tech'])), 40)
 
@@ -267,6 +332,16 @@ class TheForm(Base):
 
     def test_a_limit_for_each_pc(self):
         self.assertEqual([self.send()[0] for _ in range(8)], ['ok'] * 6 + ['too_many'] * 2)
+        self.assertEqual([p['title'] for p in self.problems()][1:], ['Problem WINDOWS-2: Too many reports from Windows PCs'])
+        self.assertEqual([p['detail'] for p in self.problems()][1:], ['Last 28 December 21:10, from wc-1. The rest waits on the PCs.'])
+        self.assertEqual(self.problems()[1]['repeat_count'], 1)          # said once an hour, however many come
+
+    def test_the_word_about_a_limit_is_kept_although_the_pc_is_refused(self):
+        for _ in range(6):
+            self.send()
+        self.db.log.clear()
+        self.assertEqual(self.send()[0], 'too_many')
+        self.assertEqual((self.db.log[-1], len(self.problems())), ('commit', 2))
         self.assertEqual(self.send(2), ('ok', 200))
         for _ in range(24):
             self.at += datetime.timedelta(minutes=10)
@@ -280,7 +355,7 @@ class TheForm(Base):
             self.at = NOW.replace(hour=1 + 2 * n)
             said.append(self.send(kind='screen_frozen', part='screen', again=9999, version=f'9.{n}')[0])
         self.assertEqual(said, ['ok'] * 5 + ['too_many'] * 3)
-        self.assertEqual((len(self.problems()), len(self.reports()), len(self.mails)), (5, 5, 5))
+        self.assertEqual((len(self.problems()), len(self.reports()), len(self.mails)), (6, 5, 5))        # and the one that says so
         self.at = NOW.replace(hour=20)
         self.assertEqual(self.send(kind='screen_frozen', part='screen', version='9.0')[0], 'ok')      # an open one goes on counting, without a mail
         self.assertEqual((self.problems()[0]['repeat_count'], len(self.mails)), (2, 5))
@@ -289,7 +364,16 @@ class TheForm(Base):
         for n in range(5, 10):
             self.add_windows(n)
         said = [self.send(pc, version=f'{pc}.{n}')[0] for pc in range(1, 10) for n in range(3)]
-        self.assertEqual((said.count('ok'), len(self.problems())), (20, 20))
+        self.assertEqual((said.count('ok'), len(self.problems())), (20, 21))
+
+    def test_a_website_that_hangs_all_day_keeps_no_serious_fault_away(self):
+        said = []
+        for minute in range(0, 1200, 20):
+            self.at = NOW.replace(hour=0, minute=0) + datetime.timedelta(minutes=minute)
+            said.append(self.send(part='browser')[0])
+        self.assertEqual(said.count('ok'), 6)
+        self.assertEqual(self.send(kind='screen_frozen', part='screen')[0], 'ok')
+        self.assertEqual(self.send(part='desk')[0], 'ok')
 
     def test_a_server_that_cannot_write_says_so_and_keeps_nothing_half(self):
         self.service.told = lambda *_: 1 / 0
@@ -309,8 +393,21 @@ PLANTED = {
     'title': "title 'Notice to Meena'", 'website': 'https://bank.example.org/login?acc=1', 'site name': 'bank.example.org', 'mail address': 'ravi@example.com',
     'network address': '192.168.1.20', 'network card': '3c:22:fb:10:aa:01', 'ipv6': 'fe80:0:1:2:3:4:5:6', 'phone': '+91 98480 22338', 'card': '4111 1111 1111 1111',
     'other script': 'రవి', 'serial': 'SerialNumber: 0123', 'passkey': 'passkey of Ravi', 'network name': 'SSID OfficeWifi'}
-LINES = {'kernel': 'i915 0000:00:02.0: [drm] GPU HANG {}', 'window': '00:01:02.123 [ERROR] [wlr] [backend/drm/atomic.c:79] {}',
-         'graphics': '[1:1:1228/203712.123456:ERROR:gpu_watchdog_thread.cc(456)] {}', 'browser': '[1:1:1228/2037.1:ERROR:child_process_host.cc(4)] {}'}
+GOOD = {'kernel': 'i915 0000:00:02.0: [drm] GPU HANG: ecode 9:1:85dffffb, in chrome [1234]',
+        'window': '00:01:02.123 [ERROR] [wlr] [backend/drm/atomic.c:79] connector HDMI-A-1: Atomic commit failed: Device or resource busy',
+        'graphics': '[1234:1234:1228/203712.123456:ERROR:gpu_watchdog_thread.cc(456)] The GPU process hung. Terminating after 10000 ms.',
+        'browser': '[1:1:1228/203712.1:ERROR:child_process_launcher_helper.cc(9)] Failed to launch child process'}
+MORE = {'kernel': ['i915 0000:00:02.0: [drm] Resetting chip for stopped heartbeat on rcs0', 'INFO: task chrome:1234 blocked for more than 120 seconds.',
+                   '[drm:amdgpu_job_timedout [amdgpu]] *ERROR* ring gfx_0.0.0 timeout, signaled seq=1234, emitted seq=1236',
+                   'amdgpu 0000:06:00.0: amdgpu: GPU reset begin!', 'i915 0000:00:02.0: [drm] *ERROR* [CRTC:51:pipe A] flip_done timed out',
+                   'watchdog: BUG: soft lockup - CPU#2 stuck for 23s! [chrome:811]', 'rcu: INFO: rcu_preempt self-detected stall on CPU',
+                   'Out of memory: Killed process 1234 (chrome) total-vm:4123456kB, anon-rss:123kB, file-rss:0kB, shmem-rss:4kB, UID:1000 pgtables:512kB oom_score_adj:300',
+                   'usb 1-4.2: reset high-speed USB device number 5 using xhci_hcd', 'usb 1-1: USB disconnect, device number 3',
+                   'I/O error, dev sda, sector 2048 op 0x0:(READ) flags 0x80700 phys_seg 1 prio class 0', 'SQUASHFS error: Unable to read page, block 3f2a, size 1c',
+                   'CPU1: Core temperature above threshold, cpu clock throttled (total events = 12)', 'PM: suspend entry (s2idle)', 'r8169 0000:03:00.0 enp3s0: Link is Down'],
+        'window': ['[ERROR] [cage.c:12] Unable to start the backend'],
+        'graphics': ['[ERROR:gpu_process_host.cc(991)] GPU process exited unexpectedly: exit_code=139', "[ERROR:gpu_process_host.cc(9)] GPU process isn't usable. Goodbye."],
+        'browser': ['[ERROR:zygote_communication_linux.cc(4)] Failed to send GetTerminationStatus message to zygote']}
 
 
 class NeverSent(Base):
@@ -324,16 +421,37 @@ class NeverSent(Base):
             self.assertNotIn(text, self.kept(), what)
         self.assertEqual({e['e'] for r in self.reports() for e in json.loads(r['log'])}, {'other'})
 
-    def test_each_kind_planted_in_the_technical_lines(self):
+    def test_whole_sentences_only(self):
         from erpnext_drive_integrations.fault_logs import tech
-        for source, line in LINES.items():
-            self.assertTrue(tech.clean(source, line.format('Terminating after 10000 ms')), source)
-            for what, text in PLANTED.items():
-                self.assertIsNone(tech.clean(source, line.format(text)), (source, what))
+        self.assertEqual({len(f) for f in (tech.FORMS, tech.SENTENCES, GOOD, MORE)}, {4})
+        for source in GOOD:
+            for line in (GOOD[source], *MORE[source]):
+                self.assertEqual(tech.clean(source, line), line)
+                self.assertEqual(tech.clean(source, tech.clean(source, line)), line)          # cleaned twice is the same
+                for text in (*PLANTED.values(), 'Ravi', 'drm Ravi Kumar was shown his salary letter', 'salary', 'please pay', '9848022338', 'Deccan'):
+                    for planted in (f'{line} {text}', f'{text} {line}', f'{line}: {text}', line.replace(' ', f' {text} ', 1), line[:-3] + text,
+                                    re.sub(r'\d+', lambda _: text, line, count=1), line.replace('chrome', text) if 'chrome' in line else text):
+                        if planted != line:
+                            self.assertIsNone(tech.clean(source, planted), planted)
+        for line in ('drm Ravi Kumar was shown his salary letter', 'drm the letter of Meena', 'i915 hello', 'PM: Ravi'):        # the review's own
+            self.assertIsNone(tech.clean('kernel', line))
         for text in PLANTED.values():
             self.counts.clear()
-            self.assertEqual(self.send(tech=[{'s': 5, 'f': f, 't': t.format(text)} for f, t in LINES.items()])[0], 'ok')
+            self.assertEqual(self.send(tech=[{'s': 5, 'f': f, 't': f'{t} {text}'} for f, t in GOOD.items()])[0], 'ok')
         self.assertEqual({r['tech'] for r in self.reports()}, {'[]'})
+
+    def test_a_long_line_is_left_out_before_any_form_looks_at_it(self):
+        from erpnext_drive_integrations.fault_logs import tech
+        looks = mock.Mock()
+        with mock.patch.dict(tech.FORMS, {'kernel': [looks]}):
+            self.assertIsNone(tech.clean('kernel', 'x' * 401))
+            self.assertIsNone(tech.clean('kernel', ' ' * 401))
+        looks.fullmatch.assert_not_called()
+        began = time.perf_counter()
+        for source in tech.FORMS:
+            for text in ('9' * 200, 'a1' * 100, '[1:1:' + '9' * 190, 'usb 1-1' + '.1' * 90, 'chrome invoked oom-killer: gfp_mask=0x1(GFP' + '_' * 150, '[drm] ' * 33):
+                tech.clean(source, text)
+        self.assertLess(time.perf_counter() - began, 0.5)
 
     def test_each_kind_planted_in_every_other_field(self):
         for what, text in PLANTED.items():
@@ -348,26 +466,35 @@ class NeverSent(Base):
 
     def test_sources_that_are_left_out(self):
         from erpnext_drive_integrations.fault_logs import tech
-        for source, line in (('console', LINES['kernel'].format('')), ('browser', '[1:1:1228/2037.1:INFO:CONSOLE(4)] hello'), ('browser', '[1:1:1228/2037.1:ERROR:ssl_client_socket_impl.cc(9)] handshake failed'),
+        for source, line in (('console', GOOD['kernel']), ('browser', '[1:1:1228/2037.1:INFO:CONSOLE(4)] hello'), ('browser', '[1:1:1228/2037.1:ERROR:ssl_client_socket_impl.cc(9)] handshake failed'),
                              ('kernel', 'usb 1-2: Product: Ravis phone'), ('kernel', 'audit: type=1400 comm=x'), ('kernel', 'hello'), ('window', 'hello'), ('graphics', 'hello'), ('kernel', None)):
             self.assertIsNone(tech.clean(source, line), line)
-
-    def test_cleaned_once_or_twice_is_the_same(self):
-        from erpnext_drive_integrations.fault_logs import tech
-        for source, line in LINES.items():
-            once = tech.clean(source, line.format('x ' * 150))
-            self.assertLessEqual(len(once), 200)
-            self.assertEqual(tech.clean(source, once), once)
 
     def test_the_rule_for_lines_can_be_carried_alone(self):
         source = (ROOT / APP / 'fault_logs/tech.py').read_text(encoding='utf-8')
         self.assertEqual(re.findall(r'^(?:import|from) .*', source, re.M), ['import re'])
 
     def test_personal_says_only_that_it_hung(self):
-        self.send(mode='personal', part='editor', mem={'free_mb': 77}, log=[{'s': 4, 'e': 'document_opened'}], tech=[{'s': 4, 'f': 'kernel', 't': LINES['kernel'].format('x')}])
+        self.send(mode='personal', part='editor', up_s=1234, mem={'free_mb': 77}, log=[{'s': 4, 'e': 'document_opened'}], tech=[{'s': 4, 'f': 'kernel', 't': GOOD['kernel']}])
         row = self.reports()[0]
-        self.assertEqual((row['part'], row['memory'], row['log'], row['tech']), ('browser', None, '[]', '[]'))
+        self.assertEqual((row['part'], row['up_s'], row['memory'], row['log'], row['tech']), ('browser', 0, None, '[]', '[]'))
         self.assertEqual(self.service.shown('WINDOWS-1')[0]['only'], 'Personal: only that it hung is reported.')
+        for kind in set(self.rules.KINDS) - {'screen_frozen', 'page_hung'}:
+            self.counts.clear()
+            self.assertEqual(self.send(mode='personal', kind=kind)[0], 'bad_request', kind)
+        self.assertEqual(len(self.reports()), 1)
+
+    def test_nothing_of_a_private_session_goes_with_a_later_report(self):
+        began, ended = {'s': 500, 'e': 'personal_started'}, {'s': 60, 'e': 'personal_ended'}
+        rest = [{'s': 550, 'e': 'usb_plugged'}, {'s': 300, 'e': 'tab_opened'}, {'s': 60, 'e': 'file_downloaded'}, {'s': 59, 'e': 'page_slow'}]
+        tech = [{'s': s, 'f': 'kernel', 't': GOOD['kernel']} for s in (400, 60, 10)]
+        for log, kept, lines in (([began, *rest, ended], ['page_slow'], [10]), ([*rest, ended], ['page_slow'], [10]), ([began, *rest], [], []),
+                                 ([began, ended, {'s': 20, 'e': 'personal_started'}, *rest], [], []), ([ended, {'s': 60, 'e': 'personal_started'}, *rest], [], []), (rest, ['usb_plugged', 'tab_opened', 'file_downloaded', 'page_slow'], [400, 60, 10])):
+            self.counts.clear()
+            self.assertEqual(self.send(mode='none', part='desk', log=log, tech=tech)[0], 'ok')
+            row = self.reports()[-1]
+            self.assertEqual(([e['e'] for e in json.loads(row['log'])], [e['s'] for e in json.loads(row['tech'])]), (kept, lines), log)
+            self.assertNotIn('personal', row['log'])
 
 
 class Wiring(unittest.TestCase):
@@ -468,21 +595,44 @@ class WhatTheAdministratorsRead(Base):
 
     def test_the_log(self):
         self.send(again=2, mem={'total_mb': 4096, 'free_mb': 100}, log=[{'s': 0, 'e': 'page_slow'}, {'s': 60, 'e': 'other'}],
-                  tech=[{'s': 30, 'f': 'graphics', 't': LINES['graphics'].format('The GPU process hung.')}])
+                  tech=[{'s': 30, 'f': 'graphics', 't': GOOD['graphics']}])
         shown, = self.service.shown('WINDOWS-1')
         self.assertEqual((shown['pc'], shown['facts']), ('wc-1', 'Work · 2 more times · 100 of 4096 MB memory free'))
-        self.assertEqual(shown['log'], [('21:09:00', 'Something else'), ('21:09:30', 'graphics: [ERROR:gpu_watchdog_thread.cc(456)] The GPU process hung.'), ('21:10:00', 'A page was slow to answer')])
+        self.assertEqual(shown['log'], [('21:09:00', 'Something else'), ('21:09:30', 'Written by the PC: ' + GOOD['graphics']), ('21:10:00', 'A page was slow to answer')])
 
-    def test_the_logs_go_after_the_days_and_the_problem_stays(self):
-        self.send()
+    def test_the_logs_go_after_the_days_and_the_same_report_is_not_taken_again(self):
+        text = self.text(mem={'free_mb': 5}, log=[{'s': 1, 'e': 'page_slow'}], tech=[{'s': 1, 'f': 'kernel', 't': GOOD['kernel']}])
+        body = {'report': text, 'signature': self.sign(text, 'wc-1')}
+        self.assertEqual(self.call(**body)[0], 'ok')
         self.at = NOW + datetime.timedelta(days=29)
         self.service.clean_up()
-        self.assertEqual(len(self.reports()), 1)
+        self.assertEqual(len(self.service.shown('WINDOWS-1')[0]['log']), 2)
         self.at = NOW + datetime.timedelta(days=31)
         self.service.clean_up()
-        self.assertEqual((self.reports(), len(self.problems()), self.service.shown('WINDOWS-1')), ([], 1, []))
+        row, = self.reports()
+        self.assertEqual((row['log'], row['tech'], row['memory'], self.service.shown('WINDOWS-1')), (None, None, None, []))
+        self.assertEqual(self.call(**body), ('ok', 200))                # sent once more: no new fault, and nothing written
+        self.assertEqual((len(self.reports()), self.problems()[0]['repeat_count'], self.problems()[0]['last_seen']), (1, 1, NOW))
+        self.assertEqual(self.send()[0], 'ok')                          # a new one counts beside those without a log
+        self.assertIn('First 28 December 21:10, last 28 January', self.problems()[0]['detail'])
+        self.at = NOW + datetime.timedelta(days=401)
+        self.service.clean_up()
+        self.assertEqual(len(self.reports()), 1)
         hooks = (ROOT / APP / 'hooks.py').read_text(encoding='utf-8')
         self.assertIn('scheduler_events["daily"].append("erpnext_drive_integrations.fault_logs.service.clean_up")', hooks)
+
+    def test_a_problem_with_many_reports_reads_few_of_them(self):
+        self.send()
+        row = self.reports()[0]
+        for n in range(3000):
+            self.db.rows[RECORD][f'x{n}'] = Row(row, name=f'x{n}', report_id=f'x{n}', pc=f'wc-{n % 50}')
+        self.db.log.clear()
+        real, read = self.frappe.get_all, []
+        self.frappe.get_all = lambda *a, **k: read.append(real(*a, **k)) or read[-1]
+        self.assertEqual(self.send(2)[0], 'ok')
+        self.assertLessEqual(sum(len(r) for r in read), 5)
+        self.assertEqual(self.problems()[0]['title'], 'Problem WINDOWS-1: The editor stopped answering on 50 Windows PCs')
+        self.assertTrue(all('COUNT(' in q or 'SUM(' in q for q in self.db.log if q != 'commit'))
 
     def test_the_page_is_for_administrators_and_escapes(self):
         page, screen = ((ROOT / APP / 'www' / n).read_text(encoding='utf-8') for n in ('pc_faults.py', 'pc_faults.html'))
@@ -491,7 +641,7 @@ class WhatTheAdministratorsRead(Base):
         for shown in re.findall(r'{{(.*?)}}', screen):
             self.assertTrue(shown.strip().endswith('| e'), shown)
         self.assertEqual(json.loads((ROOT / APP / 'fault_logs/doctype/pc_fault_report/pc_fault_report.json').read_text(encoding='utf-8'))['permissions'],
-                         [{'role': 'System Manager', 'read': 1, 'delete': 1, 'report': 1}])
+                         [{'role': 'System Manager', 'read': 1, 'report': 1}])          # nobody can make a report go away
 
     def test_every_kind_part_and_event_has_its_words(self):
         self.assertEqual((set(self.words.KINDS), set(self.words.PARTS), set(self.words.MODES)), (set(self.rules.KINDS), set(self.rules.PARTS), set(self.rules.MODES)))
@@ -499,7 +649,7 @@ class WhatTheAdministratorsRead(Base):
         for code, (words, cause) in self.rules.EVENTS.items():
             self.assertRegex(code, r'^[a-z_]{1,40}$')
             self.assertTrue(words and self.words.said(code)[0].isupper() and type(cause) is bool, code)
-        self.assertEqual((self.words.said('personal_started', True), self.words.said('usb_plugged', True)), ('Personal was opened', 'something was plugged in'))
+        self.assertEqual(self.words.said('usb_plugged', True), 'something was plugged in')
         for file in ('events.json', 'words.py'):        # the name of that browser stands in one place
             self.assertEqual((ROOT / APP / 'fault_logs' / file).read_text(encoding='utf-8').count('Personal'), int(file == 'words.py'))
 

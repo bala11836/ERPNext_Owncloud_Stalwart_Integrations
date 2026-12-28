@@ -17,7 +17,8 @@ Written with AI assistance (Claude).
    the last time, the version, and what happened just before when it is the same each time. **Take it** and **Solved** work as for
    [every numbered problem](admin-alerts.md#4-numbered-problems). **Show log** opens the reports.
 5. **A mail at once** goes out only for a serious one. All others are in the daily summary.
-6. **The logs are deleted** after 30 days (setting). The problem stays.
+6. **The logs are deleted** after 30 days (setting). The problem stays. The report's number, kind, PC and time stay 400 days, so the same report sent once more is not a
+   new fault.
 
 ## 2. Logic
 
@@ -25,11 +26,14 @@ Written with AI assistance (Claude).
 |:--|:--|
 | Logs go by themselves when something unusual happens, are analysed, and go to the administrators for review | owner, 28 December 2026: "build a feature for tc and wc to send logs automatically when something unusual happens. also build a mechanism they're analyzed and sent for admin review" |
 | A PC sends **codes**, never a line of its own log: "a second document was opened", with the seconds before the fault. A code the ERP does not know is kept as "something else" | design, 28 December 2026: what is not in the form cannot leak |
-| The only text is up to 40 **technical lines** from the kernel's drivers, the window system and the browser engine's own process and graphics files. A line that could hold anything else is dropped whole, on the PC and again in the ERP | design, 28 December 2026 |
+| The only text is up to 40 **technical lines** from the kernel's drivers, the window system and the browser engine's own process and graphics files. Only whole sentences from a fixed list (`tech.py`) go: free in them are numbers and the names of drivers, plugs, disks and our own programs. Everything else is left out, on the PC and again in the ERP. The log page marks them "Written by the PC" | design, 28 December 2026, after the review of the same day |
 | Never sent: passwords, passkeys, tokens, keys, what was typed, names of files, titles, websites, addresses, page contents, faces, places, or who was signed in | the same, and the standing list of what a phone never sends |
 | Left out as sources, because they can hold titles or addresses: a page's console, the engine's network and history files, the kernel's audit and firewall lines, product and serial lines of USB things, the network manager, sound and print services, Windows' application log | design, 28 December 2026 |
-| From Personal on a thin client: only that it hung | the brief for this work, 28 December 2026 |
-| Only a PC we know may send: with the key of its approval, or a thin client with its session's ticket. It works before anybody signs in. A PC that was never approved sends nothing | design, 28 December 2026 |
+| From Personal on a thin client: only that it hung. The ERP takes no other kind from there, and no time since the start. From any other report it drops everything up to the end of a Personal session, and the two codes that say there was one | the brief for this work, 28 December 2026; the ERP's own check: review of the same day |
+| Only a PC we know may send: with the key of its approval while that lasts, or a thin client with a session's ticket. A ticket counts only when the session was opened with the thin client's own proof, or when a thin client of that name is approved; it brings no technical lines, and the person's reports are counted together whatever thin client they name. The key works before anybody signs in. A PC that was never approved sends nothing | design, 28 December 2026; the ticket: review of the same day |
+| Serious faults have an allowance of their own, go first and are dropped last. A website that hangs has a small one | review of 28 December 2026 |
+| When a limit is reached, the administrators get one problem that says so | review of 28 December 2026 |
+| Nobody can delete a report on a screen | review of 28 December 2026 |
 | Every refused sender gets the same answer, and no answer holds anything of a report | design, 28 December 2026 |
 | Serious: a frozen screen, a program that ended, no start or no sign-in on 3 PCs within an hour; a failed update on 3 PCs within a day; or one PC whose screen freezes 3 times in a day | design, 28 December 2026; both numbers are settings |
 | After "Solved" the same fault gets a new number that names the earlier one | as for every numbered problem |
@@ -60,10 +64,10 @@ Inside `report`; a field that is not listed refuses it:
 | `part` | `screen`, `desk`, `editor`, `drive`, `mail`, `chat`, `documents`, `browser`, `rights`, `sign_in`, `start`, `update`, `network`, `node`, `graphics`, `program`, `unknown` |
 | `mode` | `work`, `personal`, `none` |
 | `again` | how often the same came once more without a report of its own, 0 to 9999 |
-| `up_s` | seconds since the program started |
+| `up_s` | seconds since the program started; `mode` `personal`: 0 |
 | `mem` | optional: `total_mb`, `free_mb`, `app_mb` |
-| `log` | optional, up to 200 of `{s, e, n}`: seconds before the fault (0 to 600), the code (`fault_logs/events.json`), and a number where one belongs to it |
-| `tech` | optional, up to 40 of `{s, f, t}`: seconds before, the source (`kernel`, `window`, `graphics`, `browser`), the line, up to 200 characters |
+| `log` | optional, up to 200 of `{s, e, n}`: seconds before the fault (0 to 600), the code (`fault_logs/events.json`), and a number where one belongs to it. `personal_started` and `personal_ended` say what the ERP must drop; the PC leaves that out itself |
+| `tech` | optional, up to 40 of `{s, f, t}`: seconds before, the source (`kernel`, `window`, `graphics`, `browser`), the line, up to 200 characters, as `tech.clean` gives it. Not with a `ticket` |
 
 | Answer | What the PC does |
 |:--|:--|
@@ -71,18 +75,26 @@ Inside `report`; a field that is not listed refuses it:
 | 400 `bad_request`, `too_big`, `too_old` (more than 7 days) | deletes it |
 | 403 `not_known` | keeps it; tries again after an hour and when it is approved or signed in |
 | 404 `off` | deletes it |
-| 429 `too_many` | keeps it for an hour |
+| 429 `too_many` | keeps this one for an hour and goes on with the next |
 | 503 `not_available`, any other answer, no network | keeps it; tries after 1, 5 and 15 minutes, then each hour |
 
-**Limits.** On the PC: the same kind and part once in 10 minutes, 6 reports an hour, 20 kept, 7 days. A fault of the reporting itself is never reported. In the ERP: 6 an hour and
-30 a day for each PC, 120 calls a minute for each address. New problems: 5 a day from one PC, 20 a day from all thin clients and 20 from all Windows clients; what comes on top
-waits on the PC (`too_many`), while an open problem goes on counting. A mail goes out once for each problem.
+**Limits**, for each class by itself (`ALLOWED` in `rules.py`), of one PC, and of one person's tickets:
+
+| Class | Reports an hour | A day | New problems a day | From all PCs of one kind of client |
+|:--|:--|:--|:--|:--|
+| Serious: `screen_frozen`, `program_crashed`, `start_failed`, `sign_in_failed`, `update_failed` | 6 | 30 | 5 | 20 |
+| A website's page: any other kind with part `browser` | 2 | 6 | 2 | 5 |
+| Everything else | 6 | 30 | 5 | 20 |
+
+What comes on top waits on the PC, while an open problem goes on counting. The administrators then get one problem, "Too many reports from thin clients". A mail goes out once for each
+problem. The PC keeps to the same hours and days, sends the same kind and part once in 10 minutes, keeps 20 for 7 days, sends the serious ones first and drops them last. A fault
+of the reporting itself is never reported. 120 calls a minute for each address.
 
 ## 4. Code
 
 - `erpnext_drive_integrations/fault_logs/`: `rules.py` (the form, what happened before), `tech.py` (technical lines; the thin client carries the same file),
   `events.json` (the codes and their words), `service.py` (who sent it, the store, the problem's text, the deletion), `api.py` (the one call), **`words.py` (every
-  word an administrator reads)**, the record **PC Fault Report** (System Manager reads and deletes).
+  word an administrator reads)**, the record **PC Fault Report** (System Manager reads).
 - `admin_alerts/problems.py`, `raise_fault`: the number, the count and the one mail.
 - `www/pc_faults.*`: the page behind "Show log", `/pc-faults?problem=THIN-5`, for administrators.
 - Windows client: `integrations/desktop-client/app/src/faults.js`; its node signs (`renewal.go`, `fault`): only the text of section 3, only for its own site, only
@@ -107,8 +119,10 @@ The switch is `cloud_features.fault_logs` in the site configuration (on unless i
 
 ## 6. Ways around it, and what is not covered
 
-- **A stolen PC or a program on a PC** with that PC's key can send made-up reports: codes and numbers only, 30 a day and 5 new problems, under that PC's own name.
-- **A technical line** is judged by where it comes from and by its marks. A driver's line that held a plain word of a person, without any mark, would pass. None is known.
+- **A stolen PC or a program on a PC** with that PC's key can send made-up reports, within the limits and under that PC's own name: codes, numbers, and technical sentences from the
+  list with made-up numbers in them. A signed-in person with a ticket can do the same, without the sentences, in the name of an approved thin client.
+- **A technical line that is not on the list** does not come. A new driver or browser version may word a sentence anew; then it is missing until it is added to `tech.py`, on both sides.
+- **While 20 new serious problems a day** have been opened by several PCs together, a new one waits. "Too many reports" tells it.
 - **A PC that was never approved** cannot tell that it does not start. It asks for its approval, and that is seen.
 - **A Windows client whose own program hangs for good** tells it at its next start, as "closed by itself". One that a person ends in the task manager looks the same.
 - **A Windows client that never starts** cannot send: its key is in the node, which the program starts.

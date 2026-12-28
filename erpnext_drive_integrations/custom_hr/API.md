@@ -4277,6 +4277,7 @@ The page `/full-rights`; [guide](../../docs/guides/full-rights.md). `texts`: the
 | `ask` (POST: `reason`) | administrator, on the own computer signed in with the key phone | `case` |
 | `waiting` (GET) | owner, on the own computer signed in with the key phone | `waiting` (with `question`; `line`: null, or that nobody could check whether an approval without an answer opened them), `open` (with `line`, `left_s`), each with `own`: whether it is their own; `ended`, `minutes`, `texts` |
 | `question` (POST: `case`) | owner, on the own computer signed in with the key phone | the QR code, as the other changes from a computer; `computer_change_status` and `computer_change_cancel` follow it |
+| `space` (POST: `case`) | that administrator's Desk in the Windows client, every minute while the space is open | `state` (anything but `Open`: the space closes), `left_s`: null until somebody has signed in there. Refusal: `case_unknown` |
 | `finish` (POST: `case`) | that administrator or the owner | `state`: `Ended`, or `Refused` when the owner ended somebody else's question |
 
 #### Site setup: `save_site`, `create_shifts` (POST) and `setup_options` (GET)

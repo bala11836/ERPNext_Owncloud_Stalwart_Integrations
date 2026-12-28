@@ -38,6 +38,7 @@ Do it with a second person who keeps a server session open. The invitation servi
    is none needs the app's own screen first; the server lets them already.
 3. Within 30 minutes the administrator opens the page `/if/flow/full-rights/` of the sign-in service in the browser in which they are
    signed in as themselves, and uses their own passkey; the page has a button for it, "Open full rights". That browser is then the full-rights account.
+   **In the Windows client** the button opens the sign-in service inside our one window (below): sign in there as yourself, then use the passkey once more.
    The other administrators are told of every window that is open, also when the owner answered their own question. The owner gets no such message.
 4. The rights end at a fixed time after that sign-in. The administrator or the owner can end them earlier. More time means a new question.
 5. At the end the sign-in service deletes the account's sessions and tokens, switches the account off and takes back what would keep the
@@ -52,6 +53,10 @@ Do it with a second person who keeps a server session open. The invitation servi
 | The business system or its job runner is down during a window | The session still ends at its time. The clean-up follows at the next event in the sign-in service, from the business system once it is back, or with `close_on_server()` |
 | The sign-in service cannot be reached for the end | The owner is told 15 minutes after the latest end and again every day; it is tried again every five minutes |
 | The administrator is removed or paused | The window ends within five minutes |
+| In the Windows client the person signs out of the Desk | The space and its sign-in are gone at once, and a job ends the rights at the sign-in service |
+| The same, but the sign-in service cannot be reached | The sign-out goes on. "To be ended" stays on the record and is tried every five minutes; the fixed time ends them in any case |
+| Another person signs in, the sign-in ended elsewhere, the program or the PC stops, or the PC sleeps | The space is gone, or cannot say anything. The business system hears nothing for five minutes and ends the rights at its next look: about ten minutes after the last word at most, while that look runs every five minutes. When every look comes more than eight minutes after the one before, silence ends nothing and the fixed time does |
+| The network stands still for up to three minutes (another Wi-Fi) | Nothing ends: the Desk is asked again every ten seconds until an answer comes |
 | The owner cannot be reached, or the business system is down | [Emergency on the server](../sop/super-admin-dual-approval.md): `open_on_server(username, reason, minutes)`. The owner is told, with the reason |
 | A window nobody recorded, or the account is on without one | It is ended and the owner is told |
 | The record on the account shows times outside the limits | The sign-in service lets nobody in with it; the business system ends it |
@@ -80,6 +85,9 @@ Do it with a second person who keeps a server session open. The invitation servi
 | After the move the group "authentik Admins" and the business system's own list say who is an administrator | Technical: `is_superuser` is false for everybody then | phone sign-up, browser block, thin client group, mail archive reader, content privacy |
 | The other administrators are told of every window | Technical, against a window opened unseen | `_tell_the_others` |
 | One window at a time; one sign-in for each approval | Technical | the same |
+| In the Windows client full rights open inside our one window, below the bar, and end after the time, with "End full rights now" or with the sign-out of the Desk | Owner, 28 December 2026 ("build A") | `space`, `signed_out`, `end_wanted`; `src/rights.js` |
+| Only the Desk sign-in that has the space open keeps the window alive, or ends it by its sign-out; the same person's sign-in elsewhere does neither. A window in a plain browser, or opened on the server, has no such Desk and ends by its time | Technical | `_this_signin`, `_desk_gone` |
+| After a break of the business system's own of more than eight minutes a silent Desk gets one more look | Technical: nobody could say anything meanwhile | `REST_MINUTES` |
 | The owner may approve their own question; it is recorded | Follows from "the owner approves"; differs from "nobody approves their own" (1 December 2026) | |
 | An invitation may be made by the business system's account when it is signed | 27 December 2026. For somebody without the phone app: the HR executive sees their ID, two say yes, and what carries that out makes the invitation with `invitation_proof` after the second yes; no full rights and no question to the owner. **That part is not built here** | `native_recovery.may_invite` |
 
@@ -159,10 +167,25 @@ everybody else reads "Only the admin can do this." The server asks again at ever
 - It looks again every ten seconds. That a window is in use, and its time left, comes with the five-minute look at the sign-in service, so up to five minutes
   late; the end itself is kept by the sign-in service.
 - After an answer that was lost the page reads what stands on the server. It never says "nothing was changed" then.
-- In a browser "Open full rights" opens a new window. **In our own window and on a thin client the button is not there yet:** the sign-in service in the
-  Desk's place counts there as a sign-out, which wipes what is open. A window of its own for it is being designed.
+- In a browser "Open full rights" opens a new window. **In the Windows client** it opens the space below, when the program says that it can (`full-rights`).
+  An older program and a thin client have no such button: the sign-in service in the Desk's place counts there as a sign-out, which wipes what is open.
 - A look that is refused, or finds no connection, clears the page: no reason, no time and no link stay. Without a connection it goes on looking.
 - **No words yet, so not shown:** what was done with the rights (`ended` in `waiting()`); a question nobody answered or that was taken back.
+
+## Inside the Windows client's window
+
+- The sign-in service stands below the Desk's bar while Admin is in front, under a strip: "Full rights for a short time", "Time left", "End full rights now".
+  Another application, or an open menu of the Desk, puts it aside; it stays as it is.
+- It has a memory of its own, new each time and never on the disk, so the Desk's sign-in there is not touched. The program builds the address itself.
+  It reaches that one address only. No download, upload, new window, camera or microphone; text can be copied. The name stands over it and copies of the
+  screen are blocked, as over an outside website.
+- The Desk says every minute that it is open (every ten seconds until the first sign-in there) and gets the seconds left, so the time is there at once.
+  No connection does not close it: the program counts on its own clock, sleep included, and never longer than the business system said, or 90 minutes.
+- "End full rights now" ends them at the server first. When no answer comes in 20 seconds the space closes all the same.
+- **Place not yet agreed** (the sentences are): when nobody could check the end, the Desk shows "We could not check that ..." in its box; when the space does not open, the page shows
+  "No answer. Nothing was changed. Try again."
+- Locking Windows ends nothing. Sleep does, because the Desk is silent then.
+- **A way around that stays:** an approved window can still be used in a plain browser while browsers are not refused ([sign-in](sign-in.md)); that one ends by its time.
 
 ## In the code
 
@@ -177,6 +200,7 @@ Business system: `custom_hr/full_rights.py`, its calls in `full_rights_api.py`, 
 | `owner_full_rights_list()` | owner, in the app | `phone_only`, `owner_only` |
 | `question(case)` | owner at a computer | `computer_only`, `sign_in_again`, `not_allowed`, `owner_only`, `case_unknown`, `case_closed`, `administrator_unknown`, `signature_needed` |
 | `owner_full_rights_decide(case, approve)` | owner, signed | `phone_only`, `owner_only`, `case_unknown`, `case_closed`, `administrator_unknown`, `window_open_already`, `others_have_full_rights`, `signin_unavailable` |
+| `space(case)` | that administrator's Desk in the Windows client, every minute | `case_unknown` |
 | `finish(case)`, `owner_full_rights_end(case)` | that administrator or the owner; an owner who ends somebody else's question has refused it | `case_unknown`, `signin_unavailable`, `phone_only` |
 
 **What needs the own computer, and what does not.** Asking, the owner's list with the reasons and the owner's yes need the person's own computer, signed in
@@ -186,6 +210,8 @@ administrator too and signed in too long ago keeps their own part of the page, w
 
 Notices: `notice_full_rights_asked`, `notice_full_rights_opened`, `notice_full_rights_refused`,
 `notice_full_rights_found`, `notice_full_rights_link`, `notice_full_rights_open_others`, `notice_full_rights_others`, `notice_full_rights_server`, `notice_full_rights_unknown`, `notice_full_rights_not_checked`.
+
+**Fixed numbers, no settings:** `SILENT_MINUTES` 5 and `REST_MINUTES` 8 in `full_rights.py`. They follow from the Desk's word every minute and the look every five minutes.
 
 **Setting (owner):** `full_rights_minutes` 30 (10 to 60). The sign-in service refuses anything outside this range too.
 

@@ -3,18 +3,18 @@
 // trusted: src/main.js checks again who speaks and what is said (CONTRACT.md 3).
 'use strict';
 const { contextBridge, ipcRenderer } = require('electron');
-const START = JSON.parse(atob(process.argv.find((a) => a.startsWith('--wc=')).slice(5)));      // {desk, chat, version}
+const START = JSON.parse(atob(process.argv.find((a) => a.startsWith('--wc=')).slice(5)));      // {desk, chat, version, rights}
 const put = (func, ...args) => contextBridge.executeInMainWorld({ func, args });
 
 // The Desk's own page: window.desktopClient.
-const desktopClient = function(send, version, give) {
+const desktopClient = function(send, version, give, hasRights) {
 'use strict';
 const {freeze, defineProperty, create} = Object, {parse, stringify} = JSON, P = Promise, isArray = Array.isArray;
 const listeners = create(null), last = create(null);
 const say = (name, ...args) => { send(name, stringify(args)); };
 const run = (fn, value) => { try { fn(value); } catch (_) {} };
 const later = (fn, value) => { P.resolve().then(() => run(fn, value)); };
-const names = ['helper', 'open', 'visible', 'update', 'key', 'open-link', 'web', 'support', 'download'], waits = (name) => name === 'open' || name === 'open-link';
+const names = ['helper', 'open', 'visible', 'update', 'key', 'open-link', 'web', 'support', 'rights', 'download'], waits = (name) => name === 'open' || name === 'open-link';
 let files = [];      // that came before the page listened: every one, not only the last
 function fire(name, value) { const all = listeners[name] || []; for (const fn of [...all]) run(fn, value); return all.length; }
 function on(name, fn) {
@@ -89,8 +89,17 @@ const support = freeze({
   close: () => say('support.close'),
   on: (name, fn) => on(name === 'support' ? name : '', fn),
 });
+// Full rights in the sign-in service, in this window. No address goes with it: the program knows it.
+const rights = freeze({
+  open: (id) => answered((n) => say('rights.open', n, String(id).slice(0, 200))),
+  time: (id, left) => say('rights.time', String(id).slice(0, 200), left === null || left === undefined ? null : left),
+  close: (id) => say('rights.close', String(id).slice(0, 200)),
+  show: () => say('rights.show'),
+  hide: () => say('rights.hide'),
+  on: (name, fn) => on(name === 'rights' ? name : '', fn),
+});
 const api = {
-  version, on, can: freeze(['lock', 'keys-1225', 'web', 'support', 'over-web', 'put-away']),
+  version, on, can: freeze(['lock', 'keys-1225', 'web', 'support', 'over-web', 'put-away', ...(hasRights ? ['full-rights'] : [])]), ...(hasRights ? {rights} : {}),
   web: freeze({...web, on: (name, fn) => on(name === 'web' ? name : '', fn)}), support,
   helper: () => helper,
   notify: (kind, count) => say('notify', kind, count),
@@ -280,7 +289,7 @@ put(links, (to, whole) => ipcRenderer.sendSync('wc-taken', to, whole) === true);
 if (self.origin === START.desk) {
   put(windows);
   if (process.isMainFrame) {
-    const deliver = put(desktopClient, (name, json) => ipcRenderer.send('wc', name, json), START.version, (n, name, bytes) => ipcRenderer.send('wc-give', n, name, bytes));
+    const deliver = put(desktopClient, (name, json) => ipcRenderer.send('wc', name, json), START.version, (n, name, bytes) => ipcRenderer.send('wc-give', n, name, bytes), START.rights === true);
     ipcRenderer.on('wc', (e, name, json, bytes) => deliver(name, json, bytes));
     // How far down the Desk's own bar reaches: the outside websites stand below it.
     let told = 0, bar = null;

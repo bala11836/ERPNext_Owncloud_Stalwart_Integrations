@@ -42,6 +42,57 @@ except ImportError:
     sync_playwright = None
 
 
+RIGHTS_PROBE = r"""
+const handlers={},calls=[],asked=[],said=[],seen=[],listeners=[];let boxes=[],web=false,answers={};
+const appShown=[],wcJson={},document={body:{},querySelectorAll:()=>boxes},webForSwitch={front:()=>web};
+class MutationObserver{constructor(f){listeners.push(f);}observe(){}}
+const $=()=>({textContent:'{"csrf":"t"}'}),sayIt=t=>said.push(t),fromHash=()=>({id:'admin'});
+const window={desktopClient:{can:CAN,rights:{on:(n,f)=>{handlers[n]=f;},open:async id=>{calls.push('open '+id);return{ok:id!=='NO'};},time:(id,s)=>calls.push('time '+id+' '+s),close:id=>calls.push('close '+id),show:()=>calls.push('show'),hide:()=>calls.push('hide')}}};
+const hostCan=w=>window.desktopClient.can.includes(w);
+const fetch=async(url,init)=>{const m=url.split('.').pop();asked.push([m,JSON.parse(init.body).case,init.method]);const a=answers[m];if(a==='down')throw new Error('x');
+ return{ok:!a.code,status:a.code?417:200,json:async()=>a.code?{code:a.code,_server_messages:JSON.stringify([JSON.stringify({message:a.says})])}:{message:a}};};
+const wait=()=>new Promise(r=>setTimeout(r,5)),out={};const take=()=>calls.splice(0);
+PART
+(async()=>{const R=window.cloudFullRights;out.there=!!R;if(!R){console.log(JSON.stringify(out));return;}
+out.refused=[await R.open('NO'),take()];out.opened=[await R.open('C1'),take()];
+appShown[0]('drive');out.other=take();appShown[0]('admin');out.back=take();
+boxes=[{hidden:false}];listeners[0]();out.menu=take();listeners[0]();out.same=take();boxes=[];listeners[0]();out.closed=take();
+web=true;appShown[0]('admin');out.browser=take();web=false;appShown[0]('admin');take();
+const beat=async a=>{answers.space=a;handlers.rights({type:'beat',case:'C1'});await wait();return take();};
+out.beats=[await beat({state:'Open',left_s:null}),await beat({state:'Open',left_s:90}),await beat('down'),await beat({state:'Ended',left_s:null})];
+await R.open('C1');take();out.unknown=await beat({code:'case_unknown',says:'no'});
+const end=async a=>{await R.open('C1');take();answers.finish=a;handlers.rights({type:'end',case:'C1'});await wait();return[take(),said.splice(0)];};
+out.ends=[await end({state:'Ended'}),await end({code:'signin_unavailable',says:'We could not check it.'}),await end('down')];
+appShown[0]('admin');out.after=take();handlers.rights({type:'open',case:'C1'});out.reloaded=take();asked.length=0;answers.space={state:'Ended'};handlers.rights({type:'over',case:'C1'});await wait();out.over=[asked,take()];
+console.log(JSON.stringify(out));})();
+"""
+
+
+@unittest.skipUnless(shutil.which('node'), 'needs node')
+class FullRightsInTheWindow(unittest.TestCase):
+    """The Desk's part of the space for the sign-in service (owner, 28 December 2026)."""
+
+    def run_part(self, can):
+        part = BLOCK[BLOCK.index("{const can=()=>hostCan('full-rights')"):BLOCK.index("/* An update is ready: the thin client's")]
+        done = subprocess.run(['node', '-e', RIGHTS_PROBE.replace('CAN', json.dumps(can), 1).replace('PART', part, 1)], capture_output=True, text=True, encoding='utf-8', timeout=60)
+        self.assertEqual(done.returncode, 0, done.stderr[:1500])
+        return json.loads(done.stdout)
+
+    def test_a_client_that_cannot_gets_nothing(self):
+        self.assertEqual(self.run_part(['web', 'over-web']), {'there': False})
+
+    def test_the_space_follows_the_desk_and_the_server(self):
+        out = self.run_part(['full-rights'])
+        self.assertEqual(out['refused'], [False, ['open NO']])
+        self.assertEqual(out['opened'], [True, ['open C1', 'show']])
+        self.assertEqual([out[k] for k in ('other', 'back', 'menu', 'same', 'closed', 'browser')], [['hide'], ['show'], ['hide'], [], ['show'], ['hide']])
+        self.assertEqual(out['beats'], [['time C1 null'], ['time C1 90'], [], ['close C1']], 'no connection ends nothing: the client counts itself')
+        self.assertEqual(out['unknown'], ['close C1'])
+        self.assertEqual(out['ends'], [[['close C1'], []], [['close C1'], ['We could not check it.']], [['close C1'], []]])
+        self.assertEqual((out['after'], out['reloaded']), ([], ['show']))
+        self.assertEqual(out['over'], [[['space', 'C1', 'POST']], []])
+
+
 class OnTheServer(unittest.TestCase):
     """Which lines may be kept: decided by what a line is about, failing closed."""
     MONEY = {'Purchase Order', 'Salary Slip'}

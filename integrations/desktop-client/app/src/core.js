@@ -489,13 +489,28 @@ function nameText(name, ms) {
   return name + ' \u00b7 ' + d.getDate() + ' ' + ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'][d.getMonth()] + ' ' + d.getFullYear() + ' \u00b7 ' + two(d.getHours()) + ':' + two(d.getMinutes());
 }
 
+// Full rights in the sign-in service, in a space of our window (rights.js). First the person signs in there as themselves, then the page for full rights asks for
+// the passkey once more. How long it lasts: what the ERP says, counted on our own clock, sleep included, and never longer than any window can be.
+const RIGHTS_START = '/flows/-/default/authentication/?next=%2Fif%2Fflow%2Ffull-rights%2F';
+class RightsTime {
+  static MOST = 90 * 60000;      // milliseconds: 30 minutes to begin and 60 to work, the longest there is
+  static SOON = 10000; static BEAT = 60000;      // how often the ERP is asked: until somebody has signed in there, and afterwards
+  #known = false; #asked = -Infinity; #answered = false;
+  constructor(now) { this.until = now + RightsTime.MOST; }
+  told(left, now) { this.#answered = true; if (left !== null) { this.#known = true; this.until = Math.min(this.until, now + left * 1000); } }
+  left(now) { return this.#known ? Math.max(0, Math.ceil((this.until - now) / 1000)) : null; }      // null: nobody has said it
+  over(now) { return now >= this.until; }
+  // Whether it is time to ask. The answer is told(); without one (the network stands still) it asks again soon.
+  asks(now) { if (now - this.#asked < (this.#known && this.#answered ? RightsTime.BEAT : RightsTime.SOON)) return false; this.#asked = now; this.#answered = false; return true; }
+}
+
 // A call of window.desktopClient -> {what, ...}, or null for anything that is not exactly one of them. A file is not in here: its
 // bytes come beside the call (web.give).
-const isCount = n => Number.isSafeInteger(n) && n > 0;
+const isCount = n => Number.isSafeInteger(n) && n > 0, isCase = s => typeof s === 'string' && /^[A-Za-z0-9_-]{1,140}$/.test(s);
 function parseDeskCall(name, args) {
   if (!Array.isArray(args) || sizeOf(args) > CALL_MOST) return null;
   const [a, b] = args, n = args.length;
-  if (n === 0 && ['hello', 'signedOut', 'lock', 'restartForUpdate', 'putAway', 'web.show', 'web.hide', 'support.close'].includes(name)) return { what: name };
+  if (n === 0 && ['hello', 'signedOut', 'lock', 'restartForUpdate', 'putAway', 'web.show', 'web.hide', 'support.close', 'rights.show', 'rights.hide'].includes(name)) return { what: name };
   if (name === 'held' && n === 2 && typeof a === 'string' && /^[0-9]{1,10}$/.test(a) && ['box', 'desk', 'page', 'free'].includes(b)) return { what: name, id: a, state: b };
   if (name === 'notify' && n === 2 && noticeText(a) && Number.isInteger(b) && b >= 0 && b <= 1000000) return { what: name, kind: a, count: b };
   if (name === 'unsaved' && n === 1 && Array.isArray(a) && a.length <= 50 && a.every(x => typeof x === 'string' && x.length <= 320)) return { what: name, names: a.filter(Boolean).map(x => x.slice(0, 80)) };
@@ -508,6 +523,9 @@ function parseDeskCall(name, args) {
   if (name === 'look' && n === 2 && typeof a === 'string' && a.length <= 20 && typeof b === 'boolean') return { what: name, colour: a, dark: b };
   if (name === 'web.answered' && n === 2 && isId(a) && ASK_STATES.includes(b)) return { what: name, id: a, state: b };
   if (name === 'web.mark' && n === 1) { const mark = a === null ? null : markOf(a); return a === null || mark ? { what: name, mark } : null; }
+  if (name === 'rights.open' && n === 2 && isCount(a) && isCase(b)) return { what: name, n: a, id: b };
+  if (name === 'rights.close' && n === 1 && isCase(a)) return { what: name, id: a };
+  if (name === 'rights.time' && n === 2 && isCase(a) && (b === null || (Number.isInteger(b) && b >= 0 && b <= 3600))) return { what: name, id: a, left: b };
   if (name === 'support.open' && n === 1 && isId(a)) return { what: name, id: a };
   if (name === 'support.cover' && n === 1) { const cover = coverOf(a); return cover ? { what: name, cover } : null; }
   return null;
@@ -515,7 +533,7 @@ function parseDeskCall(name, args) {
 
 const PAGE_ACTS = { start: [], approval: [], 'signin-failed': ['sign_in'], 'no-bluetooth': ['bluetooth_settings'], offline: [], 'too-old': ['update_now', 'retry'], 'not-set-up': ['close'], paused: ['close'],
   'support-ask': [], 'support-bar': ['end_support'], unsaved: ['keep_working', 'close_anyway'], download: ['close'],
-  web: ['new_tab', 'ask_cancel'], mark: ['drawn'], find: ['close'], pick: ['close'] };
+  web: ['new_tab', 'ask_cancel'], rights: ['end_rights'], mark: ['drawn'], find: ['close'], pick: ['close'] };
 // These name something beside the word: which question, which site, which text, which screen.
 const PAGE_ACTS_OF = { 'support-ask': ['allow', 'decline'], web: ['open_site', 'show_site', 'close_site', 'back', 'forward', 'reload', 'go', 'ask'], find: ['find', 'find_next', 'find_before'], pick: ['pick'] };
 const isPage = name => Object.hasOwn(PAGE_ACTS, name);
@@ -744,5 +762,5 @@ class DeskWatch {
 const moveBoxes = (boxes, down) => boxes.map(([x, y, w, h]) => { const top = Math.floor(y + down); return [x, top, w, Math.ceil(y + down + h) - top]; });
 
 module.exports = { hasCommand, isReceived, samePerson, keepsThings, fromOf, KEPT_COOKIES, cookiesToGo, cookieKey, reaches, isDeskPage, moveBoxes, DeskWatch, CLIENT_COOKIE, clientCookie, PAGES, parseAddress, isAppAddress, ipv4, isPrivateNetwork, isHostName, isLoopback, parseConfig, decide, isOurs, originOf, kindOf, mayDownload, linkOf, leavesDesk, takenLink, atSignIn, signInFailed,
-  keyOf, deskWord, route, KeyHold, Switching, EscapeTwice, COVERS, FileRequests, ProxyRule, resolverRules, isChat, mayCapture, nodeHello, parseNodeLine, restartPause, noticeText, parseDeskCall, nameText, NameCover, isCount, CALL_MOST, coverOf, isPage, parsePageCall,
+  keyOf, deskWord, route, KeyHold, Switching, EscapeTwice, COVERS, FileRequests, ProxyRule, resolverRules, isChat, mayCapture, nodeHello, parseNodeLine, restartPause, noticeText, RIGHTS_START, RightsTime, parseDeskCall, nameText, NameCover, isCount, CALL_MOST, coverOf, isPage, parsePageCall,
   pageFileType, SupportQuestion, Notices, OfflineCopy, CopyBlock, fileName, fileType, reachesOut, nameFrom, weakensUs, badArguments, compareVersions, isTooOld, readyVersion, lastGood, PauseWait, pauseTry, STARTS_AWAY_SECONDS };

@@ -411,8 +411,9 @@ def admit(call, caller):
         mark = row.attributes[ATTRIBUTE]
         if older(call, mark):
             return "late", row
-        if state_of(mark, now) == "ended":
-            shut(row, mark)            # an ended period leaves no key for the next one
+        follows = mark.get("on") is True and starts <= mark["ends"]       # it ended by its own clock, and this one joins it without a gap
+        if state_of(mark, now) == "ended" and not follows:
+            shut(row, mark)            # after a gap or a stop no key is left for the next one
             mark = row.attributes[ATTRIBUTE]
     row.attributes = {**row.attributes, ATTRIBUTE: {**mark, "starts": starts, "ends": ends, "case": call["case"], "on": True, "at": call["at"]}}
     row.name, row.is_active = row.username, True

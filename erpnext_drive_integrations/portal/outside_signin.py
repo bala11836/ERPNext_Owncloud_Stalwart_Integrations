@@ -64,7 +64,8 @@ def state(user):
 
 
 def admit(user, starts, ends, case):
-    """The account and its period. Again with other times: they replace the old ones; a period that was over leaves no key behind.
+    """The account and its period. Again with other times: they replace the old ones; the key stays only when the new period joins the old one without a gap and
+    nobody stopped it.
     `Refused('taken')`: the address already has an ordinary account there, which is never made into this one."""
     service = _service()
     account = _account(user)

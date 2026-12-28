@@ -250,7 +250,8 @@ def everything():
     google.kept_for(plain)
     walk(colleague, 'ordinary', plain.username, google)
     check(who(colleague) == plain.username, 'one of the staff is signed in beside her')
-    ExpressionPolicy.objects.filter(name__in=['outside-reader-application', 'outside-reader-other']).update(expression='raise ValueError("broken by the test")')
+    ExpressionPolicy.objects.filter(name__in=['outside-reader-application', 'outside-reader-other']).update(
+        expression=module['HEAD'] + 'raise ValueError("broken by the test")')          # with the tool's mark: apply repairs only its own
     check(not any(opens(browser, slug)[0] for slug in OTHERS), 'with checks that raise an error every other application still refuses her')
     check(all(opens(colleague, slug)[0] for slug in ('erp', *OTHERS)), 'and the staff work on')
     PolicyBinding.objects.filter(target=Application.objects.get(slug='files'), group__name='Outside Readers').update(enabled=False)

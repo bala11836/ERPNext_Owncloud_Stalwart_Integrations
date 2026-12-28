@@ -86,6 +86,7 @@ Run `check` again after every change of a flow, an application or authentik's ve
 | `caller`, `proof`, `fields`, `late`, `action` | not the ERP's account; not its signature for this site; not a whole call; too old or already used; no such call |
 | `person`, `taken` | not a mail address or no such outside reader; the address has an ordinary account, which is never made into one |
 | `period`, `case` | not a period, over, or longer than `days`; no case |
+| (`admit`) | the key stays when the new period joins the old one without a gap and nothing stopped it (`dismiss`, `tidy`); otherwise it is gone and a new link is needed |
 | `ended`, `has_key` | the period is over; there is a key, and the ERP did not say `again` (a new yes of an administrator) |
 | `staff`, `no_period` | `tidy`: one of the staff now, taken out; in the group by hand, taken out |
 

@@ -428,6 +428,7 @@ approves, and what they may read, is the business system's own part. Its guide: 
 | The ERP only: no Drive, mail, chat, documents, no app password, no phone app, thin client or Windows client. | Owner, 28 December 2026 |
 | Every other application refuses them a second time by a plain group rule, which holds when our own check breaks. | Design, 28 December 2026: a broken check lets the sign-in go on for everybody, so that a fault does not close the company |
 | At most 8 hours, at most 90 days. | Owner, 28 December 2026 |
+| An access that joins the last one without a gap keeps the passkey; after a gap or a stop it is gone and a new link goes out. | Design, 28 December 2026: nobody loses their passkey at midnight between two approved accesses |
 | A new link after a key was made: only after a new yes of an administrator. | Owner, 28 December 2026 |
 | Only the business system lets anybody in, with its signature; whoever holds only its token cannot. No call makes an ordinary account into an outside reader. | Design, 28 December 2026 |
 

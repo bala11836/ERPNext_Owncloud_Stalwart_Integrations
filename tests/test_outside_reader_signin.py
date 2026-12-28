@@ -444,6 +444,38 @@ class ThePeriod(Authentik):
         self.ask('admit')
         self.assertIsNone(self.mark()['key'], 'let in again: a new link is needed')
 
+    def test_a_period_that_joins_the_last_one_keeps_the_key(self):
+        for late in (0, 3 * DAY):              # the ERP's call may come later than the moment itself
+            with self.subTest(late=late):
+                self.setUp()
+                meena, _ = self.ready()
+                ends, key = self.mark()['ends'], self.mark()['key']
+                self.now[0] = ends + late
+                self.assertEqual(self.ask('admit', starts=ends, ends=ends + 14 * DAY, case='CASE-2'), (True, 'OUTSIDE_OK'))
+                self.assertEqual((self.mark()['key'], self.mark()['case'], [str(d.pk) for d in self.t.Device_]), (key, 'CASE-2', [key]))
+                self.assertIsNone(self.walk('ordinary', MEENA, self.t.Device_[0])[1])
+
+    def test_after_a_stop_a_joining_period_has_no_old_key(self):
+        for stop in ('dismiss', 'tidy'):
+            with self.subTest(stop=stop):
+                self.setUp()
+                self.ready()
+                ends = self.mark()['ends']
+                if stop == 'tidy':
+                    self.now[0] = ends
+                self.assertTrue(self.ask(stop)[0])
+                self.now[0] = max(self.now[0], ends - DAY)
+                self.assertEqual(self.ask('admit', starts=ends - DAY, ends=ends + 14 * DAY), (True, 'OUTSIDE_OK'))
+                self.assertFalse(self.t.Device_)
+                self.assertIsNone(self.mark()['key'])
+
+    def test_a_gap_of_one_second_leaves_no_old_key(self):
+        self.ready()
+        ends = self.mark()['ends']
+        self.now[0] = ends + 1
+        self.assertEqual(self.ask('admit', starts=ends + 1, ends=ends + DAY), (True, 'OUTSIDE_OK'))
+        self.assertFalse(self.t.Device_)
+
     def test_a_new_period_after_the_end_leaves_no_old_key(self):
         self.ready()
         self.now[0] += 20 * DAY

@@ -283,6 +283,53 @@ class KeyHold {
   take() { const t = this.#text; this.#text = ''; return t; }
 }
 
+// From a key of the Desk's popups (applications, tabs) until Ctrl is let go. The arrow keys and Enter are words for the Desk in that time, and no page sees them,
+// wherever the keyboard is; then the Desk hears once that Ctrl was let go. Enter, or a cancel, is the last of them, until the next such key.
+class Switching {
+  static WORDS = { ArrowLeft: 'left', ArrowRight: 'right', ArrowUp: 'up', ArrowDown: 'down', Enter: 'enter' };
+  on = false; open = false;
+  // true: Ctrl was not held for one before.
+  begins(word) { if (!/^(?:app|tab)-/.test(word)) return false; const first = !this.on; this.on = this.open = true; return first; }
+  word(key) {
+    const word = this.open && Object.hasOwn(Switching.WORDS, key) ? Switching.WORDS[key] : '';
+    if (word === 'enter') this.open = false;
+    return word;
+  }
+  cancels() { const was = this.open; this.open = false; return was; }
+  ends() { const was = this.on; this.on = this.open = false; return was; }      // true once for each
+}
+
+// Esc twice within two seconds puts the window away, when nothing had a use for either. Whoever could have one says so after each press: the page with the
+// keyboard, and the Desk for its own boxes. While one has not said it, the press counts as used.
+class EscapeTwice {
+  static WITHIN = 2000;
+  #first = null; #now = null;
+  clear() { this.#first = this.#now = null; }
+  // waits: who still has a say. true: the second one of two.
+  press(now, waits) {
+    if (this.#now) this.#first = null;
+    this.#now = { at: now, waits: new Set(waits) };
+    return this.#settle();
+  }
+  // at: when the page saw its key. An answer to the press before this one is none to this one.
+  said(who, used, at = Infinity) {
+    if (used) { this.clear(); return false; }
+    if (!this.#now || !this.#now.waits.has(who) || at < this.#now.at - 50) return false;
+    this.#now.waits.delete(who);
+    return this.#settle();
+  }
+  #settle() {
+    const { at, waits } = this.#now;
+    if (waits.size) return false;
+    const twice = this.#first !== null && at - this.#first <= EscapeTwice.WITHIN;
+    this.#now = null;
+    this.#first = twice ? null : at;
+    return twice;
+  }
+}
+// Our pages that stand in the Desk's place and ask nothing.
+const COVERS = ['start', 'approval', 'signin-failed', 'no-bluetooth', 'offline', 'too-old', 'not-set-up', 'paused'];
+
 // ---- whose download it is --------------------------------------------------------------------------------------------
 
 // What a page asked for before a sign-out may be answered only after it, in the next person's time: that file does not come.
@@ -437,6 +484,7 @@ class NameCover {
 }
 // The same line as the Desk's own (nameText in www/place_holder.html).
 function nameText(name, ms) {
+  name = name.replace(/\s*\([^()]*@[^()]*\)\s*$/, '') || name;      // without the mail address
   const d = new Date(ms), two = n => String(n).padStart(2, '0');
   return name + ' \u00b7 ' + d.getDate() + ' ' + ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'][d.getMonth()] + ' ' + d.getFullYear() + ' \u00b7 ' + two(d.getHours()) + ':' + two(d.getMinutes());
 }
@@ -447,13 +495,16 @@ const isCount = n => Number.isSafeInteger(n) && n > 0;
 function parseDeskCall(name, args) {
   if (!Array.isArray(args) || sizeOf(args) > CALL_MOST) return null;
   const [a, b] = args, n = args.length;
-  if (n === 0 && ['hello', 'signedOut', 'lock', 'restartForUpdate', 'web.show', 'web.hide', 'support.close'].includes(name)) return { what: name };
+  if (n === 0 && ['hello', 'signedOut', 'lock', 'restartForUpdate', 'putAway', 'web.show', 'web.hide', 'support.close'].includes(name)) return { what: name };
   if (name === 'held' && n === 2 && typeof a === 'string' && /^[0-9]{1,10}$/.test(a) && ['box', 'desk', 'page', 'free'].includes(b)) return { what: name, id: a, state: b };
   if (name === 'notify' && n === 2 && noticeText(a) && Number.isInteger(b) && b >= 0 && b <= 1000000) return { what: name, kind: a, count: b };
   if (name === 'unsaved' && n === 1 && Array.isArray(a) && a.length <= 50 && a.every(x => typeof x === 'string' && x.length <= 320)) return { what: name, names: a.filter(Boolean).map(x => x.slice(0, 80)) };
   if (name === 'keepOffline' && n === 2) { const inbox = lines(a), tasks = lines(b); return inbox && tasks ? { what: name, inbox, tasks } : null; }
   if (name === 'web.sites' && n === 1 && Array.isArray(a)) return { what: name, sites: a };
   if (name === 'web.open' && n === 2 && isCount(a) && typeof b === 'string') return { what: name, n: a, id: isId(b) ? b : '' };      // it always gets an answer
+  if (name === 'web.over' && n === 2 && isCount(a) && typeof b === 'boolean') return { what: name, n: a, on: b };
+  if (name === 'web.tab' && n === 1 && typeof a === 'string' && /^[A-Za-z0-9_.-]{1,150}$/.test(a)) return { what: name, id: a };
+  if (name === 'escaped' && n === 1 && typeof a === 'boolean') return { what: name, used: a };
   if (name === 'look' && n === 2 && typeof a === 'string' && a.length <= 20 && typeof b === 'boolean') return { what: name, colour: a, dark: b };
   if (name === 'web.answered' && n === 2 && isId(a) && ASK_STATES.includes(b)) return { what: name, id: a, state: b };
   if (name === 'web.mark' && n === 1) { const mark = a === null ? null : markOf(a); return a === null || mark ? { what: name, mark } : null; }
@@ -464,9 +515,9 @@ function parseDeskCall(name, args) {
 
 const PAGE_ACTS = { start: [], approval: [], 'signin-failed': ['sign_in'], 'no-bluetooth': ['bluetooth_settings'], offline: [], 'too-old': ['update_now', 'retry'], 'not-set-up': ['close'], paused: ['close'],
   'support-ask': [], 'support-bar': ['end_support'], unsaved: ['keep_working', 'close_anyway'], download: ['close'],
-  strip: ['put_away'], web: ['new_tab', 'ask_cancel'], mark: ['drawn'], find: ['close'], pick: ['close'] };
+  web: ['new_tab', 'ask_cancel'], mark: ['drawn'], find: ['close'], pick: ['close'] };
 // These name something beside the word: which question, which site, which text, which screen.
-const PAGE_ACTS_OF = { 'support-ask': ['allow', 'decline'], web: ['open_site', 'show_site', 'close_site', 'go', 'ask'], find: ['find', 'find_next', 'find_before'], pick: ['pick'] };
+const PAGE_ACTS_OF = { 'support-ask': ['allow', 'decline'], web: ['open_site', 'show_site', 'close_site', 'back', 'forward', 'reload', 'go', 'ask'], find: ['find', 'find_next', 'find_before'], pick: ['pick'] };
 const isPage = name => Object.hasOwn(PAGE_ACTS, name);
 // Only what the page in front can say.
 function parsePageCall(page, name, args) {
@@ -693,5 +744,5 @@ class DeskWatch {
 const moveBoxes = (boxes, down) => boxes.map(([x, y, w, h]) => { const top = Math.floor(y + down); return [x, top, w, Math.ceil(y + down + h) - top]; });
 
 module.exports = { hasCommand, isReceived, samePerson, keepsThings, fromOf, KEPT_COOKIES, cookiesToGo, cookieKey, reaches, isDeskPage, moveBoxes, DeskWatch, CLIENT_COOKIE, clientCookie, PAGES, parseAddress, isAppAddress, ipv4, isPrivateNetwork, isHostName, isLoopback, parseConfig, decide, isOurs, originOf, kindOf, mayDownload, linkOf, leavesDesk, takenLink, atSignIn, signInFailed,
-  keyOf, deskWord, route, KeyHold, FileRequests, ProxyRule, resolverRules, isChat, mayCapture, nodeHello, parseNodeLine, restartPause, noticeText, parseDeskCall, nameText, NameCover, isCount, CALL_MOST, coverOf, isPage, parsePageCall,
+  keyOf, deskWord, route, KeyHold, Switching, EscapeTwice, COVERS, FileRequests, ProxyRule, resolverRules, isChat, mayCapture, nodeHello, parseNodeLine, restartPause, noticeText, parseDeskCall, nameText, NameCover, isCount, CALL_MOST, coverOf, isPage, parsePageCall,
   pageFileType, SupportQuestion, Notices, OfflineCopy, CopyBlock, fileName, fileType, reachesOut, nameFrom, weakensUs, badArguments, compareVersions, isTooOld, readyVersion, lastGood, PauseWait, pauseTry, STARTS_AWAY_SECONDS };

@@ -131,7 +131,10 @@ test('no key hook, no debugging port, no weaker sandbox in the sources', () => {
   yes(files.length >= 1);
   for (const f of files) {
     const text = fs.readFileSync(path.join(folder, f), 'utf8');
-    for (const word of ['globalShortcut', 'uiohook', 'SetWindowsHook', 'no-sandbox', 'nodeIntegration: true', 'contextIsolation: false', 'sandbox: false', 'webSecurity: false', 'ignore-certificate-errors',
+    // One key by name, and only while a popup of the Desk's is open: Esc with Ctrl held.
+    const asked = text.match(/globalShortcut\.\w+\([^,)]*/g) || [];
+    same(asked, f === 'app.js' ? ["globalShortcut.unregister('Control+Escape'", "globalShortcut.register('Control+Escape'"] : []);
+    for (const word of ['uiohook', 'SetWindowsHook', 'no-sandbox', 'nodeIntegration: true', 'contextIsolation: false', 'sandbox: false', 'webSecurity: false', 'ignore-certificate-errors',
       'allowRunningInsecureContent: true', '@electron/remote', 'webviewTag: true', 'openDevTools', 'shell.openPath', 'showItemInFolder']) not(text.includes(word), `${f}: ${word}`);
   }
 });
@@ -302,7 +305,7 @@ test('what our own pages may say', () => {
   for (const a of [['allow'], ['allow', ''], ['allow', 1], ['allow', 's1', 's2']]) assert.equal(say('support-ask', ...a), null);      // which question?
   yes(!say('support-bar', 'end_support', 's1') && say('support-bar', 'end_support') && !say('start', 'allow') && !say('unsaved', 'keep_working close_anyway') && !say('constructor', 'x') && !say('unsaved', 'constructor'));
   yes(say('paused', 'close') && !say('paused', 'update_now') && !say('download', 'open_file') && say('download', 'close') && c.parsePageCall('start', 'hello', []));
-  yes(say('strip', 'put_away') && say('web', 'open_site', 'bank').id === 'bank' && say('find', 'find', '') && say('pick', 'pick', '0') && !say('web', 'open_site') && !say('web', 'open_site', '') && !say('start', 'open_site', 'x') && !say('find', 'pick', '0') && !say('constructor', 'open_site', 'x'));
+  yes(!c.isPage('strip') && say('web', 'back', 'bank').act === 'back' && !say('web', 'back') && say('web', 'open_site', 'bank').id === 'bank' && say('find', 'find', '') && say('pick', 'pick', '0') && !say('web', 'open_site') && !say('web', 'open_site', '') && !say('start', 'open_site', 'x') && !say('find', 'pick', '0') && !say('constructor', 'open_site', 'x'));
   assert.equal(c.pageFileType('start.html'), 'text/html');
   for (const f of ['', '.html', '../config.json', 'config.json', 'a/b.html', 'A.html', 'a.html/', 'a..html', 'README.md', 'a.constructor']) assert.equal(c.pageFileType(f), '');
 });
@@ -529,4 +532,48 @@ test('the colours: only a name from the list, and the page has them before it is
     const s = fs.readFileSync(path.join(pages, f), 'utf8');
     yes(s.includes('<html lang="en">') && s.indexOf('href="colours.css"') > 0 && s.indexOf('href="colours.css"') < s.search(/href="(?:pages|web)\.css"/), f);
   }
+});
+
+test('a popup of the Desk: arrows and Enter are words until Ctrl is let go', () => {
+  const s = new c.Switching();
+  for (const word of ['commands', 'home']) { s.begins(word); not(s.on); }
+  assert.equal(s.word('Enter'), '');
+  for (const word of ['app-next', 'app-previous', 'tab-next', 'tab-previous']) {
+    s.begins(word);
+    same(['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown', 'Enter', 'a', 'Escape', 'Tab', 'constructor'].map(k => s.word(k)), ['left', 'right', 'up', 'down', 'enter', '', '', '', '']);
+    same([s.word('ArrowLeft'), s.on, s.begins(word), s.word('ArrowLeft')], ['', true, false, 'left'], 'Enter was the last one, until the next such key');
+    same([s.cancels(), s.cancels(), s.word('ArrowLeft'), s.on], [true, false, '', true]);
+    same([s.ends(), s.ends(), s.word('ArrowLeft')], [true, false, '']);
+  }
+});
+
+test('Esc twice', () => {
+  const e = new c.EscapeTwice();
+  same([e.press(0, []), e.press(2000, []), e.press(2100, []), e.press(4101, []), e.press(4200, [])], [false, true, false, false, true], 'a third one is a first again');
+  e.clear();
+  same([e.press(0, ['page']), e.said('page', false, 0), e.press(300, ['page']), e.said('page', false, 300)], [false, false, false, true]);
+  same([e.press(1000, ['page', 'desk']), e.said('desk', false), e.said('page', false, 1000), e.press(1300, ['page', 'desk']), e.said('page', false, 1300), e.said('desk', false)], [false, false, false, false, false, true]);
+  same([e.press(5000, ['page']), e.said('page', true, 5000), e.press(5300, ['page']), e.said('page', false, 5300)], [false, false, false, false], 'the first one closed something');
+  same([e.press(5600, ['page']), e.said('page', true, 5600), e.press(5700, ['page']), e.said('page', false, 5700)], [false, false, false, false], 'so did the second');
+  e.clear();
+  same([e.press(0, ['page']), e.press(300, ['page']), e.said('page', false, 300)], [false, false, false], 'nobody knows about the first: it counts as used');
+  e.clear();
+  same([e.press(0, ['page']), e.said('page', false, 0), e.press(500, ['page']), e.said('page', false, 0)], [false, false, false, false], 'an answer to the one before');
+  e.clear();
+  same([e.press(0, ['page', 'desk']), e.said('page', false, 0), e.press(300, ['page', 'desk']), e.said('page', false, 300)], [false, false, false, false], 'a Desk that says nothing');
+  for (const p of ['unsaved', 'support-ask', 'pick', 'web', 'find', 'support-bar']) not(c.COVERS.includes(p));
+  for (const p of c.COVERS) yes(c.isPage(p), p);
+});
+
+test('the words for the popups over the outside window', () => {
+  const said = (name, ...a) => c.parseDeskCall(name, a);
+  same(said('web.over', 3, true), { what: 'web.over', n: 3, on: true });
+  same(said('web.tab', 'new.1'), { what: 'web.tab', id: 'new.1' });
+  same([said('putAway'), said('escaped', false)], [{ what: 'putAway' }, { what: 'escaped', used: false }]);
+  for (const bad of [['web.over', true], ['web.over', 0, true], ['web.over', 1, 1], ['web.tab'], ['web.tab', ''], ['web.tab', 'a b'], ['web.tab', '../x'], ['web.tab', 5], ['escaped'], ['escaped', 1], ['putAway', 1]]) assert.equal(said(...bad), null, bad.join());
+});
+
+test('the name on the screen has no mail address in it', () => {
+  const at = new Date(2026, 11, 28, 11, 38).getTime(), end = ' \u00b7 28 Dec 2026 \u00b7 11:38';
+  same(['A. Person (a.person@example.com)', 'A. Person (Accounts)', 'A. Person', '(a@example.com)'].map(n => c.nameText(n, at)), ['A. Person' + end, 'A. Person (Accounts)' + end, 'A. Person' + end, '(a@example.com)' + end]);
 });

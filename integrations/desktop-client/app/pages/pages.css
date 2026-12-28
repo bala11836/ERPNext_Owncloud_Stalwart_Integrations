@@ -46,10 +46,6 @@ button:disabled{opacity:.55;cursor:default}
 .note button.other{background:var(--other);color:var(--other-text)}
 .note button:focus-visible{outline-color:var(--focus)}
 /* The row above the Desk with Close, and the find bar */
-.strip{min-height:0;height:100vh;padding:0;flex-direction:row;justify-content:flex-end;gap:0;background:var(--bar);overflow:hidden}
-.strip button{min-height:0;height:100vh;width:46px;padding:0;border:0;border-radius:0;background:transparent;color:var(--barText);font:18px/1 "Segoe UI",sans-serif}
-.strip button:hover{background:var(--stop);color:#fff}
-.strip button:focus-visible{outline-color:var(--barText);outline-offset:-3px}
 .find{border:1px solid var(--line)}
 .find main{gap:.3em}
 .find input{flex:1;min-width:0;font:inherit;padding:.15em .4em;border:1px solid var(--line);border-radius:6px;background:var(--back);color:var(--text)}

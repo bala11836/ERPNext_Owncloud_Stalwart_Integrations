@@ -15,7 +15,10 @@ class View {
   setBackgroundColor(c) { this.grounds.push(c); }
   constructor({ webPreferences }) {
     this.session = webPreferences.session;
-    this.webContents = Object.assign(new EventEmitter(), { loaded: [], gone: false, getURL() { return this.at || ''; }, isDestroyed() { return this.gone; }, close() { this.gone = true; this.emit('destroyed'); }, async loadURL(a) { this.loaded.push(a); }, setWebRTCIPHandlingPolicy: nothing, setWindowOpenHandler(h) { this.asks = h; } });
+    this.webContents = Object.assign(new EventEmitter(), { loaded: [], gone: false, getURL() { return this.at || ''; }, isDestroyed() { return this.gone; }, close() { this.gone = true; this.emit('destroyed'); }, async loadURL(a) { this.loaded.push(a); }, setWebRTCIPHandlingPolicy: nothing, setWindowOpenHandler(h) { this.asks = h; },
+      busy: false, isLoading() { return this.busy; }, did: [], reload() { this.did.push('reload'); }, stop() { this.did.push('stop'); } });
+    const wc = this.webContents, all = wc.past = [], did = wc.did;
+    wc.navigationHistory = { now: -1, getActiveIndex() { return this.now; }, length: () => all.length, getEntryAtIndex: i => ({ url: all[i] }), goBack() { did.push('back'); }, goForward() { did.push('forward'); } };
     views.push(this);
     this.grounds = [];
   }
@@ -424,4 +427,46 @@ test('a new window with a command of the server is loaded nowhere, whether the D
     App.prototype.newWindow.call(it, null, null, erp + '/desk/x', true);
     assert.deepEqual(did, [runs ? ['open-link', { path: '/desk/x' }] : erp + '/desk/x']);
   }
+});
+
+test('back, forward and reload: grey where there is nothing, and a form is never sent again', async t => {
+  const { o, opens } = await make(t), { webContents: wc } = await opens(), ways = () => { const { back, forward, loading, reload } = o.state.tabs[0]; return [back, forward, loading, reload]; };
+  const all = () => { wc.did.length = 0; for (const what of ['back', 'forward', 'reload', 'constructor']) o.turn('bank', what); return wc.did.join(); };
+  wc.past.push('about:blank', 'https://bank.example.net/', 'https://bank.example.net/2', 'https://other.example.org/');
+  wc.navigationHistory.now = 1;
+  assert.deepEqual([ways(), all()], [[false, true, false, true], 'forward,reload'], 'behind the first page there is only the empty one');
+  wc.navigationHistory.now = 2;
+  assert.deepEqual([ways(), all()], [[true, false, false, true], 'back,reload'], 'nor to a site that is not on the list');
+  wc.busy = true;
+  assert.equal(all(), 'back,stop');
+  wc.busy = false;
+  wc.asked = 'POST';
+  wc.emit('did-navigate', {}, 'https://bank.example.net/2');
+  assert.deepEqual([ways()[3], all()], [false, 'back']);
+  wc.emit('did-navigate', {}, 'https://bank.example.net/2');
+  assert.equal(ways()[3], true, 'the next page');
+  o.turn('nobody', 'back');
+  o.show();
+  o.newTab();
+  o.turn(o.state.active, 'reload');
+  assert.equal(o.state.tabs[1].reload, undefined, 'our own page has none');
+});
+
+test('the Desk hears what stands on each tab, and shows one by its id', async t => {
+  const { o, told, opens } = await make(t), view = await opens(), last = () => told.filter(x => x.type === 'tabs').pop().tabs;
+  view.webContents.getTitle = () => 'what the website says';
+  view.webContents.emit('page-title-updated');
+  o.setSites([{ ...bank, name: 'Example\u202e\u0007 ' + 'x'.repeat(150) }]);
+  o.newTab();
+  const [first, second] = last();
+  assert.deepEqual([first.id, first.site, first.active, first.current, first.title.length, /^Example x+$/.test(first.title)], ['bank', 'bank', false, false, 80, true]);
+  assert.deepEqual([second.title, second.current, second.active], ['New tab', true, true]);
+  o.go('other.example.org/secret?x=1');
+  assert.equal(last()[1].title, 'other.example.org');
+  assert.ok(!/secret|what the/.test(JSON.stringify(told.filter(x => x.type === 'tabs'))));
+  o.hide();
+  assert.equal(o.tab('nobody'), false);
+  assert.deepEqual([o.shown, o.state.active], [false, second.id]);
+  assert.equal(o.tab('bank'), true);
+  assert.deepEqual([o.shown, last()[0].current], [true, true]);
 });

@@ -13,6 +13,7 @@ const HAND_MOST = 60000;      // milliseconds a page has to take a file
 const TABS_MOST = 100;      // more than there are sites is not work
 const CLICK = 5000;      // milliseconds after a click or key in which a page may lead away to a website that is not on the list
 const ANSWER_FOR = 20000;      // milliseconds the Desk has to answer a question for a website, and its list to come after a yes
+const TITLE_MOST = 80;      // characters of a tab's name for the Desk
 const GIVEN_FOR = 10 * 60000;      // milliseconds a file picked from Drive waits for the website's question, and the other way round
 
 // A tab: {key, site, views, questions, page}. key: the site's id, or "new.1" for one that began with an address typed by hand. page: our own page in it
@@ -52,6 +53,7 @@ class Outside {
     s.webRequest.onBeforeRequest((d, answer) => {
       if (/^(?:devtools|data|blob|about|chrome-extension):/i.test(d.url)) return answer({});
       const page = d.resourceType === 'mainFrame' || d.resourceType === 'subFrame';
+      if (d.resourceType === 'mainFrame' && d.webContents) d.webContents.asked = d.method;
       const style = styleOf(d.url, d.resourceType, d.webContents ? d.webContents.getURL() : '');
       if (style && this.sites.of(style)) return answer({ redirectURL: style });
       if (!this.sites.of(d.url.replace(/^ws/i, 'http'))) { if (page) this.#blocked(d.webContents, d.url, d.resourceType === 'mainFrame'); return answer({ cancel: true }); }
@@ -324,7 +326,9 @@ class Outside {
     // A video fills the site's own area, not the screen: with the tabs gone, a site could pass for the Desk.
     wc.on('leave-html-full-screen', () => this.app.fit());
     wc.on('page-title-updated', () => this.#changed());
-    wc.on('did-navigate', () => { if (tab.views.includes(view)) { this.#follow(tab); this.#changed(); } });
+    // The answer to a form is not loaded again: that would send the form once more, and this engine has no question for it.
+    wc.on('did-navigate', () => { wc.formed = wc.asked === 'POST'; wc.asked = ''; if (tab.views.includes(view)) { this.#follow(tab); this.#changed(); } });
+    for (const what of ['did-start-loading', 'did-stop-loading', 'did-navigate-in-page']) wc.on(what, () => { if (tab.views.includes(view)) this.#changed(); });
     wc.on('content-bounds-updated', e => e.preventDefault());
     return view;
   }
@@ -360,17 +364,33 @@ class Outside {
   }
 
   activate(id) { if (id && !this.#tabs.some(t => t.key === id)) return; this.#active = id; this.#wants = null; this.#changed(); }
-  // The tiles, then the open sites in their order, round.
-  step(by) { const all = ['', ...this.#tabs.map(t => t.key)]; this.activate(all[(all.indexOf(this.#active) + by + all.length) % all.length]); }
+  // The Desk asks for a tab by its id. false: there is none.
+  tab(id) { if (!this.#tabs.some(t => t.key === id)) return false; this.shown = true; this.activate(id); return true; }
+  // Back, forward and reload of a tab. null: our own page is in it.
+  #ways(tab) {
+    const view = !tab.page && tab.views[tab.views.length - 1];
+    if (!view || !view.webContents || view.webContents.isDestroyed()) return null;
+    const wc = view.webContents, all = wc.navigationHistory, at = all.getActiveIndex(), to = i => i >= 0 && i < all.length() && !!this.sites.of((all.getEntryAtIndex(i) || { url: '' }).url);
+    return { back: to(at - 1), forward: to(at + 1), loading: wc.isLoading(), reload: !wc.formed };
+  }
+  turn(key, what) {
+    const tab = this.#tabs.find(t => t.key === key), ways = tab && this.#ways(tab);
+    if (!ways) return;
+    const wc = tab.views[tab.views.length - 1].webContents;
+    if (what === 'reload') { if (ways.loading) wc.stop(); else if (ways.reload) wc.reload(); } else if (ways[what] === true) wc.navigationHistory[what === 'back' ? 'goBack' : 'goForward']();
+  }
   show() { this.shown = true; this.#changed(); }
   hide() { this.shown = false; this.#changed(); }
 
   // The view in front in a tab: the page a site opened last, else the site itself.
   get front() { const t = this.#tabs.find(x => x.key === this.#active); return this.shown && t && !t.page && t.views.length ? t.views[t.views.length - 1] : null; }
   get views() { return this.#tabs.flatMap(t => t.views); }
+  #name(t) { return t.page && t.page.kind === 'ask' ? parseAddress(t.page.url).host : (this.sites.get(t.site) || {}).name || ''; }
+  // What stands on the tab, for the Desk's list of them: never what the website calls itself.
+  #title(t) { return [...(this.#name(t) || 'New tab').replace(/[\p{Cc}\p{Cf}\p{Zl}\p{Zp}\s]+/gu, ' ').trim()].slice(0, TITLE_MOST).join(''); }
   get state() {
-    const tab = this.#tabs.find(t => t.key === this.#active) || {}, page = tab.page, name = t => (t.page && t.page.kind === 'ask' ? parseAddress(t.page.url).host : (this.sites.get(t.site) || {}).name || '');
-    return { active: this.#active, tabs: this.#tabs.map(t => ({ id: t.key, name: name(t), n: t.page ? t.page.n : 0 })), sites: this.sites.list.map(({ id, name }) => ({ id, name })),
+    const tab = this.#tabs.find(t => t.key === this.#active) || {}, page = tab.page;
+    return { active: this.#active, tabs: this.#tabs.map(t => ({ id: t.key, name: this.#name(t), n: t.page ? t.page.n : 0, ...this.#ways(t) })), sites: this.sites.list.map(({ id, name }) => ({ id, name })),
       page: page ? (page.kind === 'new' ? { n: page.n, kind: 'new', address: page.address, wrong: page.wrong } : { n: page.n, kind: 'ask', url: page.url, state: page.state, back: tab.views.length > 0 }) : null };
   }
 
@@ -404,7 +424,7 @@ class Outside {
   #changed() {
     this.app.layout();
     this.look();
-    const tabs = this.#tabs.map(t => ({ site: t.site, active: t.key === this.#active })), now = JSON.stringify(tabs);
+    const tabs = this.#tabs.map(t => ({ site: t.site, active: t.key === this.#active, id: t.key, title: this.#title(t), current: t.key === this.#active })), now = JSON.stringify(tabs);
     if (now !== this.#said) { this.#said = now; this.app.tell({ type: 'tabs', tabs }); }
   }
 

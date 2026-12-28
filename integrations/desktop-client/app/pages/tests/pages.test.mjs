@@ -91,7 +91,7 @@ async function open(name, state, {width = 1920, height = 1080, dark = false, col
 }
 
 const WAITS = 1300;     // longer than Allow waits
-const STRIPS = ['support-bar', 'download', 'strip', 'find'];
+const STRIPS = ['support-bar', 'download', 'find'];
 const LAST = 'No connection. This is the last copy.';
 // page, state, the exact text shown, the buttons and what each one says to the app
 const table = [
@@ -110,7 +110,6 @@ const table = [
   ['support-ask', {name: 'A. Person'}, 'A. Person wants to help you and asks to see this window. Nothing is shown unless you allow it. You can end it at any time.\nAllow\nDecline', {Allow: 'allow', Decline: 'decline'}],
   ['support-bar', {name: 'A. Person'}, 'A. Person is seeing this window.\nEnd now', {'End now': 'end_support'}],
   ['support-bar', {name: 'A. Person', code: 'covered'}, "A. Person can't see this page.\nEnd now", {'End now': 'end_support'}],
-  ['strip', {}, '\u00d7', {'\u00d7': 'put_away'}],
   ['download', {code: 'failed'}, 'The file was not downloaded. Try again.\nClose', {Close: 'close'}],
   ['download', {code: 'blocked'}, 'This file was blocked. It is not from one of our sites.\nClose', {Close: 'close'}],
   ['paused', {product: 'ERP Desktop'}, 'ERP Desktop is paused for a security update. Use your phone for now.\nClose', {Close: 'close'}],
@@ -312,6 +311,36 @@ test('the outside websites: tabs and tiles, each by its own name', async () => {
   await p.close();
 });
 
+test('back, forward and reload stand in the tab, grey where there is nothing to do', async () => {
+  const t = (id, more) => ({id, name: 'Example ' + id, n: 0, back: true, forward: false, loading: false, reload: true, ...more}), state = {active: 'a', sites: [], tabs: [t('a'), t('b', {reload: false})]};
+  const p = await open('web', state, {width: 1200, height: 600});
+  assert.equal(await p.run('document.title'), 'Browser');
+  assert.equal(await p.run(`document.querySelectorAll('h1').length`), 0);
+  if (process.env.PICTURES) await p.picture(join(process.env.PICTURES, 'web-tabs.png'));
+  const seen = (id) => p.run(`[...document.querySelectorAll('[data-site=${id}] .way')].filter(b=>b.offsetParent).map(b=>[b.title,b.getAttribute('aria-label'),b.disabled])`);
+  assert.deepEqual(await seen('a'), [['Back', 'Back', false], ['Forward', 'Forward', true], ['Reload', 'Reload', false]]);
+  assert.deepEqual((await seen('b')).map((x) => x[2]), [false, true, true]);
+  const press = async (what) => {
+    const [x, y] = await p.run(`(()=>{const r=document.querySelector(${JSON.stringify(what)}).getBoundingClientRect();return [r.x+r.width/2,r.y+r.height/2]})()`);
+    await p.s('Input.dispatchMouseEvent', {type: 'mousePressed', x, y, button: 'left', clickCount: 1});
+    await p.run(`tell({...wcPage.state(),tabs:wcPage.state().tabs.map(t=>({...t,loading:!t.loading}))})`);      // it says something new while the button is down
+    await p.s('Input.dispatchMouseEvent', {type: 'mouseReleased', x, y, button: 'left', clickCount: 1});
+  };
+  for (const way of ['back', 'forward', 'reload']) await press(`[data-site=a] [data-way=${way}]`);
+  await press('[data-site=b] [data-way=back]');
+  await press('[data-site=b] .name');
+  assert.deepEqual(await p.run('said'), ['back a', 'reload a', 'back b', 'show_site b']);
+  assert.equal(await p.run(`document.querySelector('[data-site=b] .way.busy').title`), 'Reload');
+  const order = await p.run(`['[data-way=back]','[data-way=forward]','[data-way=reload]','.name','.close'].map(s=>document.querySelector('[data-site=a] '+s).getBoundingClientRect().x)`);
+  assert.deepEqual(order, [...order].sort((a, b) => a - b), 'the x is the last');
+  const many = Array.from({length: 12}, (_, i) => t('n' + i));
+  await p.run(`tell(${JSON.stringify({active: 'n3', sites: [], tabs: many})})`);
+  if (process.env.PICTURES) await p.picture(join(process.env.PICTURES, 'web-tabs-narrow.png'));
+  assert.deepEqual([(await seen('n3')).length, (await seen('n4')).length], [3, 0], 'narrow tabs: only the one in front');
+  assert.ok(await p.run(`[...document.querySelectorAll('.tab .close')].every(x=>x.offsetParent&&x.getBoundingClientRect().right<=x.closest('.tab').getBoundingClientRect().right)`));
+  await p.close();
+});
+
 test('the find bar and the picture of what to share', async () => {
   const f = await open('find', {code: '1/3'}, {width: 340, height: 44});
   await f.s('Input.insertText', {text: 'two words'});
@@ -330,9 +359,9 @@ test('the find bar and the picture of what to share', async () => {
 
 test('pages in every colour, light and dark', async () => {
   const rgb = (h) => `rgb(${[1, 3, 5].map((i) => parseInt(h.slice(i, i + 2), 16)).join(', ')})`;
-  for (const name of ['web', 'strip', 'paused']) for (const [colour, modes] of Object.entries(colours.DESK_COLOURS)) for (const dark of [false, true]) {
-    const p = await open(name, name === 'web' ? {page: {n: 1, kind: 'ask', url: 'https://other.example.org/', state: 'form'}} : {product: 'X'}, {colour, dark, height: name === 'strip' ? 22 : 600}), c = modes[dark ? 'dark' : 'light'];
-    assert.equal(await p.run('getComputedStyle(document.body).backgroundColor'), rgb(name === 'strip' ? c.bar : c.canvas), `${name} ${colour} ${dark}`);
+  for (const name of ['web', 'paused']) for (const [colour, modes] of Object.entries(colours.DESK_COLOURS)) for (const dark of [false, true]) {
+    const p = await open(name, name === 'web' ? {page: {n: 1, kind: 'ask', url: 'https://other.example.org/', state: 'form'}} : {product: 'X'}, {colour, dark, height: 600}), c = modes[dark ? 'dark' : 'light'];
+    assert.equal(await p.run('getComputedStyle(document.body).backgroundColor'), rgb(c.canvas), `${name} ${colour} ${dark}`);
     if (name === 'web') assert.deepEqual(await p.run(`[getComputedStyle(document.getElementById('row')).backgroundColor,getComputedStyle(document.querySelector('.ask')).backgroundColor]`), [rgb(c.side), rgb(c.button)]);
     await p.close();
   }

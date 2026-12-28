@@ -77,8 +77,8 @@ class Wc:
         return win.named(self.window, name)
 
     def press_button(self, name):
-        """Clicks a button of our page with the mouse; the strip's own Close is not one of them."""
-        found = until(lambda: self.process.poll() is not None or [f for f in self.named(name) if f[0] == "Button" and f[2] > 22], 30)
+        """Clicks a button of our page with the mouse."""
+        found = until(lambda: self.process.poll() is not None or [f for f in self.named(name) if f[0] == "Button"], 30)
         if found is None or found is True:
             return False
         win.click(*found[-1][1:])
@@ -211,8 +211,7 @@ def first_start():
     left, top, right, bottom = win.rect(wc.window)
     check("full screen", (left, top, right, bottom) == (0, 0, win.user32.GetSystemMetrics(0), win.user32.GetSystemMetrics(1)), (left, top, right, bottom))
     check("one window, on the taskbar and in Alt+Tab", not win.user32.GetWindowLongW(wc.window, -20) & 0x80 and not win.user32.GetWindow(wc.window, 4))
-    close = [f for f in wc.named("Close") if f[2] <= 22]
-    check("the strip's one button is a button called Close, for a screen reader", [f[0] for f in close] == ["Button"], wc.named("Close"))
+    check("no row above the Desk, and no Close", strip(wc) == 0 and not wc.named("Close"), (strip(wc), wc.named("Close")))
     ours = {p: win.kind(p) for p in win.tree(wc.process.pid)}
     pages = [win.rights(p) for p, k in ours.items() if k == "renderer"]
     check("every page process is sandboxed", pages and all(r and r["integrity"] == "0x0" and r["restricting"] for r in pages), pages)
@@ -223,10 +222,10 @@ def first_start():
 def bridge(wc):
     said = desk("[desktopClient.version, Object.isFrozen(desktopClient), Object.keys(desktopClient).sort().join()]")
     # The answer itself, and how often the Desk loaded: a second question would hide what the first one met.
-    check("the Desk has its bridge", said == ["v0.1.0", True, "can,helper,keepOffline,lock,look,notify,on,restartForUpdate,signedOut,support,unsaved,version,web"],
+    check("the Desk has its bridge", said == ["v0.1.0", True, "can,escaped,helper,keepOffline,lock,look,notify,on,putAway,restartForUpdate,signedOut,support,unsaved,version,web"],
           (said, log()[-900:]))
     desk("try { window.desktopClient = 1 } catch (e) {} try { delete window.desktopClient } catch (e) {} 0")
-    check("what the app can do is told, and cannot be changed", desk("[desktopClient.can, Object.isFrozen(desktopClient.can)]") == [["lock", "keys-1225", "web", "support"], True], desk("desktopClient.can"))
+    check("what the app can do is told, and cannot be changed", desk("[desktopClient.can, Object.isFrozen(desktopClient.can)]") == [["lock", "keys-1225", "web", "support", "over-web", "put-away"], True], desk("desktopClient.can"))
     check("a page cannot replace it", desk("typeof desktopClient") == "object")
     check("the helper's address and token", desk("desktopClient.helper()") == {"base": f"http://127.0.0.1:{node.helper.server_port}", "token": node.token})
     # Whether a phone can be used depends on Bluetooth, which this machine has not: that is checked by hand.
@@ -282,11 +281,11 @@ def keys(wc):
         check(f"{where}: the window has the keyboard", until(lambda: win.user32.GetForegroundWindow() == wc.window, 5))
         for combo, word in DESK_KEYS.items():
             got = typed(combo)
-            check(f"{where}: {combo} is {word}, once, and no page gets the key", got == ([word], [], []), got)
+            check(f"{where}: {combo} is {word}, once, and no page gets the key", got == ([word] + ["ctrl-up"] * combo.startswith("ctrl"), [], []), got)
         menu = [h for h in win.windows() if win.class_of(h) == "#32768"] + [h for h in win.windows(wc.process.pid) if h != wc.window]
         check(f"{where}: Alt+Space opens no menu of the window", not menu)
         got = typed("ctrl+tab+tab")
-        check(f"{where}: held down it goes on", got[0] == ["tab-next", "tab-next"], got)
+        check(f"{where}: held down it goes on", got[0] == ["tab-next", "tab-next", "ctrl-up"], got)
         got = typed("alt+space+space")
         check(f"{where}: the command box comes once, however long", got[0] == ["commands"], got)
         for combo in NOTHING:
@@ -383,7 +382,7 @@ def held_keys(wc):
     for key in ("ctrl+place", "enter", "g"):
         win.press(key)
     check("the switcher: no letter and no Enter in the page behind", heard()[:2] == ([], 0), heard())
-    check("and the Desk was told once", words() == ["app-next"], words())
+    check("and the Desk was told once", words() == ["app-next", "ctrl-up"], words())
     ready((220, top + 350))
     win.press("ctrl+place")
     time.sleep(0.3)
@@ -1174,7 +1173,7 @@ def print_closes(wc):
             win.press(combo)
             time.sleep(0.3)
         page = {"the Desk": "desk", "an app's frame": "frame"}[where]
-        check(f"{name}: the keys work again at once", words() == ["tab-next", "commands", "app-next"] and "b" in sites.run(page, "keys") and loads() == before, (words(), sites.run(page, "keys")))
+        check(f"{name}: the keys work again at once", words() == ["tab-next", "ctrl-up", "commands", "app-next", "ctrl-up"] and "b" in sites.run(page, "keys") and loads() == before, (words(), sites.run(page, "keys")))
 
 
 def printing(wc):
@@ -1231,8 +1230,8 @@ def away_and_back(wc):
     left, top, right, _ = win.rect(wc.window)
     at = len(log())
     desk("desktopClient.notify('mail', 1); got.length = 0; 0")
-    win.click(right - 10, top + 8)
-    check("Close puts it away", until(wc.away, 5))
+    desk("desktopClient.putAway(); 0")
+    check("the Desk's menu puts it away", until(wc.away, 5))
     check("with an icon beside the clock", until(wc.tray, 5))
     check("no notification for what was seen", "notice:" not in log()[at:])
     check("the Desk is told", until(lambda: ["visible", False] in desk("got")), desk("got"))
@@ -1451,7 +1450,7 @@ def outside(wc):
     if not check("a listed site opens", until(lambda: "bank" in sites.jobs, 30), log()[-600:]):
         return
     check("below the Desk's bar and its own row of tabs", main.run("it.outside.front.getBounds().y") == main.run("it.deskTop + it.state.bar + 44"), main.run("it.outside.front.getBounds()"))
-    check("the Desk hears its tabs", until(lambda: events("tabs")[-1:] == [{"type": "tabs", "tabs": [{"site": "bank", "active": True}]}], 5), events())
+    check("the Desk hears its tabs", until(lambda: events("tabs")[-1:] == [{"type": "tabs", "tabs": [{"site": "bank", "active": True, "id": "bank", "title": "Example Bank", "current": True}]}], 5), events())
     picture("18-bank")
     bank_js = lambda js, seconds=20: sites.run("bank", js, seconds)
     check("nothing of ours is in it", bank_js("[typeof desktopClient, typeof wcPage, typeof require, typeof process, 'showOpenFilePicker' in window, document.pictureInPictureEnabled]") == ["undefined"] * 4 + [False, False],
@@ -1717,14 +1716,20 @@ def outside(wc):
 
     sites.jobs.pop("page", None)
     desk("desktopClient.web.open('post'); 0")
-    check("a second site has a tab of its own", until(lambda: "page" in sites.jobs, 20) and events("tabs")[-1]["tabs"] == [{"site": "bank", "active": False}, {"site": "post", "active": True}], events("tabs"))
+    check("a second site has a tab of its own", until(lambda: "page" in sites.jobs, 20) and [(t["site"], t["active"], t["title"]) for t in events("tabs")[-1]["tabs"]] == [("bank", False, "Example Bank"), ("post", True, "Post")], events("tabs"))
     win.click(700, tab + 300)
     time.sleep(0.5)
+    clear()
     win.press("ctrl+shift+tab")
-    check("Ctrl+Shift+Tab goes to the first", until(lambda: main.run("it.outside.state.active") == "bank", 5), main.run("it.outside.state.active"))
+    check("Ctrl+Shift+Tab: the Desk is asked, and the tab stays", until(lambda: words() == ["tab-previous", "ctrl-up"], 5) and main.run("it.outside.state.active") == "post", (words(), main.run("it.outside.state.active")))
+    desk("desktopClient.web.tab('nobody'); 0")
+    time.sleep(0.5)
+    check("the Desk asks for a tab that is not there: nothing", main.run("it.outside.state.active") == "post")
+    desk("desktopClient.web.tab('bank'); 0")
+    check("the Desk shows the first by its id", until(lambda: main.run("it.outside.state.active") == "bank", 5), main.run("it.outside.state.active"))
     clear()
     win.press("ctrl+grave")
-    check("the switcher's key goes to the Desk", until(lambda: words() == ["app-next"], 5), words())
+    check("the switcher's key goes to the Desk", until(lambda: words() == ["app-next", "ctrl-up"], 5), words())
     win.click(700, tab + 300)
     win.press("alt+space")
     check("and so does the command box's", until(lambda: "commands" in words(), 5), words())
@@ -2029,6 +2034,176 @@ def name_over(wc):
     desk_again()
 
 
+def popups(wc):
+    """The Desk's popups over a website: its keys while Ctrl is held, the Desk above the website, and the ways back."""
+    desk_again()
+    for who in ("bank", "page"):
+        sites.jobs.pop(who, None)
+    desk(f"desktopClient.web.sites({json.dumps([BANK])}); desktopClient.web.mark(null); 0")
+    events = lambda kind: [g[1] for g in desk("got") if g[0] == "web" and g[1]["type"] == kind]
+    clear = lambda: desk("got.length = 0; keys.length = 0; 0")
+    check("over(true) with no website in front: no", desk("desktopClient.web.over(true)") == {"ok": False, "code": "not_now"})
+    desk("desktopClient.web.open('bank'); 0")
+    if not check("a website in front", until(lambda: "bank" in sites.jobs and main.run("it.webCovered") is False, 20), log()[-400:]):
+        return
+    bank_js = lambda js, seconds=20: sites.run("bank", js, seconds)
+    bank_js("document.body.style.background = 'rgb(0,200,0)'; window.hits = 0; document.getElementById('do').onclick = () => { window.hits++ }; 0")
+    tab = strip(wc) + round((main.run("it.state.bar") + 44) * main.run("electron.screen.getPrimaryDisplay().scaleFactor"))
+    asked = lambda: main.run("electron.globalShortcut.isRegistered('Control+Escape')")
+    mine = lambda: win.user32.GetForegroundWindow() == wc.window
+
+    def held(*keys, first="grave"):
+        win.click(700, tab + 300)
+        time.sleep(0.4)
+        clear()
+        bank_js("keys.length = 0; 0")
+        win.hold("ctrl", True)
+        win.press(first)
+        time.sleep(0.4)
+        for key in keys:
+            win.press(key)
+    bare = lambda all_: [k for k in all_ if k.split("+")[-1].removeprefix("up ") not in ("control", "alt", "shift")]
+    for first, word in (("grave", "app-next"), ("tab", "tab-next")):
+        held("left", "right", "up", "down", "enter", first=first)
+        win.hold("ctrl", False)
+        want = [word, "left", "right", "up", "down", "enter", "ctrl-up"]
+        check(f"{word}: arrows, Enter and Ctrl's release are the Desk's", until(lambda: words() == want, 5), words())
+        check(f"{word}: and no page hears one", bare(bank_js("keys")) == [] and bare(desk("keys")) == [], (bank_js("keys"), desk("keys")))
+    time.sleep(1.7)
+    win.press("b")
+    check("the website has the keyboard again", until(lambda: "b" in bank_js("keys"), 5), bank_js("keys"))
+    clear()
+    win.hold("ctrl", True)
+    win.hold("ctrl", False)
+    time.sleep(0.4)
+    check("Ctrl alone says nothing", words() == [], words())
+
+    check("Ctrl+Esc is not asked of Windows before", asked() is False)
+    held()
+    check("only while such a key's Ctrl is held", asked() is True, log()[-200:])
+    win.press("escape")
+    time.sleep(0.7)
+    check("Ctrl+Esc cancels, and Windows' Start menu stays away", words() == ["app-next", "cancel"] and mine(), (words(), mine(), win.text_of(win.user32.GetForegroundWindow())))
+    win.hold("ctrl", False)
+    check("then Ctrl's release, and Windows has its key back", until(lambda: words() == ["app-next", "cancel", "ctrl-up"], 5) and asked() is False, (words(), asked()))
+    held()
+    main.run("(() => { it.window.minimize() })()")
+    check("the window goes while Ctrl is held: cancel, and the key is Windows' at once", until(lambda: asked() is False and words()[-1:] == ["cancel"], 5), (words(), asked()))
+    win.hold("ctrl", False)
+    back()
+
+    over = lambda: main.run("!!it.over")
+    look = lambda: win.seen(wc.window, 700, tab + 300)
+    up_ = lambda: desk("desktopClient.web.over(true)")
+    win.click(700, tab + 300)
+    clear()
+    bank_js("keys.length = 0; hits = 0; 0")
+    check("over(true): yes", up_() == {"ok": True} and over() is True)
+    check("copies of the screen stay blocked", win.affinity(wc.window) == 17)
+    main.run("(() => { it.window.setContentProtection(false) })()")
+    time.sleep(1)
+    got = look()
+    main.run("(() => { it.window.setContentProtection(it.blocked) })()")
+    check("the website is still seen below", got.get("screen") == "0,200,0", got)
+    win.click(300, tab + 40)
+    win.press("k")
+    time.sleep(0.5)
+    check("a click and a key are the Desk's, not the website's", bank_js("[hits, keys.length]") == [0, 0] and "k" in desk("keys"), (bank_js("[hits, keys]"), desk("keys")))
+    check("over(false): yes, and the website has both again", desk("desktopClient.web.over(false)") == {"ok": True} and over() is False)
+    win.click(300, tab + 40)
+    win.press("m")
+    check("the website works as before", until(lambda: bank_js("[hits, keys.includes('m')]") == [1, True], 5), bank_js("[hits, keys]"))
+    check("the Desk's own end is no news for it", events("over") == [], events("over"))
+    up_()
+    node.say(t="support_ask", id="o1", name="Support person")
+    check("a question of ours ends it, and the Desk hears so", until(lambda: over() is False and events("over") == [{"type": "over", "on": False}], 5), events("over"))
+    check("and not again while the question is there", up_() == {"ok": False, "code": "not_now"})
+    node.say(t="support_ended", id="o1", reason="cancelled")
+    until(lambda: main.run("it.question.open") is False, 10)
+    time.sleep(1)
+    clear()
+    check("once more", up_() == {"ok": True})
+    win.press("escape")
+    check("an Esc that nothing used ends it", until(lambda: over() is False and events("over"), 5), events("over"))
+    check("before the Desk hangs", up_() == {"ok": True})
+    at = time.monotonic()
+    desk("setTimeout(() => { const end = Date.now() + 12000; while (Date.now() < end); }, 100); 0")
+    done = until(lambda: over() is False, 10)
+    print("measured: a Desk that hangs lies over the website for", round(time.monotonic() - at, 1), "seconds")
+    check("a Desk that hangs: the website is back by itself within 5 seconds", done and time.monotonic() - at < 5.5)
+    win.click(300, tab + 40)
+    check("and takes a click while the Desk still hangs", until(lambda: bank_js("hits") >= 2, 3), bank_js("hits"))
+    time.sleep(12)
+
+    ways = lambda: main.run("(({back, forward, reload}) => [back, forward, reload])(it.outside.state.tabs[0])")
+    clear()
+    check("back, forward and reload at the first page", ways() == [False, False, True], ways())
+    bank_js("setTimeout(() => { location.href = '/page' }, 100); 0")
+    check("another page of it", until(lambda: "page" in sites.jobs and ways() == [True, False, True], 15), ways())
+    sites.jobs.pop("bank", None)
+    check("Back goes back", wc.press_button("Back") and until(lambda: ways() == [False, True, True] and "bank" in sites.jobs, 15), ways())
+    sites.jobs.pop("page", None)
+    check("Forward goes forward", wc.press_button("Forward") and until(lambda: ways() == [True, False, True] and "page" in sites.jobs, 15), ways())
+    load = sites.loads.get("page")
+    check("Reload loads it again", wc.press_button("Reload") and until(lambda: sites.loads.get("page") != load, 15))
+    picture("22-tabs")
+    desk("desktopClient.web.hide(); 0")
+
+
+def esc_twice(wc):
+    """Two Esc that nothing used put the window away; every other two do not."""
+    desk_again()
+    top = strip(wc)
+    desk("window.uses = false; document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && window.uses !== null) desktopClient.escaped(window.uses) }); 0")
+    sites.jobs.pop("bank", None)
+
+    def twice(name, where, goes, pause=0.3, keys=("escape", "escape")):
+        if where:
+            win.click(*where)
+        time.sleep(0.4)
+        for key in keys:
+            win.press(key)
+            time.sleep(pause)
+        went = until(wc.away, 2) is not None and wc.away()
+        check(f"{name}: {'away' if goes else 'the window stays'}", went is goes, log()[-200:])
+        if wc.away():
+            back()
+        time.sleep(2.2)
+    the_desk, frame = (700, top + 500), (220, top + 350)
+    twice("in the Desk", the_desk, True)
+    twice("one Esc", the_desk, False, keys=("escape",))
+    twice("2.5 seconds between", the_desk, False, 2.5)
+    twice("another key between", the_desk, False, keys=("escape", "a", "escape"))
+    desk("uses = true; 0")
+    twice("the Desk used it", the_desk, False)
+    desk("uses = null; 0")
+    twice("the Desk says nothing", the_desk, False)
+    desk("uses = false; 0")
+    twice("in an app's frame", frame, True)
+    sites.run("frame", "window.no = (e) => { if (e.key === 'Escape') e.preventDefault() }; addEventListener('keydown', no); 0")
+    twice("the app used it", frame, False)
+    sites.run("frame", "removeEventListener('keydown', no); document.body.insertAdjacentHTML('beforeend', '<dialog id=box>x</dialog>'); document.getElementById('box').showModal(); 0")
+    twice("the first closes a box of the app's", frame, False)
+    sites.run("frame", "document.getElementById('box').remove(); 0")
+    main.run("(() => { it.callAt = Infinity })()")
+    twice("while a call runs", the_desk, False)
+    main.run("(() => { it.callAt = -Infinity })()")
+    desk(f"desktopClient.web.sites({json.dumps([BANK])}); desktopClient.web.mark(null); desktopClient.web.open('bank'); 0")
+    until(lambda: "bank" in sites.jobs and main.run("it.webCovered") is False, 20)
+    twice("in a website", the_desk, True)
+    sites.run("bank", "addEventListener('keydown', (e) => { if (e.key === 'Escape') e.stopPropagation() }, true); 0")
+    twice("the website kept it to itself", the_desk, False)
+    desk("desktopClient.web.hide(); 0")
+    main.run("(() => { it.showPage('page', 'offline', {items: {inbox: [], tasks: []}}); it.focus() })()")
+    twice("on a page of ours that covers the Desk", None, True)
+    main.run("(() => { it.refresh() })()")
+    node.say(t="support_ask", id="e1", name="Support person")
+    time.sleep(1)
+    twice("on the support question", None, False)
+    node.say(t="support_ended", id="e1", reason="cancelled")
+    time.sleep(1)
+
+
 def colours(wc):
     """The window and its pages have the colour of the person's Desk, and only while that person is there."""
     desk_again()
@@ -2040,7 +2215,7 @@ def colours(wc):
     for name, dark in (("ocean", False), ("plum", True)):
         mode = "dark" if dark else "light"
         desk(f"desktopClient.look('{name}', {str(dark).lower()}); 0")
-        check(f"{name}, {mode}: the row above the Desk", until(lambda: of("strip") == [name, mode, rgb(name, dark, "bar")], 5), of("strip"))
+        check(f"{name}, {mode}: the window", until(lambda: theme() == {"colour": name, "dark": dark}, 5), theme())
         desk("desktopClient.web.open('bank'); 0")
         time.sleep(2)
         picture(f"21-{name}-{mode}-website")
@@ -2063,7 +2238,7 @@ def colours(wc):
     until(lambda: theme()["colour"] == "ocean", 5)
     desk("desktopClient.signedOut(); desktopClient.look('ocean', true); 0")
     time.sleep(1)
-    check("after the sign-out the default, whatever the page of the one who left says", theme()["colour"] == "unformat" and of("strip")[0] == "unformat", (theme(), of("strip")))
+    check("after the sign-out the default, whatever the page of the one who left says", theme()["colour"] == "unformat", theme())
     desk_again()
     check("the next Desk may say its own", desk("desktopClient.look('forest', false); 1") == 1 and until(lambda: theme()["colour"] == "forest", 5), theme())
     at = len(sites.opened)
@@ -2848,7 +3023,7 @@ def shield(wc):
 
 
 PARTS = {"window": (bridge, keys, held_keys, find_and_zoom, sites_rule, elsewhere, sign_in_failed, print_closes, printing, away_and_back, update_ready, outside_link, quit_it),
-         "links": (one_window, ends_in_print), "files": (files, pdf, files_and_sign_out, node_ends, support, support_leaves, lock_windows, leaves_nothing, wipe_unfinished), "web": (outside, typed_address, name_over, colours), "shield": (shield,), "calls": (calls, sign_outs, processes), "paused": (), "fix": (), "wait": (), "node": ()}
+         "links": (esc_twice, one_window, ends_in_print), "files": (files, pdf, files_and_sign_out, node_ends, support, support_leaves, lock_windows, leaves_nothing, wipe_unfinished), "web": (outside, typed_address, name_over, popups, colours), "shield": (shield,), "calls": (calls, sign_outs, processes), "paused": (), "fix": (), "wait": (), "node": ()}
 parts = sys.argv[5:] or list(PARTS)
 work.mkdir(parents=True, exist_ok=True)
 watch = threading.Timer(1500 * len(parts) if len(parts) < 3 else 2400, too_long)

@@ -23,7 +23,7 @@ from erpnext_drive_integrations.notifications import service as notifications  #
 from erpnext_drive_integrations.custom_hr import (access, permissions, personal_data, personal_hooks,  # noqa: E402
                                                    personal_insights, personal_roles, personal_rules, presence)
 from erpnext_drive_integrations.custom_hr import personal_rules as rules  # noqa: E402
-from erpnext_drive_integrations.custom_hr import personal_told  # noqa: E402
+from erpnext_drive_integrations.custom_hr import personal_told, presence, request_log  # noqa: E402
 from erpnext_drive_integrations.custom_hr import personal_window as window  # noqa: E402
 from erpnext_drive_integrations.admin_record import rules as record_rules  # noqa: E402
 from owner_site import gates  # noqa: E402
@@ -1977,12 +1977,105 @@ class Windows(OwnerSite):
         with mock.patch.object(signin_service, 'lift_suspension', lifted):
             self.act(OWNER)
             self.assertEqual(self.code(owner_api.administrator_lift, B, request_id=rid), 'signin_service_error')
-            self.assertNotIn('lifted', self.state()['paused'][B], 'nothing of it stands')
+            self.assertIn('lifted', self.state()['paused'][B], 'nobody knows whether the key works: the job goes on until it is known')
             self.assertEqual(self.world.committed.get('App Request') or {}, {})
             self.assertEqual(self.done(OWNER, owner_api.administrator_lift, B, request_id=rid)['code'], 'done')
             self.assertEqual(self.state()['paused'], {})
             self.assertTrue(self.done(OWNER, owner_api.administrator_lift, B, request_id=rid)['repeated'])
         self.assertEqual(lifts, [True, True])
+
+    def test_a_lift_whose_answer_was_lost_leaves_no_paused_person_with_a_working_key(self):
+        from erpnext_drive_integrations.custom_hr import signin_service
+        for known in (True, False):
+            with self.subTest(known=known):
+                self.done(C, administrators.pause, B, 'taken over by somebody')
+                there = [mock.Mock(return_value=None) if known else mock.Mock(side_effect=signin_service.Unavailable('away'))]
+                with mock.patch.object(signin_service, 'lift_suspension', side_effect=signin_service.Unavailable('no answer')), \
+                        mock.patch.object(signin_service, 'suspension', there[0]):
+                    if known:   # the service says that the key is unlocked: done
+                        self.assertEqual(self.done(OWNER, administrators.lift, B)['code'], 'done')
+                    else:
+                        self.act(OWNER)
+                        administrators.lift(B)
+                        self.world.commit()
+                        self.assertEqual(self.code(request_log.then), 'signin_service_error')
+                        self.later(minutes=6)
+                        with self.on_server():
+                            administrators.finish_lifts()
+                        self.assertIn('lifted', self.state()['paused'][B], 'and again in five minutes')
+                if not known:
+                    with self.on_server():
+                        administrators.finish_lifts()   # the service is back
+                self.assertEqual(self.state()['paused'], {})
+
+    def test_a_record_that_could_not_be_changed_after_the_unlock_is_changed_by_the_job(self):
+        self.done(C, administrators.pause, B, 'taken over by somebody')
+        self.act(OWNER)
+        administrators.lift(B)
+        self.world.commit()
+        with mock.patch.object(ownership, 'change', side_effect=ValueError):
+            self.assertRaises(ValueError, request_log.then)
+        self.assertIn('lifted', self.state()['paused'][B])
+        self.later(minutes=6)
+        with self.on_server():
+            administrators.finish_lifts()
+        self.assertEqual(self.state()['paused'], {})
+
+    def test_a_new_pause_ends_a_lift_that_still_waits_and_its_key_is_locked_for_sure(self):
+        from erpnext_drive_integrations.custom_hr import signin_service
+        self.done(C, administrators.pause, B, 'taken over by somebody')
+        with mock.patch.object(signin_service, 'lift_suspension', side_effect=signin_service.Unavailable('away')):
+            self.act(OWNER)
+            administrators.lift(B)
+            self.world.commit()
+            self.assertEqual(self.code(request_log.then), 'signin_service_error')
+        with mock.patch.object(signin_service, 'suspend_key', side_effect=signin_service.Unavailable('away')):
+            self.assertEqual(self.done(A, administrators.pause, B, 'seen again by somebody')['code'], 'partly')
+        pause = self.state()['paused'][B]
+        self.assertEqual((pause['by'], pause.get('lifted')), (A, None))
+        self.later(minutes=6)
+        with self.on_server(), mock.patch.object(signin_service, 'lift_suspension') as lifts, \
+                mock.patch.object(signin_service, 'suspend_key', side_effect=[signin_service.Unavailable('away'), True]) as locks:
+            for _ in range(3):
+                administrators.finish_lifts()
+        self.assertEqual((lifts.call_count, locks.call_count), (0, 2), 'until it is known, and not after')
+        self.assertEqual(set(self.state()['paused'][B]), {'by', 'at', 'reason'})
+
+    def test_a_step_that_failed_after_the_commit_lets_the_same_signature_pass_again(self):
+        rid = '4f1c1a52-6f0e-4a63-9d5c-0c3b7f4f2a15'
+        self.act(OWNER)
+        presence.once_only('signed', OWNER, rid, 60)
+        self.world.commit()   # and with it Frappe forgets what waited for a rollback
+        fake.local.response = {}
+        self.assertEqual(self.code(presence.once_only, 'signed', OWNER, rid, 60, 0, True), 'signature_used')
+        presence.once_only('another', OWNER, rid, 60)
+        request_log.after_stored(mock.Mock(side_effect=ValueError))
+        self.assertRaises(ValueError, request_log.then)
+        presence.once_only('another', OWNER, rid, 60, 0, True)
+
+    def test_an_undone_call_is_never_gone_on_with(self):
+        class Busy(Exception):
+            pass
+        from erpnext_drive_integrations.custom_hr import access, app_settings
+        with mock.patch.object(fake, 'QueryDeadlockError', Busy, create=True):
+            for error in (Busy, ValueError):
+                self.act(OWNER)
+                raises = mock.Mock(side_effect=error)
+                with mock.patch.object(access, 'works_here', raises), mock.patch.object(fake, 'get_doc', raises), \
+                        mock.patch.object(app_settings, 'alert', raises), mock.patch.object(window.personal_texts, 'agreed', return_value=True), \
+                        mock.patch.object(window.personal_texts, 'text', return_value='x'):
+                    for call in (lambda: window._works_here(A), lambda: window._tell([A], 'x'), lambda: ownership.tampering('x')):
+                        if error is Busy:
+                            self.assertRaises(Busy, call)
+                        else:
+                            call()   # its own fault stops nothing
+
+    def test_a_record_type_that_cannot_be_read_is_taken_for_one_that_copies(self):
+        with mock.patch.object(fake, 'get_meta', side_effect=ValueError, create=True):
+            self.assertTrue(administrators._feeds('Some Type', 'employee', options='Employee'))
+            self.act(A)
+            self.assertEqual(self.code(administrators.guard_property, fake._dict(
+                doc_type='Some Type', field_name='employee', property='options', value='Employee')), 'server_only')
 
     def test_a_lift_that_was_cut_short_is_finished(self):
         from erpnext_drive_integrations.custom_hr import signin_service

@@ -2531,16 +2531,16 @@ def key_on_hold(user, key_pk):
         return True
 
 
-def watch_undone():
-    """Every sweep (M2): an undone re-key still watched (`watch_open`) has every key of the app not there at its
-    approval removed, so an enrolment that was under way at the Undo keeps nothing; the admin is told of each one
+def watch_undone(**only):
+    """Every sweep, and for one request (`name`) right after the owner's was stopped (M2): an undone re-key still
+    watched (`watch_open`) has every key of the app not there at its approval removed, so an enrolment that was under way at the Undo keeps nothing; the admin is told of each one
     removed. Fifth review, 2: spared are only the keys proven by a later new phone that a person confirmed after the
     Undo (`prove_key`); while such a phone still waits, a key it may yet prove is left `rekey_prove_minutes`."""
     values = settings()
     # A watch lasts its hours past the invitation's end, and longer while a phone confirmed inside it waits for its
     # own invitation (at most `invitation_valid_hours`).
     since = add_to_date(now_datetime(), hours=-(values['rekey_undo_watch_hours'] + values['invitation_valid_hours']))
-    names = taken_back(invitation_expires_at=['>=', since])
+    names = taken_back(invitation_expires_at=['>=', since], **only)
     for name in names:
         doc = frappe.get_doc(DOCTYPE, name)
         if not watch_open(doc, values):

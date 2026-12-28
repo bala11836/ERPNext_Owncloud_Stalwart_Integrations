@@ -464,10 +464,12 @@ def _heads():
 
 def _works_here(user):
     """It never stops the end of a window: whoever cannot be looked up is told."""
-    from erpnext_drive_integrations.custom_hr import access
+    from erpnext_drive_integrations.custom_hr import access, request_log
     try:
         return access.works_here(user)
-    except Exception:  # noqa: BLE001
+    except Exception as error:  # noqa: BLE001
+        if request_log.undone(error):
+            raise
         frappe.log_error(title='Whether an HR Head still works here could not be read')
         return True
 
@@ -913,12 +915,15 @@ def _tell(people, code, **values):
     its text is not agreed: a person never reads a code."""
     if not personal_texts.agreed(code):
         return
+    from erpnext_drive_integrations.custom_hr import request_log
     for user in sorted({str(each) for each in people if each and each not in ownership.SERVER}):
         try:
             if frappe.db.get_value('User', user, 'enabled'):
                 frappe.get_doc({'doctype': 'Notification Log', 'subject': owner_rules.bell(personal_texts.text(code, **values)), 'for_user': user,
                                 'type': 'Alert'}).insert(ignore_permissions=True)
-        except Exception:  # noqa: BLE001
+        except Exception as error:  # noqa: BLE001
+            if request_log.undone(error):
+                raise
             frappe.log_error(title='A notice about a personal data case was not sent')
 
 

@@ -238,22 +238,27 @@ def blocked_tablets():
 
 
 def phone_public_key(user):
-    """The enrolled phone key's public key, as {'spki': <DER, standard base64>}, or Unavailable."""
+    """The enrolled phone key's public key, as {'spki': <DER, standard base64>}, or Unavailable. Whether the key may sign is asked at every use,
+    also of a kept one: a look-up that began before a new phone was undone or stopped may keep its key after that."""
+    from erpnext_drive_integrations.phone_app import signup
     key = _key_cache(user)
     try:
         found = frappe.cache.get_value(key)
     except Exception:  # noqa: BLE001
         found = None
-    if isinstance(found, dict):
-        return found
+    if isinstance(found, dict) and found.get('spki') and found.get('pk'):
+        if signup.key_on_hold(user, found['pk']):
+            forget_key(user)
+            raise KeyHeld('This phone key is waiting for its proof after a new phone was undone.')
+        return {'spki': found['spki']}
     _, found = person(user)
     records = ((found.get('attributes') or {}).get('app_keys') or {})
     phones = [(pk, r) for pk, r in (records.items() if isinstance(records, dict) else []) if isinstance(r, dict)
               and r.get('kind') == 'phone' and r.get('public_key_spki')]
     if len(phones) != 1:
         raise Unavailable('The sign-in service gives no single phone key for this person.')
-    from erpnext_drive_integrations.phone_app import signup
-    if signup.key_on_hold(user, phones[0][0]):
+    number = str(phones[0][0])
+    if signup.key_on_hold(user, number):
         # P217 (S10, sixth review): a new key nobody proved while an undone new phone is watched signs nothing.
         raise KeyHeld('This phone key is waiting for its proof after a new phone was undone.')
     phones = [record for _, record in phones]
@@ -263,7 +268,7 @@ def phone_public_key(user):
         raise Unavailable('The phone key could not be read.') from None
     value = {'spki': phones[0]['public_key_spki']}
     try:
-        frappe.cache.set_value(key, value, expires_in_sec=KEY_CACHE_SECONDS)
+        frappe.cache.set_value(key, dict(value, pk=number), expires_in_sec=KEY_CACHE_SECONDS)
     except Exception:  # noqa: BLE001
         pass
     return value

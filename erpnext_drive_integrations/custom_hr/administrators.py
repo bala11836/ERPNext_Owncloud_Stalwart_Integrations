@@ -265,9 +265,13 @@ def pause(user, reason):
         person = _admin_named(user, state)
         if rules.one_account(person, actor):
             refuse('own_request', frappe.ValidationError)
-        if rules.among(person, state['paused']):
+        before = next((u for u in state['paused'] if rules.one_account(u, person)), None)
+        if before and not state['paused'][before].get('lifted'):
             refuse('already_paused', frappe.ValidationError)
+        state['paused'].pop(before, None)
         state['paused'][person] = {'by': actor, 'at': ownership.now().isoformat(), 'reason': reason}
+        if before:   # a lift still waits, and may unlock the key after the step below: `finish_lifts` locks it once more
+            state['paused'][person]['relock'] = True
     told = ownership.tell(ownership.users(), 'notice_admin_paused', name=ownership.full_name(person), by=ownership.full_name(actor))
     steps = {'face_phones': admin_tools._step(lambda: admin_tools._revoke_phones(person, reason)),
              'phone_key': admin_tools._step(lambda: admin_tools._suspend_key(person, reason)),
@@ -303,12 +307,16 @@ def lift(user):
         person = next((u for u in state['paused'] if rules.one_account(u, str(user or '').strip())), None)
         if not person:
             refuse('not_paused', frappe.ValidationError)
+        state['paused'][person].pop('relock', None)
         state['paused'][person]['lifted'] = {'by': actor, 'at': ownership.now().isoformat()}
-    request_log.after_stored(lambda: _unlock(person), lambda: _stays_paused(person))
+    request_log.after_stored(lambda: _unlock(person))
     return {'code': 'done', 'user': person}
 
 
 def _unlock(person):
+    """The second half of a lift. When it fails, the owner's decision stays stored and `finish_lifts` goes on until it is known that the key is
+    unlocked and the pause is gone. Locking the key again instead would need the same sign-in service that has just failed, and the key could
+    then work for as long as it is away while the ERP says paused."""
     from erpnext_drive_integrations.custom_hr import admin_tools, presence, signin_service
     if not ((ownership.current() or {}).get('paused') or {}).get(person, {}).get('lifted'):
         return   # done meanwhile (`finish_lifts`)
@@ -316,8 +324,9 @@ def _unlock(person):
     try:
         signin_service.lift_suspension(person, 'administrator pause lifted by the owner')
     except signin_service.Unavailable as error:
-        presence.refuse(f'The sign-in service could not be used: {error}', 'signin_service_error',
-                        frappe.ValidationError)
+        if not _known_unlocked(person):
+            presence.refuse(f'The sign-in service could not be used: {error}', 'signin_service_error',
+                            frappe.ValidationError)
     frappe.db.commit()   # the lock is the first thing the next transaction does
     with ownership.change() as state:
         pause = state['paused'].get(person)
@@ -326,25 +335,46 @@ def _unlock(person):
             del state['paused'][person]
     if not lifted:
         if pause:   # somebody else finished it, and the person was paused anew in between
-            admin_tools._suspend_key(person, pause['reason'])
+            _lock_again(person, pause['reason'])
         return
     ownership.record(f'the pause of {person} was lifted')
     ownership.tell([u for u in (person, pause['by']) if not rules.one_account(u, lifted['by'])], 'notice_admin_lifted',
                    name=ownership.full_name(person))
 
 
-def _stays_paused(person):
+def _known_unlocked(person):
+    """The answer to the unlocking may be lost, or the key was not locked at all: what the sign-in service records counts."""
+    from erpnext_drive_integrations.custom_hr import signin_service
+    try:
+        return not signin_service.suspension(person)
+    except signin_service.Unavailable:
+        return False
+
+
+def _lock_again(person, reason):
+    """The key of a person who was paused anew while a lift was under way; `finish_lifts` repeats it until it is done."""
+    from erpnext_drive_integrations.custom_hr import admin_tools
+    failed = admin_tools._suspend_key(person, reason)['outcome'] == admin_tools.FAILED
+    frappe.db.commit()
     with ownership.change() as state:
-        if person in state['paused']:
-            state['paused'][person].pop('lifted', None)
+        pause = state['paused'].get(person)
+        if pause and not pause.get('lifted'):
+            pause.pop('relock', None)
+            if failed:
+                pause['relock'] = True
 
 
 def finish_lifts():
-    """Every five minutes: a lift that was stored, but whose call ended before the key was unlocked (a restart)."""
+    """Every five minutes: a lift that was stored, but whose key is not known to be unlocked yet (a restart, a sign-in service that is away),
+    and the key of a person who was paused anew while a lift waited."""
     for person, pause in list(((ownership.readable() or {}).get('paused') or {}).items()):
-        if pause.get('lifted') and ownership.now() - ownership.when(pause['lifted']['at']) >= datetime.timedelta(minutes=5):
+        since = (pause.get('lifted') or pause)['at'] if pause.get('lifted') or pause.get('relock') else None
+        if since and ownership.now() - ownership.when(since) >= datetime.timedelta(minutes=5):
             try:
-                _unlock(person)
+                if pause.get('lifted'):
+                    _unlock(person)
+                else:
+                    _lock_again(person, pause['reason'])
                 frappe.db.commit()
             except Exception as error:  # noqa: BLE001 - tried again in five minutes
                 frappe.db.rollback()
@@ -914,8 +944,8 @@ def _feeds(doctype, name, **changed):
     `changed`."""
     try:
         fields = list(frappe.get_meta(doctype).fields)
-    except Exception:  # noqa: BLE001
-        return False
+    except Exception:  # noqa: BLE001 - what cannot be read is taken for one that would
+        return True
     link = dict({key: getattr(_link(doctype, name), key, None) for key in ('fieldtype', 'options')}, **changed)
     return any(personal_rules.fetches_personal(field.get('fetch_from'), link) for field in fields
                if str(field.get('fetch_from') or '').strip().startswith(f'{name}.'))

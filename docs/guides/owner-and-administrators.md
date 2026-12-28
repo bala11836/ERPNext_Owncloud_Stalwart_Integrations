@@ -423,10 +423,13 @@ else works on, and only the server repairs it.
 - A code is sent after it is stored. When it cannot be sent, the person reads `mail_not_sent` as before, and it is as if no code was asked for.
 - **Stopping a request always gets through.** The call takes its locks first, in the order of asking, so however often others change the record it waits its turn. A
   sign-in service that is away stops no stop: from the stored stop on, a key that comes of the old invitation signs nothing and is removed (`signup.taken_back`); the
-  invitation itself is removed right after, or by the sweep every five minutes, with an alert to the operator. While this is watched, the owner's next new phone
+  invitation itself and a key that came of it already are removed right after, or by the sweep every five minutes, with an alert to the operator. Whether a phone
+  key may sign is asked at every use, also when the key comes from the cache (`signin_service.phone_public_key`). While this is watched, the owner's next new phone
   proves its key, as after an undone new phone.
-- A pause is lifted in two steps: the owner's decision is stored, the key is unlocked, then the pause goes. Until then the person stays paused; a lift that a restart
-  cut short is finished within ten minutes (`administrators.finish_lifts`).
+- A pause is lifted in two steps: the owner's decision is stored, the key is unlocked, then the pause goes. Until then the person stays paused. When a
+  restart or a sign-in service that is away cuts it short, the owner's decision stays stored and a job goes on every five minutes until the key is known to be
+  unlocked and the pause is gone (`administrators.finish_lifts`); the owner's call answers `signin_service_error` meanwhile. The key is not locked again instead:
+  that needs the same service. An administrator can pause the person anew while a lift waits; that ends the lift, and the job locks the key once more.
 
 **The end of a window holds from the next request on** (28 December 2026): Frappe keeps roles and sessions in a cache, and a request from before the end can write
 the old ones back later. So at every request the roles are compared with the sealed record and put right (`ownership.right_cache`), and a session whose row is gone is

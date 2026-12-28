@@ -1364,6 +1364,25 @@ class SigninService(unittest.TestCase):
         self.assertEqual(asked[0][0], 'pm@x')
         self.assertIsNone(fake.cache.get_value(signin_service._key_cache('pm@x')), 'a held key is never cached')
 
+    def test_a_kept_key_is_asked_about_at_every_use(self):
+        asked, cached = self.held(False), signin_service._key_cache('pm@x')
+        key = signin_service.phone_public_key('pm@x')
+        self.assertEqual(set(key), {'spki'})
+        self.assertEqual(signin_service.phone_public_key('pm@x'), key)
+        self.assertEqual(asked, [('pm@x', '7')] * 2, 'with its number, also when it comes from the cache')
+        kept = fake.cache.get_value(cached)
+        asked = self.held(True)
+        fake.cache.set_value(cached, kept)   # a look-up from before the stop writes it back after the stop
+        with self.assertRaises(signin_service.KeyHeld):
+            signin_service.phone_public_key('pm@x')
+        self.assertIsNone(fake.cache.get_value(cached))
+
+    def test_a_key_kept_without_its_number_is_looked_up_anew(self):
+        asked, cached = self.held(False), signin_service._key_cache('pm@x')
+        fake.cache.set_value(cached, {'spki': 'from before this version'})
+        self.assertNotEqual(signin_service.phone_public_key('pm@x')['spki'], 'from before this version')
+        self.assertEqual(asked, [('pm@x', '7')])
+
 
 DECIDED = ('Field Team Request', 'Field Attendance Entry', 'Purchase Order')
 

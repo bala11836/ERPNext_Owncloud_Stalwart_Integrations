@@ -892,6 +892,26 @@ class AfterItIsStored(Site):
         self.assertEqual([k['pk'] for k in SERVICE[0].keys], ['old-key'], 'and the key that came of it')
         self.assertEqual(ends.call_args.args, (OWNER,))
 
+    def test_the_stop_forgets_the_key_before_it_asks_the_sign_in_service_and_looks_for_a_late_key_at_once(self):
+        from erpnext_drive_integrations.custom_hr import signin_service
+        self.accepted()
+        SERVICE[0].key('late-key', 7)
+        order, client = [], signup.client
+        with mock.patch.object(signin_service, 'forget_key', side_effect=lambda user: order.append(user)), \
+                mock.patch.object(signup, 'client', side_effect=lambda *a: order.append('service') or client(*a)), \
+                mock.patch.object(signup, 'end_access') as ends:
+            self.assertEqual(self.as_(OWNER, owner_recovery.stop)['code'], 'stopped')
+        self.assertEqual(order[:2], [OWNER, 'service'])
+        self.assertEqual([k['pk'] for k in SERVICE[0].keys], ['old-key'], 'removed without waiting for the sweep')
+        self.assertEqual(ends.call_args.args, (OWNER,))
+
+    def test_a_look_for_a_late_key_that_fails_stops_no_stop(self):
+        self.accepted()
+        with mock.patch.object(signup, 'watch_undone', side_effect=ValueError) as looks:
+            self.assertEqual(self.as_(OWNER, owner_recovery.stop)['code'], 'stopped')
+        looks.assert_called_once_with(name=self.name)
+        self.assertEqual(self.row()['state'], rules.REFUSED)
+
     def test_nobody_else_is_watched_for_a_refusal(self):
         self.accepted()
         self.as_(OWNER, owner_recovery.stop)

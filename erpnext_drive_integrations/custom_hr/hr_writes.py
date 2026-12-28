@@ -428,7 +428,10 @@ def tell_contact_changed(doc, method=None):
     if to:
         try:
             frappe.sendmail(recipients=sorted(to), subject=CHANGED_NOTICE[0], message=CHANGED_NOTICE[1], delayed=True)
-        except Exception:  # noqa: BLE001 - the notice never stops the save (review of #383, 6); the error is logged
+        except Exception as error:  # noqa: BLE001 - the notice never stops the save (review of #383, 6); the error is logged
+            from erpnext_drive_integrations.custom_hr import request_log
+            if request_log.undone(error):   # the save was undone: it does not go on
+                raise
             frappe.log_error(title='hr-phone: contact change notice not queued')
 
 

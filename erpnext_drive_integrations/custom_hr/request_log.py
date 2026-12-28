@@ -152,13 +152,13 @@ def after_stored(do, undo=None):
 
 def then(request_id=None):
     """At the end of a call, outside `once`: stores it and carries out what waited for that. A step that refuses takes the kept answer with it,
-    so the same ID is carried out when it is sent again. What must happen all the same after a crash in between is also in a job of its own
-    (`owner_recovery.send_mails`, `administrators.finish_lifts`, `signup.sweep`)."""
+    and frees the mark of the signature, so the same ID is carried out when it is sent again. What must happen all the same after a crash
+    in between is also in a job of its own (`owner_recovery.send_mails`, `administrators.finish_lifts`, `signup.sweep`)."""
     steps = getattr(frappe.local, AFTER, None) or ()
     setattr(frappe.local, AFTER, ())
     if not steps:
         return
-    from erpnext_drive_integrations.custom_hr import ownership
+    from erpnext_drive_integrations.custom_hr import ownership, presence
     frappe.db.commit()
     for do, undo in steps:
         ownership.forget()
@@ -171,6 +171,7 @@ def then(request_id=None):
             if kept:
                 frappe.db.delete(LOG, {'request_id': kept, 'user': frappe.session.user})
                 frappe.db.commit()
+            presence.release_mark()   # the commit above emptied `after_rollback`, which does it otherwise
             if undo:
                 undo()
             frappe.db.commit()

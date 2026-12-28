@@ -699,6 +699,16 @@ def _invitation_goes(name):
         frappe.log_error(title='An invitation of a closed request was not removed yet', message=type(error).__name__)
 
 
+def _late_key_goes(name):
+    """A key that came of the stopped request meanwhile goes now; `signup.sweep` looks again every five minutes."""
+    from erpnext_drive_integrations.phone_app import signup
+    try:
+        signup.watch_undone(name=name)
+    except Exception as error:  # noqa: BLE001 - the stop stands whatever happens here
+        frappe.db.rollback()
+        frappe.log_error(title='A stopped new phone could not be checked for a late key yet', message=type(error).__name__)
+
+
 def stop():
     """The old phone or any administrator stops a request with 24 hours, also in the moment between its acceptance and
     the new phone's key. What the old phone accepted at once is the owner's alone to stop. No check-in is asked for: it
@@ -723,9 +733,11 @@ def stop():
                 signup_rules.FACE_NEEDED, signup_rules.FACE_MATCHED, signup_rules.APPROVED):
             refuse('nothing_to_stop', frappe.ValidationError)
         if doc.state == signup_rules.APPROVED:
-            _invitation_goes_later(doc.name)   # once the stop is stored: a sign-in service that is away stops no stop
-            # A key that came of it may be the one kept for the owner's signature: looked up anew, it is held (`signup.key_on_hold`).
+            # Once the stop is stored; a sign-in service that is away stops no stop. First the kept key is forgotten, which asks nobody; one that
+            # another call keeps again signs nothing (`signup.key_on_hold`, asked at every use).
             request_log.after_stored(lambda: signin_service.forget_key(doc.get('account')))
+            _invitation_goes_later(doc.name)
+            request_log.after_stored(lambda: _late_key_goes(doc.name))
         doc.refused_in_state, doc.refusal_reason = doc.state, 'Stopped'
         doc.state, doc.refused_by, doc.refused_at = signup_rules.REFUSED, user, frappe.utils.now_datetime()
         signup.save(doc)

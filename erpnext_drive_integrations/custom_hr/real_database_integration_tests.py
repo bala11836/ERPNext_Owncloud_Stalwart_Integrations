@@ -830,7 +830,7 @@ class Run:
         self.check('the block answers done, step by step', answer.status == 200 and answer.message['code'] == 'done'
                    and all(s['outcome'] == 'done' for s in answer.message['steps'].values()), answer.message)
         self.check('the server still remembers the key while the next calls are made',
-                   frappe.cache.get_value(signin_service._key_cache(person.user)) == {'spki': person.spki})
+                   (frappe.cache.get_value(signin_service._key_cache(person.user)) or {}).get('spki') == person.spki)
 
         # One answer for each way in, then every call of the app's own list.
         ways = {'the old session': person.cookies, 'the old app token': person.token,

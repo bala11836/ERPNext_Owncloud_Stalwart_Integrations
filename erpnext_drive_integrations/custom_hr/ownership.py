@@ -561,10 +561,13 @@ def _busy():
 
 def tampering(what):
     """The record or the administrators' list was changed around the system: one critical alert, repeated by the inbox."""
+    from erpnext_drive_integrations.custom_hr import request_log
     try:
         from erpnext_drive_integrations.custom_hr import app_settings
         app_settings.alert('owner-record-changed-around', rules.text('notice_tampering'), what, severity='critical')
-    except Exception:  # noqa: BLE001
+    except Exception as error:  # noqa: BLE001
+        if request_log.undone(error):
+            raise
         frappe.log_error(title='The owner record was changed around the system')
 
 

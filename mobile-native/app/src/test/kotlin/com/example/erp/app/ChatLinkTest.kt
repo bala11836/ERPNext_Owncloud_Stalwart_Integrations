@@ -1411,4 +1411,32 @@ class ChatLinkTest {
         compose.setContent { ChatScreen(chat.spaces(), now, online = true, manager = false, people = emptyMap(), actions = actions) }
         compose.onNodeWithText("Site A").assertExists()
     }
+
+    /** What a chat's library says counts only for the chat it was opened for. */
+    @Test
+    fun theLibrarysWordIsMatchedToItsChat() {
+        val chat = link()
+        assertTrue(signIn(chat))
+        assertEquals(ChatGate.RUN, start(chat))
+        val earlier = made.single().with
+        ChatStore.forget(app)
+        val second = session.copy(access = "access-2", refresh = "refresh-2")
+        assertTrue(signIn(chat, second))
+        assertEquals(ChatGate.RUN, start(chat))
+        assertFalse(earlier.renewed(session.copy(access = "access-3")))
+        assertEquals(second, ChatSession.parse(Safe(app).get(ChatStore.SESSION)))
+        earlier.ended()
+        assertEquals(second, ChatSession.parse(Safe(app).get(ChatStore.SESSION)))
+        assertEquals(ChatGate.RUN, chat.gate)
+        assertFalse(made.last().closed)
+        // The safe takes nothing now: the open chat is not paused.
+        Session.lock()
+        assertFalse(earlier.renewed(session.copy(access = "access-3")))
+        assertEquals(ChatGate.RUN, chat.gate)
+        // The open chat's own ending is obeyed, also after that lock.
+        unlock()
+        made.last().with.ended()
+        assertEquals(ChatGate.ENDED, chat.gate)
+        assertNull(Safe(app).get(ChatStore.SESSION))
+    }
 }

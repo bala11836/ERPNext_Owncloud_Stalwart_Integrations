@@ -65,8 +65,11 @@ import org.json.JSONObject
  */
 class ServerAttendance(
     private val reader: Transport, private val writer: Transport, tracer: Tracer,
-    /** R15: the server said this phone's face part is withdrawn (`face_part_not_granted`): the workers' faces go. */
-    private val withdrawFace: () -> Unit = {},
+    /**
+     * R15: the server said this phone's face part is withdrawn (`face_part_not_granted`): the workers' faces go. Taken
+     * before each call, so it knows who asked ([faceOrder]); what it gives is run only on that answer.
+     */
+    private val withdrawFace: () -> () -> Unit = { {} },
     /**
      * The last start answer kept in the safe (`Account.keptStart`): without signal, the sites an own check-in can be
      * saved for on the phone (core `Outbox`); null: none. Nothing else is shown from it.
@@ -94,7 +97,8 @@ class ServerAttendance(
         return Triple(reply.fields.mapValues { (name, value) -> if (name in LISTS) nested(value) else value }, null, null)
     }
 
-    private fun <T> withdrawn(code: String?, result: T): T = result.also { if (code == "face_part_not_granted") withdrawFace() }
+    /** [order]: [withdrawFace], taken before the call that [code] answers. */
+    private fun <T> withdrawn(code: String?, order: () -> Unit, result: T): T = result.also { if (code == "face_part_not_granted") order() }
 
     /** [live]: the start answer, read here unless the caller read it for this same reading (b57: Cockpit reads it once). */
     fun own(live: Map<String, Any?>? = read(BOOTSTRAP)): OwnFacts {
@@ -145,9 +149,11 @@ class ServerAttendance(
     }
 
     /** `face_identify` (P155): one capture of the team, with its attempt ID; a pick with [employee] and the session. */
-    fun identify(site: String, photo: String, attemptId: String, employee: String?, sessionAttempts: List<String>): Identified =
-        FaceIdentify.read(writer.call(FaceIdentify.METHOD, FaceIdentify.args(site, photo, attemptId, employee, sessionAttempts), UUID.randomUUID().toString()), picked = employee != null)
-            .let { withdrawn((it as? Identified.Refused)?.code, it) }
+    fun identify(site: String, photo: String, attemptId: String, employee: String?, sessionAttempts: List<String>): Identified {
+        val order = withdrawFace()
+        return FaceIdentify.read(writer.call(FaceIdentify.METHOD, FaceIdentify.args(site, photo, attemptId, employee, sessionAttempts), UUID.randomUUID().toString()), picked = employee != null)
+            .let { withdrawn((it as? Identified.Refused)?.code, order, it) }
+    }
 
     /** `face_agreement` (P155): its version and English text, or null; and why it could not be read. */
     fun agreement(): Pair<Agreement?, Unread?> = readCode(FaceRegistration.AGREEMENT).let { (fields, _, unread) ->
@@ -160,10 +166,12 @@ class ServerAttendance(
     /** `face_people` for each of [sites] (or every site of `face_sites` when null), never [me] (R5, R13). */
     fun facePeople(sites: List<String>?, me: String?): People {
         val all = mutableListOf<FacePerson>()
-        val names = sites ?: readCode(FaceRegistration.SITES).let { (f, code, unread) -> f?.let { FaceRegistration.sites(it["sites"]) } ?: return withdrawn(code, People(null, off = code == "face_off", unread = unread)) }
+        var order = withdrawFace()
+        val names = sites ?: readCode(FaceRegistration.SITES).let { (f, code, unread) -> f?.let { FaceRegistration.sites(it["sites"]) } ?: return withdrawn(code, order, People(null, off = code == "face_off", unread = unread)) }
         for (site in names) {
+            order = withdrawFace()
             val (fields, code, unread) = readCode(FaceRegistration.PEOPLE, mapOf("site" to site))
-            all += fields?.let { f -> FaceRegistration.people(f["workers"], me)?.let { it + FaceRegistration.removed(f["removed"], me) } } ?: return withdrawn(code, People(null, off = code == "face_off", unread = unread))
+            all += fields?.let { f -> FaceRegistration.people(f["workers"], me)?.let { it + FaceRegistration.removed(f["removed"], me) } } ?: return withdrawn(code, order, People(null, off = code == "face_off", unread = unread))
         }
         return People(all.distinctBy { it.employee })
     }
@@ -186,8 +194,10 @@ class ServerAttendance(
     }
 
     /** A saving face call: its request ID (when it has one) names it, so a resend is the same request. */
-    fun saveFace(method: String, args: Map<String, String?>): Enrolled =
-        FaceRegistration.answered(writer.call(method, args, args["request_id"] ?: UUID.randomUUID().toString())).let { withdrawn((it as? Enrolled.Refused)?.code, it) }
+    fun saveFace(method: String, args: Map<String, String?>): Enrolled {
+        val order = withdrawFace()
+        return FaceRegistration.answered(writer.call(method, args, args["request_id"] ?: UUID.randomUUID().toString())).let { withdrawn((it as? Enrolled.Refused)?.code, order, it) }
+    }
 
     fun entry(name: String): EntryPage? = read(ENTRY, mapOf("name" to name))?.let(Attendance::entryPage)
 
@@ -265,6 +275,15 @@ class ServerAttendance(
             }
         }
     }
+}
+
+/**
+ * [ServerAttendance]'s `withdrawFace` on this phone: who asks, taken now; the order, run on the answer, is obeyed as any
+ * phone call's (`PhoneFaces.refusedFace`): it acts on the faces of the person who asked. The count is read before the person.
+ */
+internal fun faceOrder(app: android.content.Context): () -> Unit {
+    val asked = com.example.erp.face.PhoneFaces.Asked(com.example.erp.face.PhoneFaces.wipeToken(), OutboxStore.of(app).user())
+    return { com.example.erp.face.PhoneFaces.refusedFace(app, Reply.Answer(403, fields = mapOf("code" to "face_part_not_granted")), asked) }
 }
 
 /** The unsent attendance of the person signed in, with its request IDs; wiped at sign-out. In memory only (an own one without its answer is also sealed in the outbox, OB8). */

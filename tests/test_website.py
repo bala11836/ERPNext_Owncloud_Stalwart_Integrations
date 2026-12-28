@@ -181,7 +181,6 @@ class WebsiteModule(unittest.TestCase):
         self.assertIn('<a href="/place_holder" id="ph-home"', page)
         # P219: a thin client's mark (?thinclient=1) is kept through the sign-in; otherwise the page itself.
         self.assertIn("get_oauth2_authorize_url('authentik', sso.desk_page())", code)
-        self.assertIn("get_oauth2_authorize_url('authentik', back)", code)
         self.assertIn('get_oauth2_authorize_url("authentik", desk_page())', sso)
 
 

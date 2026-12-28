@@ -1167,10 +1167,13 @@ def support_leaves(wc):
     for name, leave in (("closed", "f.remove()"), ("elsewhere", "f.src = 'https://app.example.com/page'")):
         desk("window.f = document.createElement('iframe'); f.src = 'https://chat.example.com/page'; f.style = 'position:fixed;left:450px;top:200px;width:300px;height:200px'; document.body.append(f); 0")
         own = lambda: [f for f in frames() if isinstance(f, list) and "chat.example.com" in f[0] and f[1] != frames()[0][1]]
-        check(f"an app that is to be {name} has a process of its own", until(own, 20), frames())
+        there = until(own, 20)
+        check(f"an app that is to be {name} has a process of its own", there, frames())
+        runs = lambda: main.run("(() => { try { process.kill(%d, 0); return true } catch (e) { return e.code !== 'ESRCH' } })()" % there[0][2])
         time.sleep(7)
         desk(leave + "; 0")
         check(f"{name}: it has left", until(lambda: not own(), 20), frames())
+        check(f"{name}: its process has ended, or the next check would say nothing", there and until(lambda: runs() is False, 30), (there, frames()))
         time.sleep(9)
         check(f"an app that is {name} is told as no crash", ends() == ended, (kinds(), frames(), log()[-300:]))
         desk("f.remove(); 0")

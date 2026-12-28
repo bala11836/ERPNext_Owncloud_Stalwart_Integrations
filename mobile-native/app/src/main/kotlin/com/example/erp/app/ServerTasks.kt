@@ -125,6 +125,7 @@ class ServerTasks(
      * so Try again is the same request and the server does it once (R80, R81).
      */
     fun act(name: String, revision: Int, action: TaskAction, input: TaskInput, names: Map<String, String>, own: Boolean = true, title: String? = null): TaskResult {
+        val owner = WorkOwner(outbox)
         val key = Tasks.actKey(name, revision, action, input)
         // Kept already: the outbox sends it, never a second content under its ID (I3).
         if (outbox?.idOf(key) != null) return TaskResult.Lost(Outbox.KEPT, kept = true)
@@ -134,19 +135,24 @@ class ServerTasks(
         val result = saver.save(id, action.label, Tasks.ACT, args)
         val nested = ServerAttendance.nested(result.fields["task"])
         val answer = Tasks.fileRefused(Tasks.written(result, codes.take(id), nested) { Tasks.saved(action, it, names + it?.names.orEmpty()) }, input)
-        val late = if (Outbox.keeps(Tasks.ACT, action.wire, own)) later(answer, Tasks.ACT, id, args, "${action.label}: ${title ?: name}", Outbox.taskDoc(name), key, own, result.paused, signed) else answer
-        return late.also { if (!keeps(it)) TaskIds.forget(key) }
+        return owner.ifStill {
+            val late = if (Outbox.keeps(Tasks.ACT, action.wire, own)) later(answer, Tasks.ACT, id, args, "${action.label}: ${title ?: name}", Outbox.taskDoc(name), key, own, result.paused, signed) else answer
+            late.also { if (!keeps(it)) TaskIds.forget(key) }
+        }
     }
 
     /** `add`: the task's own request ID, the same for every try of it (the draft keeps it). */
     fun add(task: NewTask, names: Map<String, String>): TaskResult {
+        val owner = WorkOwner(outbox)
         val key = "add|${task.requestId}"
         if (outbox?.idOf(key) != null) return TaskResult.Lost(Outbox.KEPT, kept = true)
         val args = Tasks.addArgs(task)
         val signed = take(key)
         val result = saver.save(task.requestId, "Add a task", Tasks.ADD, args)
         val answer = Tasks.written(result, codes.take(task.requestId), null) { Tasks.added(task, names) }
-        return later(answer, Tasks.ADD, task.requestId, args, "New task: ${task.title}", Outbox.taskDoc("new|${task.requestId}"), key, paused = result.paused, signed = signed)
+        return owner.ifStill {
+            later(answer, Tasks.ADD, task.requestId, args, "New task: ${task.title}", Outbox.taskDoc("new|${task.requestId}"), key, paused = result.paused, signed = signed)
+        }
     }
 
     /**

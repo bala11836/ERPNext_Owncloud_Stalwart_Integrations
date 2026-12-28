@@ -698,8 +698,9 @@ internal fun DrawFencePage(server: ServerWalk, site: String, label: String, plac
                     HorizontalDivider(thickness = Look.LineWidth, color = Look.Line)
                     // Longer words scroll, so the map always keeps its part.
                     if (closed) {
-                        // On a low page the field typed in, or a refusal, comes before the map; else the map keeps its least height.
-                        val most = if ((typing || run.told != null) && page < LOW_PAGE) page * 0.7f else maxOf(page * if (big) 0.45f else 0.55f, minOf(page - LEAST_MAP, 268.dp))
+                        // On a low page the field typed in, or a refusal, comes before the map, and on a very low one both buttons in
+                        // large letters do; else the map keeps its least height.
+                        val most = if ((typing || run.told != null || (big && page < 380.dp)) && page < LOW_PAGE) page * 0.7f else maxOf(page * if (big) 0.45f else 0.55f, minOf(page - LEAST_MAP, 268.dp))
                         signing(Modifier.heightIn(max = most).padding(Look.Gap), false) {
                             if (big) Text(label, style = MaterialTheme.typography.titleMedium, color = Look.Ink) // no room for it over the shape
                         }
@@ -981,15 +982,16 @@ private fun SignSteps(
     val field = with(density) { MaterialTheme.typography.bodyLarge.lineHeight.toDp() } + 32.dp
     // What the buttons leave: each row as high as its words, and the gap above it.
     val above = rows.fold(maxHeight) { rest, row ->
-        val words = row.maxOf { measurer.measure(buttons[it].first, style, constraints = Constraints(maxWidth = with(density) { needs[it] - 16.dp.roundToPx() })).size.height }
+        val words = row.maxOf { measurer.measure(buttons[it].first, style, constraints = Constraints(maxWidth = with(density) { (if (row.size == 1) minOf(needs[it], constraints.maxWidth) else needs[it]) - 16.dp.roundToPx() })).size.height }
         rest - maxOf(Look.Touch, with(density) { words.toDp() } + 16.dp) - 8.dp
     }
     val stay = !typing || above >= field
+    val room = if (stay) above else maxHeight
     val asks = !run.sending && !run.busy
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Column(Modifier.weight(1f, fill = fills).verticalScroll(reading), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             // With too little height for the card's edges a refusal stands without them: its first line is always in sight.
-            run.told?.let { if ((if (stay) above else maxHeight) < line + Look.Gap * 2) Status(StatusKind.WARN, it, style = MaterialTheme.typography.bodyMedium) else Notice(StatusKind.WARN, it) }
+            run.told?.let { if (room < line + Look.Gap * 2) Status(StatusKind.WARN, it, style = MaterialTheme.typography.bodyMedium) else Notice(StatusKind.WARN, it) }
             if (run.sending) Status(if (run.failing) StatusKind.NONE else StatusKind.WAIT, if (run.failing) "No answer yet. The fence is kept on this phone and is sent by itself." else "Signed. Sending the fence.")
             top()
             if (!run.sending) SignWords(run, mayDecide, note)

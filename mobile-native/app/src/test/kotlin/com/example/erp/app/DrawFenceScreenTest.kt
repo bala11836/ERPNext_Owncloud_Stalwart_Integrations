@@ -1144,19 +1144,19 @@ class DrawFenceScreenTest {
     }
 
     /** The page as large as [phone] says (dp), at its text size; another [phone] is another page. [high]: the height the keyboard leaves. */
-    private fun sized(map: FenceMap, phone: () -> Pair<IntSize, Float>, high: () -> Int = { phone().first.height }, label: String = "Site A") {
+    private fun sized(map: FenceMap, phone: () -> Pair<IntSize, Float>, high: () -> Int = { phone().first.height }, label: String = "Site A", outdoor: () -> Boolean = { false }) {
         val dense = compose.density.density
         compose.setContent {
             val (size, scale) = phone()
             view = LocalView.current
-            CompositionLocalProvider(LocalDensity provides Density(dense, scale)) { ErpTheme(Palettes.LIGHT) {
+            CompositionLocalProvider(LocalDensity provides Density(dense, scale)) { ErpTheme(if (outdoor()) Palettes.OUTDOOR else Palettes.LIGHT) {
                 LaunchedEffect(Unit) { app.lifecycle.currentState = Lifecycle.State.RESUMED }
                 val info = object : WindowInfo {
                     override val isWindowFocused = true
                     override val containerSize = IntSize((size.width * dense).toInt(), (size.height * dense).toInt())
                 }
                 CompositionLocalProvider(LocalLifecycleOwner provides app, LocalWindowInfo provides info) {
-                    key(phone()) { Box(Modifier.size(size.width.dp, high().dp).testTag("page")) { DrawFencePage(server, "SITE-A", label, place, map = map, onWalk = {}, onBack = {}) } }
+                    key(phone(), outdoor()) { Box(Modifier.size(size.width.dp, high().dp).testTag("page")) { DrawFencePage(server, "SITE-A", label, place, map = map, onWalk = {}, onBack = {}) } }
                 }
             } }
         }
@@ -1249,10 +1249,11 @@ class DrawFenceScreenTest {
     fun onALowUprightPageBothButtonsStayAlsoUnderARefusal() {
         var phone by mutableStateOf(IntSize(320, 420) to 1f)
         val map = Hands()
-        sized(map, { phone })
-        for (size in listOf(IntSize(320, 420), IntSize(360, 400), IntSize(320, 330))) for (scale in listOf(1f, 2f)) {
-            compose.runOnIdle { phone = size to scale }
-            val where = "$size at $scale:"
+        var outdoor by mutableStateOf(false)
+        sized(map, { phone }, outdoor = { outdoor })
+        for (size in listOf(IntSize(320, 420), IntSize(360, 400), IntSize(320, 330))) for (scale in listOf(1f, 2f)) for (sun in listOf(false, true)) {
+            compose.runOnIdle { outdoor = sun; phone = size to scale }
+            val where = "$size at $scale${if (sun) ", Outdoor" else ""}:"
             closeTheShape(map)
             bothButtons(where)
             type("Name of the zone", "Yard")

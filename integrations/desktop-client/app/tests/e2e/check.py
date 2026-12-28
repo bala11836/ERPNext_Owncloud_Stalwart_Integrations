@@ -108,7 +108,10 @@ SETTLED = "it.holds && !!it.who.sid && !it.first && !it.mixed && !it.due && !it.
 
 
 def desk(js, seconds=20):
-    return sites.run("desk", js, seconds)
+    got = sites.run("desk", js, seconds)
+    if got == "no answer from desk":
+        print("lost: no answer from the Desk's page to:", js[:80], flush=True)
+    return got
 
 
 def picture(name):
@@ -1818,8 +1821,10 @@ POST = {"id": "post", "name": "Post", "url": "https://post.example.com/page", "h
 
 
 def desk_again():
+    """A fresh page of the Desk. The one before is ready until the new one is there: what it is told then goes with it."""
+    before = sites.loads.get("desk")
     main.run("(() => { it.loadDesk() })()")
-    until(lambda: main.run(SETTLED + " && it.state.deskReady") is True, 40)
+    until(lambda: sites.loads.get("desk") != before and main.run(SETTLED + " && it.state.deskReady") is True, 40)
     desk("got.length = 0; 0")
 
 
@@ -2195,20 +2200,26 @@ def popups(wc):
     desk("desktopClient.web.hide(); 0")
 
 
-def esc_twice(wc):
-    """Two Esc that nothing used put the window away; every other two do not."""
-    desk_again()
-    top = strip(wc)
-    desk("window.uses = false; document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && window.uses !== null) desktopClient.escaped(window.uses) }); 0")
-    sites.jobs.pop("bank", None)
-    # What the program hears of each Esc, for a check that fails: times in ms after the first line.
+def hears_esc():
+    """What the program hears of each Esc from here on, for a check that fails: it.heard, each with its time in ms."""
     main.run("""(() => {
+      if (it.heard) return;
       const e = it.escapes, all = it.heard = [], at = () => Math.round(performance.now());
       const { press, said, clear } = e;
       e.press = (now, waits) => { const r = press.call(e, now, waits); all.push([at(), 'press', Math.round(now), waits.join(), r]); return r; };
       e.said = (who, used, when) => { const r = said.call(e, who, used, when); all.push([at(), who, Math.round(when || 0), used, r]); return r; };
       e.clear = (...a) => { all.push([at(), 'clear']); return clear.apply(e, a); };
     })()""")
+
+
+def esc_twice(wc):
+    """Two Esc that nothing used put the window away; every other two do not."""
+    desk_again()
+    top = strip(wc)
+    desk("window.uses = false; document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && window.uses !== null) desktopClient.escaped(window.uses) }); 0")
+    check("the page that is there now answers for the Desk", desk("window.uses") is False)
+    sites.jobs.pop("bank", None)
+    hears_esc()
 
     def twice(name, where, goes, pause=0.3, keys=("escape", "escape")):
         if where:
@@ -2268,7 +2279,20 @@ def real_desk(wc):
     sites.real = {"page": ours(page.render(apps)), "app": ours(page.APP_PAGE), "inbox": page.INBOX,
                   "says": {"web_sites_api.sites": {"sites": [BANK, two]}, "inbox.home": page.HOME, "desk.counts": {"approvals": 0, "tasks": 0, "overdue": 0}}}
     try:
-        desk_again()
+        hears_esc()
+        # The real page's own answer to Esc, as soon as it is there: nothing clicked, nothing waited for.
+        for turn in ("just loaded", "loaded once more"):
+            desk_again()
+            until(lambda: desk("document.readyState !== 'loading'") is True, 10)
+            main.run("(() => { it.heard.length = 0 })()")
+            for _ in range(2):
+                win.press("escape")
+                time.sleep(0.3)
+            went = until(wc.away, 3) is not None
+            print("measured: from the first byte of the Desk's page until its keys are heard, at most", desk("(() => { const n = performance.getEntriesByType('navigation')[0]; return Math.round(n.domInteractive - n.responseStart) })()"), "ms")
+            check(f"the real Desk, {turn}: Esc twice puts the window away", went, (main.run("it.heard"), log()[-300:]))
+            if wc.away():
+                back()
         sites.jobs.pop("bank", None)
         time.sleep(3)
         desk("document.getElementById('ph-web').click(); 0")

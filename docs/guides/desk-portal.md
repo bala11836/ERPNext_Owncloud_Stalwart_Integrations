@@ -578,6 +578,10 @@ the whole screen, and a file in its own window; on each screen where a Desk is o
 search and not selected, and is never printed. Dark letters with a light edge, so it shows on light and on dark pages. It goes on every minute
 without loading anything; the time is the server's, shown in the computer's time zone.
 
+**In a narrow window** (a phone, a PC at 200 percent) one whole name can always be read (28 December 2026): where none stands whole in the window, the picture is
+shifted so that a name stands in the middle; a line that does not fit so stands in two lines, the name above the date and time; only when these do not fit
+either, the letters get smaller. A usual PC window stays as it is (`nameFit`).
+
 **When it starts:** with the release that carries it, nobody has to switch it on; an open Desk shows it when it is loaded again. **Who can switch
 it off or change its strength:** only the owner (owner, 27 December 2026: it protects the owner's data), in **Desk Web Settings**, "Name on the screen".
 An administrator's save that would change it is refused whole, with "Only the owner can change this security setting." (`owner_only`); their other
@@ -586,7 +590,7 @@ settings on that page save as before. Changes are in the page's history (who, wh
 | Setting | Default | Allowed |
 | --- | --- | --- |
 | `name_on_screen` | on | off, on |
-| `name_on_screen_strength` | 1 (2 until 28 December 2026; a stored 2 that nobody chose becomes 1 at the update, `portal/patches/name_strength.py`) | 1 faint, 2 middle, 3 strong; else `web_setting_out_of_range`, `web_setting_not_a_number` |
+| `name_on_screen_strength` | 1 (2 until 28 December 2026; a stored 2 that nobody chose, also one that an update filled in, becomes 1 at the update, `portal/patches/name_strength.py`) | 1 faint, 2 middle, 3 strong; else `web_setting_out_of_range`, `web_setting_not_a_number` |
 
 Both: the owner only, else `owner_only`.
 

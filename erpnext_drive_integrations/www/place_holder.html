@@ -1999,9 +1999,21 @@ wcCall('on','update',()=>notice());}
    found and not selected; it takes no click and no key. It stands beside the body, where nothing watches for changes. */
 function nameText(name,ms){const d=new Date(ms),two=n=>String(n).padStart(2,'0');return name+' · '+d.getDate()+' '+['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'][d.getMonth()]+' '+d.getFullYear()+' · '+two(d.getHours())+':'+two(d.getMinutes());}
 /* One tile, twice the text, repeated without a seam; so far apart that a long name never meets its neighbour (owner, 28 December 2026). Dark letters with a light edge: they show on light and on dark. */
-function nameTile(text,strength,width){const w=Math.ceil(width)+260,h=Math.max(360,Math.ceil(width*.342)+170),safe=text.replace(/[&<>"']/g,c=>'&#'+c.charCodeAt(0)+';').replace(/\p{Cc}/gu,' ');let out='';
- for(const x of[-w,0,w])for(const y of[-h,0,h])for(const[a,b]of[[w/4,h/4],[w*3/4,h*3/4]])out+='<text x="'+(x+a)+'" y="'+(y+b)+'" transform="rotate(-20 '+(x+a)+' '+(y+b)+')">'+safe+'</text>';
- return'<svg xmlns="http://www.w3.org/2000/svg" width="'+w+'" height="'+h+'"><g opacity="'+({1:.07,2:.13,3:.22}[strength]||.07)+'" font-family="system-ui,sans-serif" font-size="16" font-weight="600" text-anchor="middle" fill="#000" stroke="#fff" stroke-width="2.5" stroke-linejoin="round" paint-order="stroke">'+out+'</g></svg>';}
+function nameSize(width,two){return[Math.ceil(width)+260,Math.max(360,Math.ceil(width*.342)+170)+(two?20:0)];}
+/* A narrow window: one whole name is always to be read (28 December 2026). one: the width of the whole line,
+   half: of the wider of its two halves (the name; the date and time), at 16 pixels; W, H: the window. Where a whole name stands in the window
+   already, nothing changes. Else the picture is shifted so that a name stands in the middle; does the line not fit so, it stands in two
+   lines; do these not fit, they get smaller. */
+function nameFit(one,half,W,H){const box=(l,two,k)=>{const t=(two?20:14)*k;return[l*.47+t*.342,l*.171+t*.94];},
+ put=(width,two,scale)=>{const[w,h]=nameSize(width,two),[a,b]=box(width,two,scale),sees=(at,step,r,size)=>{for(let x=at;x<=size-r;x+=step)if(x>=r)return true;return false;};
+  if([1,3].some(q=>sees(w*q/4,w,a,W)&&sees(h*q/4,h,b,H)))return{two,scale,width,x:0,y:0};return 2*a<=W&&2*b<=H?{two,scale,width,x:Math.round(W/2-w/4),y:Math.round(H/2-h/4)}:null;};
+ const[a,b]=box(half,true,1),k=Math.max(.3,Math.min(1,W/(2*a),H/(2*b))*.98);
+ return put(one,false,1)||put(half,true,1)||put(half*k,true,k)||{two:true,scale:k,width:half*k,x:0,y:0};}
+const nameHalves=text=>text.replace(/ · (?=\d+ \w{3} \d+ · \d\d:\d\d$)/,'\n');
+/* text: one line, or two with a line break between them */
+function nameTile(text,strength,width,scale=1){const two=text.includes('\n'),[w,h]=nameSize(width,two),px=n=>Math.round(n*scale*100)/100,safe=text.replace(/[&<>"']/g,c=>'&#'+c.charCodeAt(0)+';').split('\n').map(s=>s.replace(/\p{Cc}/gu,' '));let out='';
+ for(const x of[-w,0,w])for(const y of[-h,0,h])for(const[a,b]of[[w/4,h/4],[w*3/4,h*3/4]]){const X=x+a,Y=y+b,turn=' transform="rotate(-20 '+X+' '+Y+')">';out+=two?'<g'+turn+'<text x="'+X+'" y="'+(Y-px(5))+'">'+safe[0]+'</text><text x="'+X+'" y="'+(Y+px(15))+'">'+safe[1]+'</text></g>':'<text x="'+X+'" y="'+Y+'"'+turn+safe[0]+'</text>';}
+ return'<svg xmlns="http://www.w3.org/2000/svg" width="'+w+'" height="'+h+'"><g opacity="'+({1:.07,2:.13,3:.22}[strength]||.07)+'" font-family="system-ui,sans-serif" font-size="'+px(16)+'" font-weight="600" text-anchor="middle" fill="#000" stroke="#fff" stroke-width="'+px(2.5)+'" stroke-linejoin="round" paint-order="stroke">'+out+'</g></svg>';}
 /* NAME-ON-SCREEN-END */
 {let N={};try{N=JSON.parse($('ph-name-data').textContent)||{};}catch(_){}const on=typeof N.name==='string'&&!!N.name;
 /* The outside window lies above the Desk: the Windows client draws the same line over it, from these values and its own count of the time. */
@@ -2009,13 +2021,14 @@ try{const web=window.desktopClient?.web;if(typeof web?.mark==='function')void Pr
 if(on){
 const el=document.createElement('div'),ahead=Number.isFinite(N.now)?N.now*1000-Date.now():0;el.id='ph-name';el.setAttribute('aria-hidden','true');el.inert=true;if(el.showPopover)el.popover='manual';document.documentElement.append(el);
 const pen=document.createElement('canvas').getContext('2d');let shown='',timer=0;
-async function paint(){clearTimeout(timer);const now=Date.now()+ahead,text=nameText(N.name,now);timer=setTimeout(()=>void paint(),60000-now%60000+20);if(text===shown)return;shown=text;
- if(pen)pen.font='600 16px system-ui,sans-serif';const img=new Image();img.src='data:image/svg+xml,'+encodeURIComponent(nameTile(text,N.strength,pen?pen.measureText(text).width:text.length*9));
- /* the one before stays until this one can be drawn */try{await img.decode();}catch(_){}if(text===shown)el.style.backgroundImage='url("'+img.src+'")';}
+async function paint(){clearTimeout(timer);const now=Date.now()+ahead,text=nameText(N.name,now);timer=setTimeout(()=>void paint(),60000-now%60000+20);if(pen)pen.font='600 16px system-ui,sans-serif';
+ const long=t=>pen?pen.measureText(t).width:t.length*9,both=nameHalves(text),fit=nameFit(long(text),Math.max(...both.split('\n').map(long)),innerWidth,innerHeight),key=text+JSON.stringify(fit);if(key===shown)return;shown=key;
+ const img=new Image();img.src='data:image/svg+xml,'+encodeURIComponent(nameTile(fit.two?both:text,N.strength,fit.width,fit.scale));
+ /* the one before stays until this one can be drawn */try{await img.decode();}catch(_){}if(key===shown){el.style.backgroundImage='url("'+img.src+'")';el.style.backgroundPosition=fit.x+'px '+fit.y+'px';}}
 /* What was opened last lies on top: after a box or a whole-screen page this comes on top again, before it is painted. */
 const up=()=>{if(!el.showPopover)return;try{if(el.matches(':popover-open'))el.hidePopover();el.showPopover();}catch(_){}};
 up();void paint();new MutationObserver(up).observe(document.body,{subtree:true,attributes:true,attributeFilter:['open']});document.addEventListener('fullscreenchange',up);
 document.addEventListener('toggle',e=>{if(e.target!==el&&e.target?.popover&&e.newState==='open')up();},true);
-document.addEventListener('visibilitychange',()=>{if(!document.hidden)void paint();});}}
+document.addEventListener('visibilitychange',()=>{if(!document.hidden)void paint();});addEventListener('resize',()=>void paint());}}
 })();{% endraw %}</script><script>(function(){try{if(window.top!==window||!/^test[.-]/.test(location.hostname)||document.getElementById('cloud-test-marker'))return;}catch(e){return;}var add=function(){if(document.getElementById('cloud-test-marker'))return;var s=document.createElement('style');s.textContent='#cloud-test-marker{position:fixed;top:0;left:0;right:0;height:3px;background:repeating-linear-gradient(135deg,#e8590c 0 12px,#f59f00 12px 24px);z-index:2147483647;pointer-events:none}#cloud-test-marker span{position:absolute;top:3px;left:50%;transform:translateX(-50%);background:#e8590c;color:#fff;font:600 10px/14px system-ui,sans-serif;letter-spacing:.08em;padding:0 8px;border-radius:0 0 4px 4px;opacity:.92}';var d=document.createElement('div');d.id='cloud-test-marker';d.setAttribute('aria-hidden','true');d.innerHTML='<span>TEST SITE</span>';document.head.appendChild(s);document.body.appendChild(d);};if(document.body)add();else document.addEventListener('DOMContentLoaded',add);})();</script>{% if portal_clean_root %}<script>/* Site setting: this host serves the portal at its root too (P63), so show the clean address. */if(location.pathname==='/place_holder')history.replaceState(history.state,'','/'+location.search+location.hash);</script>{% endif %}</body></html>
 {% if not own_window %}<script defer src="/assets/erpnext_drive_integrations/team_tasks/inbox.js"></script>{% endif %}

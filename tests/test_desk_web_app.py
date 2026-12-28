@@ -130,7 +130,10 @@ class Settings(unittest.TestCase):
     def test_a_strength_nobody_chose_becomes_faint_and_a_chosen_one_stays(self):
         path = ROOT / 'erpnext_drive_integrations/portal/patches/name_strength.py'
         changed = lambda field: json.dumps({'changed': [[field, '3', '2']]})
-        for stored, versions, wanted in (('2', [], 1), ('2', [changed('handover_max_mb'), None], 1), ('2', [changed('name_on_screen_strength')], None),
+        # as settings_fill._record writes it
+        update = lambda more='': json.dumps({'changed': [['name_on_screen_strength', '', '2']], 'updater_reference': {'label': 'by an update' + more}})
+        for stored, versions, wanted in (('2', [update()], 1), ('2', [update(' (not the default, because something else applied: Commands)')], 1),
+                                         ('2', [update(), changed('name_on_screen_strength')], None), ('2', [], 1), ('2', [changed('handover_max_mb'), None], 1), ('2', [changed('name_on_screen_strength')], None),
                                          ('2', ['not json'], None), ('3', [], None), ('1', [], None), (None, [], None)):
             kept = []
             frappe = types.ModuleType('frappe')

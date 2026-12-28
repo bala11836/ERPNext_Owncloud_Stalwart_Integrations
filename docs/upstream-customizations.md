@@ -568,6 +568,8 @@ Made against: v16.60.2 (`2df0425`).
   P182: `GET /file-link` and `POST` `erpnext_drive_integrations.file_links.public.look`, `.send_code` and
   `.download` on the ERP host pass without the sign-in gate (our own link page; each call checks the link's
   secret itself); `tests/test_file_links.py::Wiring` checks exactly these four and no broader path.
+  P198: `POST` `erpnext_drive_integrations.fault_logs.api.report`, a PC's fault report, 80 KB at most; the call checks the PC's
+  signature or ticket itself; `tests/test_fault_logs.py::Wiring`.
 - **How:** `deployment/config/proxy/cloud-native-clients.yaml` (was `cloud-raven-native.yaml` until P108),
   `cloud-push-registration.yaml`.
 - **Upgrade:** **re-check:** **silent** if an endpoint is renamed (it falls behind the

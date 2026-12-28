@@ -137,6 +137,9 @@ even a site's name (only "desk", "own site 2", "outside"), a password, a key, a 
 - **Full rights in the sign-in service** (`src/rights.js`, `RightsTime` in `src/core.js`, `pages/rights.html`; CONTRACT.md 22). One view in the outside websites' place, with an
   in-memory session that is new each time and the node as its way. The address is `sign_in_site` with `RIGHTS_START`; the Desk names only the case. `#fresh` cancels every other address.
   `tick` asks the Desk (`beat`) and ends it at the time (`over`); `end` waits 20 seconds for the Desk, 3 when the program ends; `webOut` takes it away at every sign-out.
+- **Fault reports** (`src/faults.js`; CONTRACT.md 23, [guide](../../../docs/guides/fault-logs.md)). When a page hangs or ends by itself, the program stands still or ended without a word, a sign-in or an
+  update fails or the network drops again and again, the main process tells the ERP itself, not through a page: codes and numbers only. `CODES` turns our log's lines into codes: a new line needs a row there. What
+  waits is in `data\faults.json`; `data\running` is there while the program runs, so the next start knows of an end that was none.
 - **Outside websites** (`src/outside.js`, `src/web.js`; CONTRACT.md 16). In the same window below the Desk's bar, one tab for each site, in our own row. A tab is the site of the page in front (`#follow`), and a page that is no
   longer on the list goes (`#listed`). Each tab has back, forward and reload (`turn`); on narrow tabs only the one in front. While a page loads, reload stops that. Grey: nowhere to go, or only to a page that is not on the list; reload also on the answer to a form, because it
   would send the form again and this engine asks nobody. The Desk hears what stands on a tab, never what the website calls itself. They have a session of their own in memory, and after a

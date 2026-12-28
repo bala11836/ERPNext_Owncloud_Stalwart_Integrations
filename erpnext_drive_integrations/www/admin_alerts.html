@@ -30,7 +30,7 @@ button,input{font:inherit;padding:4px 10px;border:1px solid #94a3b8;border-radiu
 {% for a in open_alerts %}<li class="alert {{ a.severity | e }}"><h3><span class="sev">{{ a.severity | e }}</span>{{ (a.shown.text if a.shown else a.title) | e }}{% if a.unread %}<span class="new">New</span>{% endif %}</h3>
 <p class="muted">{{ a.source | e }}{% if a.host %} · {{ a.host | e }}{% endif %} · since {{ (a.first_seen | string)[:16] | e }} · last {{ (a.last_seen | string)[:16] | e }} · reported {{ a.repeat_count or 1 }} time{% if (a.repeat_count or 1) != 1 %}s{% endif %}</p>
 {% if a.detail %}<pre>{{ a.detail | e }}</pre>{% endif %}
-{% if a.link %}<p><a href="{{ a.link | e }}"{% if not a.link.startswith('/') %} target="_blank" rel="noopener"{% endif %}>{{ 'Open the list' if a.link == '/thin-client-web-sites#ws-sites' else 'Where to act' }}</a></p>{% endif %}
+{% if a.link %}<p><a href="{{ a.link | e }}"{% if not a.link.startswith('/') %} target="_blank" rel="noopener"{% endif %}>{{ 'Open the list' if a.link == '/thin-client-web-sites#ws-sites' else 'Show log' if a.link.startswith('/pc-faults?') else 'Where to act' }}</a></p>{% endif %}
 {% if a.shown and a.shown.state == 'open' %}<p><button type="button" data-take="{{ a.problem | e }}">Take it</button></p>{% endif %}
 {% if a.shown and a.shown.state == 'mine' %}<form data-solve="{{ a.problem | e }}"><input name="cause" maxlength="140" required aria-label="Solved"> <button>Solved</button></form>{% endif %}</li>
 {% endfor %}</ol>{% else %}<p class="empty">Nothing open. All checks that report here are passing.</p>{% endif %}

@@ -38,6 +38,7 @@ App to node:
   the calls. `call_password` is new each time (32 characters or more; only when `config` had one): from then on the call relay takes this one
   and never the old one again (section 7). When it is missing or too short, the relay takes nobody until the node starts again. The Desk's
   `POST /session/end` alone ends LocalSend only.
+- `{"t":"fault_sign","seq":N,"sha256"}` asks for the signature of a fault report (section 23): 64 lower-case hex digits, six a minute at most.
 
 Node to app:
 - `{"t":"state","state":"starting"|"needs_approval"|"connected"|"lost"|"failed","code":"<approval code or error code>"}`
@@ -45,6 +46,8 @@ Node to app:
 - `{"t":"support_ask","id","name"}`, `{"t":"support_started","id","name"}`, `{"t":"support_ended","id"}`. Every ask gets
   exactly one `support_ended`, also after Decline or no answer; the app then closes the question or the bar. An ask while
   the window is put away brings the window to the front first, as on the thin client.
+- `{"t":"fault_signed","seq":N,"machine_key","name","signature"}` answers each `fault_sign`. Without a signature `signature` is `""` and the other two are missing:
+  the app keeps the report and asks again later.
 
 ## 2. The node's helper port
 
@@ -837,3 +840,13 @@ The sign-in service in the Desk's place counts as a sign-out and wipes what is o
 - **Events:** `rights.on('rights', fn)` with `{type, case}`: `beat` (every 10 seconds until the time is known and whenever no answer came, otherwise every minute), `open`, `end` (the person pressed "End full rights now"), `over` (the space is closed).
 - **The space:** a new session in memory each time, through the node, and only the sign-in service's address. No download, upload, new window, camera or microphone; text can be copied.
 - **The end:** 90 minutes at most by the client's own clock. After `end` it closes when the Desk says so, or after 20 seconds (3 seconds when the program ends). `signedOut` and every other way out of the Desk clear it. The server ends the rights itself; the client's silence for five minutes counts as gone, so sleep ends them too.
+
+## 23. Fault reports (P198, guide `docs/guides/fault-logs.md`)
+
+The program tells the ERP by itself when something unusual happened. The guide's section 3 holds the fields, limits and answers; both clients follow it.
+
+- **Who sends:** the app's main process, never a page. The Desk has no part in it, and `window.desktopClient` no call for it.
+- **What goes:** codes and numbers only. Never a text, address, file name, title or person's name.
+- **The call:** `POST /api/method/erpnext_drive_integrations.fault_logs.api.report` with `report`, `key`, `signature`; at most 80 KB, `report` at most 32 KB.
+- **The signature:** the node signs three lines of its own: `pc-fault-v1`, the ERP's origin, the SHA-256 of `report`. It takes only the SHA-256 from the app (section 1), and its helper port has no such call.
+- **Not sent is not lost:** what waits stays on the PC for 7 days, 20 reports at most.

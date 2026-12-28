@@ -1135,6 +1135,35 @@
       ]
     },
     {
+      "id": "fault-logs",
+      "title": "Fault reports of our PCs",
+      "summary": "A thin client or Windows client reports by itself when something hangs, crashes or does not start: fixed codes and cleaned technical lines, no words of a person. The ERP groups the same fault into one numbered problem for the administrators (P198).",
+      "readme": "erpnext_drive_integrations/fault_logs/README.md",
+      "paths": [
+        "erpnext_drive_integrations/fault_logs/**",
+        "erpnext_drive_integrations/www/pc_faults.*",
+        "tests/test_fault_logs.py"
+      ],
+      "depends_on": [
+        "erp-addon-shell",
+        "portal-sso",
+        "custom-hr",
+        "admin-alerts",
+        "private-network-devices",
+        "thinclient-sessions"
+      ],
+      "tests": [
+        "tests/test_fault_logs.py"
+      ],
+      "upstream": [
+        {
+          "name": "Frappe Framework",
+          "license": "MIT",
+          "url": "https://github.com/frappe/frappe"
+        }
+      ]
+    },
+    {
       "id": "support-help",
       "title": "Help inside the Desk",
       "summary": "A person asks for help on their thin client or Windows client; someone above them or an administrator sees that screen inside the Desk, view only, after the person allowed it on the device itself. The ERP's side: the request, who may help, the device's and the relay's questions, and which pages a helper may see (P198, P347).",

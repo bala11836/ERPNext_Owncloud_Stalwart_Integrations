@@ -9,6 +9,7 @@ const core = require('./core.js');
 const colours = require('./colours.js');
 const { isFileAnswer } = require('./web.js');
 const { Files, again } = require('./files.js');
+const { Hangs, processes, stands } = require('./faults.js');
 const { Node } = require('./node.js');
 const { Outside } = require('./outside.js');
 const { Rights } = require('./rights.js');
@@ -34,7 +35,9 @@ class App {
     this.config = start.config || { name: '', product: '', sites: [], hostNames: [], hosts: [], deskOrigin: '', desk: '', sign_in_site: '', chat_site: '', call_server: '', hasNode: false, offline_hours: 12 };
     this.data = path.join(this.root, 'data');
     this.drop = path.join(this.data, 'drop');
-    this.logger = new win.Log(this.data);
+    this.logger = new win.Log(this.data, t => this.faults.line(t));
+    this.faults.sign = sha => (this.node ? this.node.signFault(sha) : Promise.resolve(null));
+    this.faults.mode = () => (this.holds && !this.due ? 'work' : 'none');
     this.proxy = new core.ProxyRule(this.config.hostNames);
     this.hold = new core.KeyHold();
     this.switching = new core.Switching();
@@ -60,6 +63,8 @@ class App {
     this.covers = { seq: 0, desk: null, place: '', waiting: new Map() };
     this.deskTop = 0;
     this.watch = new core.DeskWatch();
+    this.hangs = new Hangs({ pages: () => this.pagesInFront(), boxed: () => !this.window.isEnabled(), box: open => this.boxOpen(open), hung: part => { this.log('page: slow to answer'); this.faults.slow(part); },
+      ended: part => { this.log('page: ended by itself, one of its frames'); this.faults.gone(part, ''); }, back: () => this.log('page: answers again'), waits: part => this.faults.happened('box_waits', part) });
     this.block = new core.CopyBlock();
     this.blocked = true;      // no program may copy our window from the screen; see copies()
     this.copiesAt = Infinity;
@@ -89,6 +94,36 @@ class App {
     this.veiled = false;      // the Desk's page may be the one of somebody who has left
   }
   log(text) { this.logger.write(text); }
+  // Which part of ours a page is, for a fault report; '' for one that we end ourselves.
+  partOf(wc) {
+    const view = v => !!v && v.webContents === wc;
+    if (view(this.desk)) return this.empties ? '' : this.state.signIn ? 'sign_in' : 'desk';
+    if (this.rights && view(this.rights.view)) return 'rights';
+    return Object.values(this.slots).some(s => view(s.view)) ? 'program' : 'browser';
+  }
+
+  // The pages in front, for the question whether they still answer: one for each process of their frames.
+  pagesInFront() {
+    const w = this.window;
+    if (!w.isVisible() || w.isMinimized()) return [];
+    const site = this.siteShown && this.deskInFront() && this.outside ? this.rights.front || this.outside.front : null, all = [];
+    for (const view of [this.veiled ? null : this.desk, site]) {
+      if (!lives(view) || view.webContents.isCrashed()) continue;
+      const wc = view.webContents, part = this.partOf(wc), frames = () => { try { return wc.mainFrame.framesInSubtree; } catch { return []; } };      // the page itself may go meanwhile
+      if (!part) continue;
+      for (const p of processes(frames(), { part, chat: this.config.chat_site, alive: win.alive })) {
+        all.push({ key: `${wc.id} ${p.id}`, part: p.part, ask: () => p.frames[0].executeJavaScript('0'),
+          // The engine tells us of the end of a page's own process only (render-process-gone), not of a frame's.
+          ended: () => !p.main && !win.alive(p.pid) && lives(view) && !wc.isCrashed() && stands(frames(), p.frames, win.alive) });
+      }
+    }
+    return all;
+  }
+  // Windows tells our window of a click that it does not get because a box is open (WM_SETCURSOR with HTERROR and the button). Heard only while one is.
+  boxOpen(open) {
+    if (!open) { this.window.unhookWindowMessage(0x20); return; }
+    this.window.hookWindowMessage(0x20, (w, l) => { if (l.readInt16LE(0) === -2 && [0x201, 0x204, 0x207].includes(l.readUInt16LE(2))) this.hangs.clicked(up()); });
+  }
 
   // ---- the window ----------------------------------------------------------------------------------------------------
 
@@ -565,7 +600,10 @@ class App {
     // No way round a wrong certificate, and no certificate of the PC goes to a site.
     app.on('certificate-error', (e, wc, address, error, cert, answer) => { e.preventDefault(); this.log(`page: certificate refused, ${error}, ${core.kindOf(this.config, address)}`); answer(false); });
     app.on('select-client-certificate', (e, wc, address, list, answer) => { e.preventDefault(); answer(); });
-    powerMonitor.on('lock-screen', () => { if (this.locks) this.locks(true); });
+    powerMonitor.on('suspend', () => this.log('window: the PC goes to sleep'));
+    powerMonitor.on('resume', () => { this.log('window: the PC woke'); this.faults.woke(); });
+    for (const what of ['display-added', 'display-removed']) screen.on(what, () => this.log('window: the screens changed'));
+    powerMonitor.on('lock-screen', () => { this.log('window: locked'); if (this.locks) this.locks(true); });
   }
 
   tellPage(slot) { if (slot.ready && lives(slot.view)) slot.view.webContents.send('wc', 'state', slot.state); }
@@ -801,6 +839,7 @@ class App {
     clearTimeout(this.settling);
     this.holds = true;
     if (!this.incomplete) win.markIn(this.data);
+    this.log('sign-in: somebody is in');
     // What the version on CEF kept, its sign-in too. Only now: until this one works, that one is the way back.
     if (!this.oldGone) fs.rm(path.join(this.data, 'profile'), { recursive: true, force: true, maxRetries: 3 }, e => { if (e) this.log(`files: the old profile stays, ${e.code}`); });
     this.oldGone = true;
@@ -1120,7 +1159,7 @@ class App {
   // The question the engine would ask when a page wants to stay; its answer is needed at once, so it is Windows' own box.
   askLeave() {
     const names = this.state.unsaved.join(', ') || this.config.name;
-    return dialog.showMessageBoxSync(this.window, { type: 'none', title: this.config.name, message: `You have unsaved work in ${names}. If you close now, it will be lost.`, buttons: ['Keep working', 'Close anyway'], defaultId: 0, cancelId: 0, noLink: true }) === 1;
+    return this.faults.holds(() => dialog.showMessageBoxSync(this.window, { type: 'none', title: this.config.name, message: `You have unsaved work in ${names}. If you close now, it will be lost.`, buttons: ['Keep working', 'Close anyway'], defaultId: 0, cancelId: 0, noLink: true })) === 1;
   }
 
   started() { this.block.clear(); this.copies(); this.state.unsaved = []; this.state.chatsGo = false; this.chats.clear(); this.requests.newPage(); if (this.outside) { this.outside.hide(); this.rights.show(false); } this.closeFind(); }
@@ -1145,7 +1184,7 @@ class App {
     Object.assign(s, { deskTrying: false, deskLoaded: true, deskEver: true, deskFailed: false, retries: 0 });
     this.proxy.accepted();
     s.signInFailed = core.signInFailed(this.config, address, status);
-    if (s.signInFailed) this.log('page: the sign-in failed, ' + status);
+    if (s.signInFailed) { this.log('page: the sign-in failed, ' + status); this.faults.happened('sign_in_failed', 'sign_in'); }
     this.refresh();
   }
   loadFailed(code, address) {
@@ -1488,6 +1527,7 @@ class App {
         if (this.question.open || s.on) this.tellDesk('support', { type: 'ended', reason: 'lost' });
         this.question.clear();
         s.on = null;
+        this.faults.happened('helper_crashed', 'node');
         if (!s.lostAt) s.lostAt = up();
         this.refresh();
         setTimeout(() => { if (!s.ending) this.startNode(); }, seconds * 1000);
@@ -1503,7 +1543,9 @@ class App {
       this.log(`node: ${line.state}${line.state !== 'needs_approval' && /^[a-z_]{1,40}$/.test(line.code) ? ' ' + line.code : ''}`);
       s.needsApproval = line.state === 'needs_approval';
       s.code = s.needsApproval ? line.code : '';
+      if (s.connected && line.state !== 'connected') this.faults.dropped();
       s.connected = line.state === 'connected';
+      if (s.connected) this.faults.soon();
       if (s.connected) s.lostAt = s.retryAt = 0; else if (!s.lostAt) s.lostAt = up();
       if (s.connected && s.open && !s.deskLoaded && !s.deskTrying && !this.stopped) this.loadDesk();
     } else if (line.t === 'support_ask') {
@@ -1548,6 +1590,7 @@ class App {
     if (this.webCovered || (this.nameMark && this.siteShown && !lives(this.markWindow && !this.markWindow.isDestroyed() && this.slots.mark && this.slots.mark.view))) this.layout();
     if (now >= this.copiesAt && this.holds && !this.due) this.askCopies();
     this.offline.check(now, this.config.offline_hours);
+    this.hangs.tick(now);
     this.watchDesk();
     this.watchOver(now);
     if (now >= s.filesAt || (s.pauseWaits && (!s.unsaved.length || this.pauseWait.over(now)))) { s.filesAt = now + 15 * MINUTE; this.readUpdateFiles(); }
@@ -1577,6 +1620,7 @@ class App {
   readUpdateFiles() {
     const s = this.state;
     if (s.ending) return;
+    this.faults.updater(this.file_('update-status.json'));
     const old = this.file_('too-old.json'), pause = fs.existsSync(path.join(this.root, 'paused.json')), tooOld = !!old && core.isTooOld(old, this.version, win.today()), version = core.readyVersion(this.file_('update-ready.json') || '', this.version);
     if (version !== s.ready) { s.ready = version; if (version) this.tellDesk('update', { version }); }
     // A pause that comes in the middle of the work asks about what is not saved first, and again at every look at the files. After 30
@@ -1613,7 +1657,7 @@ class App {
     if (tried && tried.good === good) return;
     if (!win.writeWhole(this.pauseFile, core.pauseTry.write({ good, until: this.away ? String(Math.floor(Date.now() / 1000) + core.STARTS_AWAY_SECONDS) : '' }))) { this.log('update: the try could not be kept, so there is none'); return; }
     this.log('update: installs while paused');
-    this.apply(() => { this.log('update: did not work'); this.forgetAway(); });
+    this.apply(() => { this.log('update: did not work'); this.faults.happened('update_failed', 'update'); this.forgetAway(); });
   }
   // It says no within a moment (nothing ready, a damaged file); otherwise it is waiting for us to end.
   apply(failed) {
@@ -1640,7 +1684,7 @@ class App {
     if (s.updateState === 'working' && !ready) return;
     s.updateState = 'working';
     this.refresh();
-    const failed = () => { this.log('update: did not work'); s.updateState = 'failed'; this.refresh(); };
+    const failed = () => { this.log('update: did not work'); this.faults.happened('update_failed', 'update'); s.updateState = 'failed'; this.refresh(); };
     if (ready) return this.apply(failed);
     win.runQuietly(this.updater, ['check'], () => { this.readUpdateFiles(); if (s.ready) this.update(true); else failed(); });
   }
@@ -1663,6 +1707,7 @@ class App {
     this.pageGone();
     s.ending = true;
     this.log('window: ends');
+    this.faults.ends();
     clearInterval(this.timer);
     const late = setTimeout(() => { this.log('window: the engine took too long to end'); app.exit(0); }, 8000);
     this.offline.clear();

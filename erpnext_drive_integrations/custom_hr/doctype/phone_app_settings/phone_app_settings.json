@@ -154,6 +154,9 @@
   "windows_update_alert_days",
   "update_approval_remind_days",
   "problem_remind_minutes",
+  "fault_keep_days",
+  "fault_serious_pcs",
+  "fault_serious_times",
   "windows_client_name"
  ],
  "fields": [
@@ -1267,6 +1270,27 @@
    "fieldtype": "Int",
    "default": "60",
    "description": "Default 60; allowed 10 to 1440. Once; a problem is a fault with a number of its own, such as HELP-4."
+  },
+  {
+   "fieldname": "fault_keep_days",
+   "label": "Days the log of a PC's fault is kept",
+   "fieldtype": "Int",
+   "default": "30",
+   "description": "Default 30; allowed 7 to 90. Its problem stays in the alerts."
+  },
+  {
+   "fieldname": "fault_serious_pcs",
+   "label": "PCs with the same fault that make it serious",
+   "fieldtype": "Int",
+   "default": "3",
+   "description": "Default 3; allowed 2 to 50. Within an hour, for a failed update within a day; the administrators get a mail at once."
+  },
+  {
+   "fieldname": "fault_serious_times",
+   "label": "Times one PC's screen may freeze in a day before it is serious",
+   "fieldtype": "Int",
+   "default": "3",
+   "description": "Default 3; allowed 2 to 50. The administrators get a mail at once."
   },
   {
    "fieldname": "windows_client_name",

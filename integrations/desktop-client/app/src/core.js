@@ -411,6 +411,8 @@ function parseNodeLine(line) {
       const id = text('id', 200), reason = text('reason', 40);
       return id ? { t: j.t, id, name: text('name', 200), reason: END_REASONS.includes(reason) ? reason : 'lost' } : null;
     }
+    case 'fault_signed':
+      return Number.isSafeInteger(j.seq) ? { t: 'fault_signed', seq: j.seq, machine_key: /^[0-9a-f]{32}$/.test(j.machine_key) ? j.machine_key : '', signature: /^[0-9a-f]{128}$/.test(j.signature) ? j.signature : '' } : null;
     case 'support_cover_ok':
       return Number.isSafeInteger(j.seq) && j.seq >= 0 ? { t: 'support_cover_ok', seq: j.seq } : null;
   }

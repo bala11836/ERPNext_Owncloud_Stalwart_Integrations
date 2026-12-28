@@ -27,6 +27,9 @@ const renewKeysState, renewSeedState = "renewal-keys", "renewal-key"
 // used (making a key takes some of them seconds).
 const proofsPerMin, chipWait = 10, 30 * time.Second
 
+// faultsPerMin: signatures for fault reports in a minute; the app sends six an hour at most.
+const faultsPerMin = 6
+
 var challengeForm = regexp.MustCompile(`^[0-9a-f]{64}$`)
 
 // signingKey is one of the two kinds: Seed, or Name and Point of a key in the chip.
@@ -59,9 +62,10 @@ type renewal struct {
 	node   func() string // the machine key's first digits, "" when there is none yet
 	now    func() time.Time
 
-	mu    sync.Mutex
-	asked []time.Time
-	keys  sync.Mutex // never held together with mu
+	mu     sync.Mutex
+	asked  []time.Time
+	faults []time.Time
+	keys   sync.Mutex // never held together with mu
 	keptKeys
 	settled bool        // the key of this wait is chosen: every message of one request carries the same
 	anew    atomic.Bool // another wait began
@@ -249,6 +253,34 @@ func (r *renewal) moving() bool {
 	r.keys.Lock()
 	defer r.keys.Unlock()
 	return r.Next != nil
+}
+
+// fault signs a report of a fault of this PC for the app: always our own text with the report's SHA-256 in it, for our own site
+// (the ERP's fault_logs). Only the app can ask, over our stdin; no page and no program on this PC reaches it. With the approval's key, also
+// before anybody signs in and while a new key waits: that is the key the ERP knows.
+func (r *renewal) fault(sha string) (map[string]any, error) {
+	if !challengeForm.MatchString(sha) {
+		return nil, refuse(400, "bad-request", "sha256: 64 lower-case hex digits")
+	}
+	r.mu.Lock()
+	r.faults = recent(r.faults, r.now())
+	often := len(r.faults) >= faultsPerMin
+	if !often {
+		r.faults = append(r.faults, r.now())
+	}
+	r.mu.Unlock()
+	if often {
+		return nil, refuse(429, "too-many", "ask again in a minute")
+	}
+	machine := r.node()
+	if machine == "" {
+		return nil, refuse(409, "not-ready", "this PC has no place on the private network yet")
+	}
+	signature, err := r.signed("pc-fault-v1", r.origin, sha)
+	if err != nil {
+		return nil, refuse(409, "no-key", "the key of this approval cannot be used")
+	}
+	return map[string]any{"machine_key": machine, "name": hostname(), "signature": signature}, nil
 }
 
 // proof answers the ERP's challenge. What is signed is always our own text with the challenge in it, never the page's.

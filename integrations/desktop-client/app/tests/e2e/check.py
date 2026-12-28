@@ -3,6 +3,7 @@ certificate, opens windows and uses the mouse.
    check.py <package folder> <package-checks folder> <build folder> <empty work folder> [part ...]      parts: window, links, files, web, calls,
    paused, fix, wait, node (needs wc-node.exe and network.exe in the build folder, and a work folder inside the user's local app data); none: all"""
 import faulthandler
+import hashlib
 import json
 import os
 import pathlib
@@ -1136,6 +1137,86 @@ def support_leaves(wc):
         else:
             check(f"{way}: the Desk is back", until(lambda: sites.loads.get("desk") != load, 60), log()[-400:])
         time.sleep(3)
+
+    # The two faults of the Desk's page above are told to the ERP: from the main process, signed by the node, and as codes (src/faults.js).
+    kept = "JSON.parse(require('node:fs').readFileSync(it.faults.file, 'utf8')).queue"
+    kinds = lambda: main.run(f"{kept}.map(r => r.kind + ' ' + r.part)") or []
+    check("a crash and a page that hangs wait to be reported", {"page_crashed desk", "page_hung desk"} <= set(kinds()), kinds())
+
+    # The editor: a frame of the Desk, in one process with another frame that stands before it. First it hangs, then its process ends.
+    editor = "web-apps/apps/doc"
+    desk(f"const f = document.createElement('iframe'); f.src = 'https://app.example.com/{editor}'; f.style = 'position:fixed;left:450px;top:200px;width:300px;height:200px'; document.body.append(f); 0")
+    check("the editor's page is there", until(lambda: sites.run(editor, "1 + 1", 5) == 2, 30))
+    frames = lambda: main.run("""it.desk.webContents.mainFrame.framesInSubtree.map(f => { try { return [f.url, f.processId, f.osProcessId, f.frameTreeNodeId, f.visibilityState]; } catch (e) { return String(e); } })""")
+    shared = [f for f in frames() if isinstance(f, list) and "app.example.com" in f[0]]
+    check("another frame of the same process stands before it", len(shared) > 1 and editor not in shared[0][0] and len({f[1] for f in shared}) == 1, frames())
+    time.sleep(7)
+    sites.run(editor, "setTimeout(() => { const end = Date.now() + 32000; while (Date.now() < end); }, 100); 0")
+    check("an editor that hangs is told as the editor", until(lambda: "page_hung editor" in kinds(), 35), (kinds(), frames()))
+    check("it answers again", until(lambda: sites.run(editor, "1 + 1", 5) == 2, 40))
+    time.sleep(7)
+    main.run("(() => { it.killed = it.desk.webContents.mainFrame.framesInSubtree.find(f => f.url.includes('/web-apps/')); process.kill(it.killed.osProcessId) })()")
+    check("an editor whose process ended is told too", until(lambda: "page_crashed editor" in kinds(), 20),
+          (kinds(), frames(), "the same object:", main.run("it.desk.webContents.mainFrame.framesInSubtree.includes(it.killed)"), log()[-300:]))
+    main.run("(() => { delete it.killed })()")
+    desk_again()
+
+    # What is no crash: an app that is closed, and one that goes to another website, so to another process. The chat has a process of its own.
+    ends = lambda: log().count("page: ended by itself, one of its frames")
+    ended = ends()
+    for name, leave in (("closed", "f.remove()"), ("elsewhere", "f.src = 'https://app.example.com/page'")):
+        desk("window.f = document.createElement('iframe'); f.src = 'https://chat.example.com/page'; f.style = 'position:fixed;left:450px;top:200px;width:300px;height:200px'; document.body.append(f); 0")
+        own = lambda: [f for f in frames() if isinstance(f, list) and "chat.example.com" in f[0] and f[1] != frames()[0][1]]
+        check(f"an app that is to be {name} has a process of its own", until(own, 20), frames())
+        time.sleep(7)
+        desk(leave + "; 0")
+        check(f"{name}: it has left", until(lambda: not own(), 20), frames())
+        time.sleep(9)
+        check(f"an app that is {name} is told as no crash", ends() == ended, (kinds(), frames(), log()[-300:]))
+        desk("f.remove(); 0")
+
+    # A print window stops the page that asked for it.
+    slow = log().count("page: slow to answer")
+    desk("setTimeout(() => print(), 100); 0")
+    if check("the Desk prints: Windows' print window is open", until(print_window, 40), [(win.class_of(h), win.text_of(h)) for h in win.windows()]):
+        time.sleep(25)
+        check("the page behind it is not told as hung either", log().count("page: slow to answer") == slow and print_window(), (main.run("it.window.isEnabled()"), log()[-300:]))
+        for h in print_window():
+            win.user32.PostMessageW(h, 0x10, 0, 0)
+        check("the print window goes, and the Desk goes on", until(lambda: not print_window(), 10) and until(lambda: desk("1 + 1") == 2, 20), log()[-300:])
+
+    # A page behind an open box is not hung. A box that nobody sees is told once somebody clicks in the window behind it.
+    slow, others = log().count("page: slow to answer"), win.windows()
+    desk("setTimeout(() => alert('Waits'), 100); 0")
+    check("a box of the Desk is open", until(lambda: main.run("it.window.isEnabled()") is False, 10))
+    time.sleep(25)
+    check("the page behind it is not told as hung", log().count("page: slow to answer") == slow, log()[-300:])
+    left, top, right, bottom = win.rect(wc.window)
+    win.click(left + 40, bottom - 40)
+    time.sleep(1)
+    check("a click behind a box that has just come tells nothing", "box_waits desk" not in kinds(), kinds())
+    main.run("(() => { it.hangs.constructor.BOX = 1000 })()")
+    win.click(left + 40, bottom - 40)
+    check("a click behind one that has been there for long does", until(lambda: "box_waits desk" in kinds(), 5), kinds())
+    main.run("(() => { it.hangs.constructor.BOX = 300000 })()")
+    for h in win.windows():
+        if h not in others and win.class_of(h) == "#32770":
+            win.user32.PostMessageW(h, 0x10, 0, 0)
+    check("the box goes, and the Desk goes on", until(lambda: main.run("it.window.isEnabled()") is True, 10) and until(lambda: desk("1 + 1") == 2, 20), log()[-300:])
+    main.run("(() => { it.told = []; it.faults.post = (origin, body, done) => { it.told.push([origin, body]); done(200, 'ok') }; it.faults.soon() })()")
+    answered = 0
+    end = time.time() + 30
+    while time.time() < end and not main.run("it.told.length"):
+        asks = node.said("fault_sign")
+        for m in asks[answered:]:
+            node.say(t="fault_signed", seq=m["seq"], machine_key="ab" * 16, name="PC", signature=m["sha256"] * 2)
+        answered = len(asks)
+        time.sleep(0.2)
+    told = main.run("it.told") or [["", "{}"]]
+    body = json.loads(told[0][1])
+    report = json.loads(body.get("report") or "{}")
+    check("and are sent, signed, with codes and numbers only", told[0][0] == "https://desk.example.com" and body.get("signature") == hashlib.sha256(body.get("report", "").encode()).hexdigest() * 2
+          and report.get("client") == "windows" and report.get("log") and all(set(e) <= {"s", "e", "n"} for e in report["log"]) and "example.com" not in body["report"], told[:1])
 
     for way, leave in {"the Desk's own sign-out": "desktopClient.signedOut(); 0", "a session that ended": "setTimeout(() => { location.href = '/login' }, 100); 0"}.items():
         name, since = begins()

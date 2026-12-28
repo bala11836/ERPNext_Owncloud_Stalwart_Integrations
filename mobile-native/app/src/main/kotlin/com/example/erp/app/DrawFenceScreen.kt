@@ -931,7 +931,7 @@ private fun DrawSteps(run: DrawRun, mapReady: Boolean, got: SiteMapGot?, onWalk:
 }
 
 /**
- * The closed shape: [top] (the title or the site), the name, the reason and what is said ([note]: the line about the phone's place)
+ * The closed shape: what was refused or waits, then [top] (the title or the site), the name, the reason and what is said ([note]: the line about the phone's place)
  * scroll; the two buttons stay. While the person is [typing] the field they type in keeps its room: where the keyboard leaves too little, first
  * "Change the shape" and only then "Save with your fingerprint" stands at the end of the words. [fills]: the words take all the height there is.
  */
@@ -949,16 +949,27 @@ private fun SignSteps(
     val width = with(density) { (maxWidth - 16.dp).roundToPx().coerceAtLeast(1) }
     // A button's height with its words, and the gap above it.
     val tall = { words: String -> with(density) { maxOf(Look.Touch, measurer.measure(words, style, constraints = Constraints(maxWidth = width)).size.height.toDp() + 16.dp) + 8.dp } }
-    val room = maxHeight - if (typing) with(density) { MaterialTheme.typography.bodyLarge.lineHeight.toDp() } + 32.dp else 0.dp
+    val line = with(density) { MaterialTheme.typography.bodyMedium.lineHeight.toDp() }
+    val room = maxHeight - if (typing) with(density) { MaterialTheme.typography.bodyLarge.lineHeight.toDp() } + 32.dp else if (run.told != null) line else 0.dp
     val asks = !run.sending && !run.busy
     val saveStays = room >= tall(save)
     val changeStays = room >= tall(save) + tall(change)
-    val saving = @Composable { MainButton(save, { run.signAndSend(activity, mayDecide && approveSigned) }, enabled = Zones.label(run.name).isNotEmpty() && !run.keyAsking, inside = inside) }
+    // With too little height for the card's edges a refusal stands without them: its first line is always in sight.
+    val left = maxHeight - (if (saveStays) tall(save) else 0.dp) - (if (changeStays) tall(change) else 0.dp)
+    val scope = rememberCoroutineScope()
+    val send = {
+        // The same refusal again changes nothing on the page, so it is brought back into sight here.
+        scope.launch { reading.scrollTo(0) }
+        run.signAndSend(activity, mayDecide && approveSigned)
+    }
+    val saving = @Composable { MainButton(save, send, enabled = Zones.label(run.name).isNotEmpty() && !run.keyAsking, inside = inside) }
     val changing = @Composable { OutlineButton(change, run::undo, enabled = !run.keyAsking, inside = inside) }
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Column(Modifier.weight(1f, fill = fills).onFocusChanged { onTyping(it.hasFocus) }.verticalScroll(reading), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            run.told?.let { if (left < line + Look.Gap * 2) Status(StatusKind.WARN, it, style = MaterialTheme.typography.bodyMedium) else Notice(StatusKind.WARN, it) }
+            if (run.sending) Status(if (run.failing) StatusKind.NONE else StatusKind.WAIT, if (run.failing) "No answer yet. The fence is kept on this phone and is sent by itself." else "Signed. Sending the fence.")
             top()
-            SignWords(run, mayDecide, note)
+            if (!run.sending) SignWords(run, mayDecide, note)
             if (asks && !saveStays) saving()
             if (asks && !changeStays) changing()
         }
@@ -969,11 +980,6 @@ private fun SignSteps(
 
 @Composable
 private fun SignWords(run: DrawRun, mayDecide: Boolean, note: String?) {
-    run.told?.let { Notice(StatusKind.WARN, it) }
-    if (run.sending) {
-        Status(if (run.failing) StatusKind.NONE else StatusKind.WAIT, if (run.failing) "No answer yet. The fence is kept on this phone and is sent by itself." else "Signed. Sending the fence.")
-        return
-    }
     Counts(run.drawing)
     Status(StatusKind.OK, "The shape is closed.")
     Field("Name of the zone", run.name, { run.name = it.take(Zones.LABEL_MAX + 10) })

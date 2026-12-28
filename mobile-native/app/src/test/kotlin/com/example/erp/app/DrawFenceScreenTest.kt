@@ -1180,7 +1180,59 @@ class DrawFenceScreenTest {
             if (case.save) assertTrue("$where the save button", whole("Save with your fingerprint"))
             if (case.change) assertTrue("$where the other button", whole("Change the shape"))
             for (word in listOf("Save with your fingerprint", "Change the shape")) reach(compose.onNodeWithText(word)).assertIsDisplayed()
-            compose.onNodeWithContentDescription("Back").assertIsDisplayed()
+            val back = compose.onNodeWithContentDescription("Back").assertIsDisplayed().fetchSemanticsNode().boundsInRoot
+            assertFalse("$where the credit over Back", bounds("credit").overlaps(back))
+        }
+    }
+
+    /** A refusal is the first thing in sight, before a long title too: nobody takes the fence for saved. */
+    @Test
+    @Config(qualifiers = "w900dp-h900dp")
+    fun aRefusalIsTheFirstThingInSight() {
+        var phone by mutableStateOf(IntSize(640, 340) to 1f)
+        val map = Hands()
+        val dense = compose.density.density
+        compose.setContent {
+            val (size, scale) = phone
+            CompositionLocalProvider(LocalDensity provides Density(dense, scale)) { ErpTheme(Palettes.LIGHT) {
+                LaunchedEffect(Unit) { app.lifecycle.currentState = Lifecycle.State.RESUMED }
+                val info = object : WindowInfo {
+                    override val isWindowFocused = true
+                    override val containerSize = IntSize((size.width * dense).toInt(), (size.height * dense).toInt())
+                }
+                CompositionLocalProvider(LocalLifecycleOwner provides app, LocalWindowInfo provides info) {
+                    key(phone) { Box(Modifier.size(size.width.dp, size.height.dp)) {
+                        DrawFencePage(server, "SITE-A", "Site A, the riverside quarters with the northern store yard and both gates", place, mayDecide = true, map = map, onWalk = {}, onBack = {})
+                    } }
+                }
+            } }
+        }
+        val lying = listOf(IntSize(640, 340), IntSize(568, 296), IntSize(568, 230))
+        for (one in lying.map { it to 1f } + lying.map { it to 2f } + (IntSize(320, 480) to 2f)) {
+            compose.runOnIdle { phone = one }
+            val where = "${one.first} at ${one.second}:"
+            waitFor("Corners: 0")
+            compose.runOnIdle { for ((latitude, longitude) in square) map.tap(latitude, longitude) }
+            waitFor("Corners: 4")
+            word("Done")
+            waitFor("The shape is closed.")
+            type("Name of the zone", "Yard")
+            // Said by the phone while the person types, also a second time after they scrolled on.
+            type("Why?", "ab")
+            repeat(2) {
+                word("Save with your fingerprint")
+                waitFor(Presence.REASON_SHORT)
+                firstLineInSight(Presence.REASON_SHORT, where)
+                reach(compose.onNodeWithText(DrawnFence.ROUGH_OFF))
+            }
+            // Said by the server.
+            type("Why?", "cdef")
+            answers += Reply.Answer(409, fields = mapOf("ok" to "false", "code" to "zone_label_taken"))
+            word("Save with your fingerprint")
+            val refused = "This site already has a zone with this name. Choose another name."
+            waitFor(refused)
+            compose.waitForIdle()
+            firstLineInSight(refused, where)
         }
     }
 

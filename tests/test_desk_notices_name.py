@@ -159,6 +159,32 @@ items:[{id:'f1',name:'Plan.pdf',folder:false,size:2048,space:'s',path:'Plan.pdf'
         self.assertEqual(out[2:], ['<svg xmlns="http://www.w3.org/2000/svg" width="531" height="360">opacity="0.13',
                                    '<svg xmlns="http://www.w3.org/2000/svg" width="1060" height="444">opacity="0.07'], 'picture B')
 
+    # The names drawn, as the browser measures them, and whether one stands whole in the window; and the window's own picture.
+    WHOLE = """(()=>{const e=document.getElementById('ph-name'),s=getComputedStyle(e),svg=decodeURIComponent(s.backgroundImage.slice(5,-2)).replace('data:image/svg+xml,',''),
+[px,py]=s.backgroundPosition.split(' ').map(parseFloat),d=document.createElement('div');d.style.cssText='position:absolute;left:0;top:0';d.innerHTML=svg;document.body.append(d);
+const g=d.firstChild,w=+g.getAttribute('width'),h=+g.getAttribute('height'),o=g.getBoundingClientRect(),two=g.querySelectorAll('g[transform]'),all=[...two.length?two:g.querySelectorAll('text')].map(t=>t.getBoundingClientRect());
+let whole=0;for(const r of all)for(let i=-3;i<4;i++)for(let j=-3;j<4;j++){const x=r.left-o.left+px+i*w,y=r.top-o.top+py+j*h;if(x>=0&&y>=0&&x+r.width<=innerWidth&&y+r.height<=innerHeight)whole++;}
+const size=+g.firstChild.getAttribute('font-size');d.remove();return{whole,size,two:two.length>0,at:[px,py]};})()"""
+
+    def test_one_whole_name_in_a_narrow_window_and_no_change_in_a_wide_one(self):
+        names = {'short': 'Asha Rao', 'usual': 'Venkata Ramana Murthy', 'bracket': 'Venkata Ramana Murthy Subrahmanyam (venkata.ramana)',
+                 'longest': 'Venkata Satyanarayana Subrahmanya Raghavendra (venkata.ragh)'}
+        self.assertEqual(len(names['longest']), 60)
+        for what, name in names.items():
+            page = self.base(client=False, name=dict(self.NAME, name=name))
+            self.shown_name(page)
+            wide = page.evaluate(self.WHOLE)
+            for width, height in ((360, 640), (640, 378), (320, 480), (1280, 720), (1920, 1080), (360, 640), (1280, 800)):
+                page.set_viewport_size({'width': width, 'height': height})
+                page.wait_for_timeout(80)
+                got = page.evaluate(self.WHOLE)
+                self.assertGreater(got['whole'], 0, (what, width, height, got))
+                if width >= 1280:
+                    self.assertEqual((got['size'], got['two'], got['at']), (16, False, [0, 0]), (what, width, 'picture B'))
+                else:
+                    self.assertGreaterEqual(got['size'], 8, (what, width, got))
+            self.assertEqual(got, wide)
+
     def test_long_names_never_touch(self):
         page = self.base(client=False)
         for width in (100, 270, 480, 800):

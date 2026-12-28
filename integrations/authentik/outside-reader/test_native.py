@@ -53,13 +53,13 @@ HELLO, GOOGLE = '08987058-cadc-4b81-b6e1-30de50dcbe96', 'ea9b8d66-4d01-1d21-3ce4
 DAY, MEENA, CASE = 86400, 'meena@auditfirm.example', 'CASE-1'
 OTHERS = ('mail', 'files', 'chat', 'documents', 'editor', 'app-of-tomorrow')
 REAL_TIME = time.time
-passed = []
+passed, failed = [], []
 
 
 def check(condition, name):
-    assert condition, name
-    passed.append(name)
-    print('ok', name, flush=True)
+    """Goes on after a failure: one run then shows everything."""
+    (passed if condition else failed).append(name)
+    print('ok' if condition else 'FAILED', name, flush=True)
 
 
 def b64(raw):
@@ -141,9 +141,12 @@ def row_of(client):
 
 
 def opens(client, client_id):
-    """Whether this application's sign-in goes on; the page's text."""
+    """Whether this application's sign-in goes on; the page's text, or where else it leads. A way to the sign-in page is not open."""
     answer = client.get('/application/o/authorize/?' + urlencode({'client_id': client_id, 'response_type': 'code', 'scope': 'openid', 'redirect_uri': 'https://x.example.com/back', 'state': 's'}))
-    return answer.status_code == 302, answer.content.decode(errors='replace')
+    to = answer.headers.get('Location', '')
+    if answer.status_code == 302 and to.startswith(('/if/flow/to-app/', 'https://x.example.com/back?code=')):
+        return True, to.partition('?')[0]
+    return False, f'{answer.status_code} {to.partition("?")[0]} ' + answer.content.decode(errors='replace')
 
 
 def person(name, *groups, kind='internal'):
@@ -238,6 +241,7 @@ def everything():
     for slug in OTHERS:
         done, page = opens(browser, slug)
         check(not done, f'{slug} is refused')
+        print('seen:', page[:60].replace('\n', ' '))
     print('seen: our text on the page of that refusal:', 'outside_other' in page)
     check(who(browser) == MEENA and opens(browser, 'erp')[0], 'and the ERP goes on')
 
@@ -292,5 +296,10 @@ def everything():
           and PolicyBinding.objects.filter(target=Application.objects.get(slug='erp'), group=staff).count() == 1, 'the way back leaves nothing')
 
 
-everything()
-print('NATIVE_OK', len(passed))
+try:
+    everything()
+finally:
+    from authentik.events.models import Event
+    for event in Event.objects.filter(action='policy_exception'):
+        print('policy error:', str(event.context.get('exception') or event.context.get('message'))[:600])
+print('NATIVE_OK' if not failed else 'NATIVE_FAILED', len(passed), len(failed))

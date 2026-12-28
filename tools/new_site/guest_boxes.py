@@ -10,7 +10,7 @@ frappe.set_user("Administrator")
 from erpnext_drive_integrations.portal import sso
 from erpnext_drive_integrations.thinclient_sessions import guest_box
 sso.STATE_PATH = str(Path(tempfile.mkdtemp()) / "sessions.sqlite3")
-FOUR, FIVE = "guest.four@example.com", "guest.five@example.com"
+FOUR, FIVE, SIX = "guest.four@example.com", "guest.five@example.com", "guest.six@example.com"
 ONE, TWO, THREE, MACHINE, ROOM = "guest.one@example.com", "guest.two@example.com", "guest.three@example.com", "node:x", "1" * 32
 KEY = b"k" * 32
 company = frappe.get_all("Company", pluck="name")[0]
@@ -71,17 +71,22 @@ told["renamed"] = [boxes(ONE), boxes(THREE)]
 guest_box.purge()
 told["and the daily job"] = boxes(THREE)
 
-frappe.delete_doc("Employee", staff[ONE], force=True)
-frappe.delete_doc("User", THREE)
-told["deleted, not saved yet"] = boxes(THREE)
+# Another account: Frappe refuses to delete a renamed one until its own job has written the new name everywhere.
+def account(user):
+    frappe.get_doc({"doctype": "User", "email": user, "first_name": "Guest", "send_welcome_email": 0}).insert(ignore_permissions=True)
+account(SIX)
 frappe.db.commit()
-told["deleted"] = boxes(THREE)
-told["on record"] = guest_box._account_deleted(THREE, now)
+put("7", SIX, ROOM)
+frappe.delete_doc("User", SIX)
+told["deleted, not saved yet"] = boxes(SIX)
+frappe.db.commit()
+told["deleted"] = boxes(SIX)
+told["on record"] = guest_box._account_deleted(SIX, now)
 told["by a name that was renamed"] = guest_box._account_deleted(ONE, now)
 
 # Two accounts made into one: one box can move, one cannot.
 for user in (FOUR, FIVE):
-    frappe.get_doc({"doctype": "User", "email": user, "first_name": "Guest", "send_welcome_email": 0}).insert(ignore_permissions=True)
+    account(user)
 frappe.db.commit()
 put("4", FOUR, ROOM); put("5", FOUR, "2" * 32); put("6", FIVE, ROOM)
 order = []
@@ -94,7 +99,8 @@ told["order"] = order
 told["merged"] = [boxes(FIVE, "2" * 32), boxes(FIVE)]
 guest_box.purge()
 told["merged, daily job"] = [boxes(FOUR), boxes(FIVE, "2" * 32), boxes(FIVE)]
-frappe.delete_doc("Employee", staff[TWO], force=True)
+for name in staff.values():
+    frappe.delete_doc("Employee", name, force=True)
 frappe.delete_doc("User", TWO)
 frappe.db.commit()
 told["errors"] = frappe.get_all("Error Log", filters={"method": ["like", "P236%%"]}, pluck="method")

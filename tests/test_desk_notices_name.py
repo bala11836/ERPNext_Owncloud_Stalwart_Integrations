@@ -112,7 +112,7 @@ items:[{id:'f1',name:'Plan.pdf',folder:false,size:2048,space:'s',path:'Plan.pdf'
                              {'open': True, 'events': 'none', 'hidden': 'true', 'text': '', 'inert': True, 'size': [0, 0, 1280, 800]})
             self.assertNotIn('<b>', about['own'], 'a name is never markup')
             page.click('#ph-user')          # it takes no click and no key
-            page.click('#ph-commands-open')
+            page.evaluate("(()=>{document.getElementById('ph-user-menu').hidden=true;document.getElementById('ph-commands').showModal();document.getElementById('ph-cmd-find').focus();})()")
             page.keyboard.type('leave')
             self.assertEqual(page.input_value('#ph-cmd-find'), 'leave')
             page.keyboard.press('Escape')

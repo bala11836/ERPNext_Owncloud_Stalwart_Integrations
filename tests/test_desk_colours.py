@@ -232,7 +232,7 @@ class Desk(unittest.TestCase):
 
     def test_the_choice_stands_after_the_mode(self):
         self.assertLess(self.MENU.index('data-theme-choice="auto"'), self.MENU.index('id="ph-colour"'))
-        self.assertLess(self.MENU.index('id="ph-colour"'), self.MENU.index('id="ph-commands-open"'))
+        self.assertLess(self.MENU.index('id="ph-colour"'), self.MENU.index('id="ph-shortcuts-open"'))
         self.assertIn('<span>Colour: <b id="ph-colour-name"></b></span>', self.MENU)
         self.assertIn('{% for id, name in desk_colours.items() %}', self.MENU)
 

@@ -91,9 +91,6 @@ class Browser(unittest.TestCase):
         """What the box offers for it: [the lines, the text beneath them]."""
         if not page.locator('#ph-commands').is_visible():
             page.keyboard.press('Alt+Space')
-            if not page.locator('#ph-commands').is_visible():       # a PC's browser keeps that key
-                page.click('#ph-user')
-                page.click('#ph-commands-open')
         page.fill('#ph-cmd-find', text)
         self.run_on(page, 2000)
         return [page.locator('#ph-cmd-list [role=option]').all_inner_texts(), page.locator('#ph-cmd-none').inner_text()]

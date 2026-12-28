@@ -59,6 +59,26 @@ class HomeTabs(Browser):
         self.assertEqual(page.evaluate(PARTS), ['decide'])
         self.assertFalse(page.evaluate("document.documentElement.scrollWidth>innerWidth"))
 
+    def test_the_logo_and_the_key_for_home(self):
+        for page in (self.open(), self.thin(apps=APPS)):
+            shown = lambda: [t[0] for t in self.tabs(page) if t[2]]
+            title = page.get_attribute('#ph-home', 'title')
+            self.choose(page, 'Tasks')
+            page.evaluate("document.querySelector('[data-app-id=drive]').click()")
+            page.click('#ph-home')
+            self.assertEqual(shown(), ['Tasks'], 'the tab that was left')
+            page.click('#ph-home')
+            self.assertEqual(shown(), ['Home'], 'clicked again')
+            page.click('#ph-home')
+            self.assertEqual((shown(), page.get_attribute('#ph-home', 'title')), (['Home'], title))
+            for app in ('', "document.querySelector('[data-app-id=drive]').click()"):
+                self.choose(page, 'Approvals')
+                page.evaluate(app)
+                page.evaluate("document.getElementById('ph-home').focus()")
+                page.keyboard.press('Alt+Home')
+                self.assertEqual((shown(), page.evaluate("document.body.classList.contains('ph-active')")), (['Home'], False))
+                self.run_on(page, 1000)
+
     def test_ctrl_tab_moves_between_them_the_last_used_first(self):
         page = self.open()
         tell = lambda *names: [page.evaluate('n=>ON.key(n)', n) for n in names]

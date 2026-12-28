@@ -123,6 +123,9 @@ def get_context(context):
     from erpnext_drive_integrations.portal import web_app
     context.screen_name = web_app.name_for_desk(web_app.person_on_screen(frappe.session.user, fullname))
     context.web_app = web_app.for_desk(bool(app_access.visible([{'id': 'web'}])))
+    # The box "Shortcuts", from the one list.
+    from erpnext_drive_integrations.portal import shortcuts
+    context.shortcuts = shortcuts.for_desk()
     # P277: how many files the Desk keeps open at once (Desk File Tab Settings, default 4, 2 to 12).
     from erpnext_drive_integrations.portal import file_tabs
     context.file_tabs = file_tabs.settings()

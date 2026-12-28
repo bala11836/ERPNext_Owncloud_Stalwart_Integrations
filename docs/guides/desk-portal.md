@@ -269,7 +269,7 @@ Desk menu; their pages stay where they are, so links and bookmarks still open th
 | Sign-out with unsaved work | The existing sign-out dialog | As before |
 | Closing the browser while a file is saving | The browser's own "Leave site?" | Stay or leave |
 | Signing in again, or reloading | Nothing reopens | — |
-| ~~Ctrl+PageUp / Ctrl+PageDown~~ Ctrl+Tab, with Shift back (25 December 2026) | The next / previous tab of the application in front, round the end (thin client and Windows client; a PC's browser keeps the key) | — |
+| ~~Ctrl+PageUp / Ctrl+PageDown~~ Ctrl+Tab, with Shift back (25 December 2026) | ~~The next / previous tab, round the end~~ From 28 December 2026: the last two tabs change places, or the tabs' popup (see [the two popups](#the-two-popups-about-and-shortcuts-28-december-2026)) (thin client and Windows client; a PC's browser keeps the key) | — |
 | ~~Ctrl+Tab~~ Ctrl + the key above Tab (25 December 2026) | The Desk's applications | — |
 
 **The Admin tab "Thin clients"** (`/thin-clients`), up to three sections, each for those the page it replaces let in:
@@ -355,7 +355,7 @@ Ctrl+Pg.up/down"):
 | Another file opened | Another tab | — |
 | Closing a file with changes still saving | "Saving… the file closes when it's saved." (unchanged) | Wait |
 | One file more than the limit (default **8**; Drive's tab does not count) | "Close a file first: up to 8 files can be open at once." (only the number changed; it is the setting's) | Close a tab |
-| Ctrl+Tab, with Shift back (25 December 2026) | The next / previous tab; Ctrl+PageUp / Ctrl+PageDown are the editor's own again | — |
+| Ctrl+Tab, with Shift back (25 December 2026) | ~~The next / previous tab~~ The tab used before, or the tabs' popup (28 December 2026); Ctrl+PageUp / Ctrl+PageDown are the editor's own again | — |
 | ~~Ctrl+PageUp / Ctrl+PageDown~~ (replaced 25 December 2026) | The previous / next tab: Drive, then the files, round the end; from the Desk, from Drive and from the editor (every editor, by its start page; in spreadsheets the tab switch wins over ONLYOFFICE's own Ctrl+PageUp / Ctrl+PageDown) | — |
 
 Alt+PageUp / Alt+PageDown no longer do anything in the Desk or the editor's start page; in spreadsheets they go back to
@@ -501,6 +501,8 @@ changes it; a value an admin already saved stays as saved). Deploy the Desk (ERP
 **The key is replaced (owner, 25 December 2026, P198):** Ctrl + the key above Tab, by its place, with Shift one back; Ctrl+Tab is
 for tabs now. The strip, its order and the "Web" window below stay; "User", the person's menu, is its last stop. All keys: ["The Desk's keys"](#the-desks-keys-the-menu-the-command-box-and-links-p198-third-build).
 Where this section says Ctrl+Tab, read the new key.
+**The popups are replaced (owner, 28 December 2026):** see [the two popups](#the-two-popups-about-and-shortcuts-28-december-2026). The order and
+the "Web" window (now called "Browser") below stay.
 
 **Why:** on a thin client the Desk is the whole screen, and the person moves between Mail, Chat, Drive, the business
 system and the other applications of the Desk bar many times a day.
@@ -563,7 +565,7 @@ the lower / upper header) in documents.
 
 ## The name and the time over the Desk (P198, fourth build)
 
-**State:** built 27 December 2026, **on** by default at the middle strength, which the owner chose from pictures; on no server yet. Tried in a headless browser only.
+**State:** built 27 December 2026, **on** by default. 28 December 2026: fewer lines, faint (owner, from new pictures); until then at the middle strength; on no server yet. Tried in a headless browser only.
 
 **Why:** a photo of the screen taken with a phone cannot be prevented. It then shows whose screen it was, and when: "Ravi Kumar · 27 Dec 2026 · 14:30".
 
@@ -584,7 +586,7 @@ settings on that page save as before. Changes are in the page's history (who, wh
 | Setting | Default | Allowed |
 | --- | --- | --- |
 | `name_on_screen` | on | off, on |
-| `name_on_screen_strength` | 2 | 1 faint, 2 middle, 3 strong; else `web_setting_out_of_range`, `web_setting_not_a_number` |
+| `name_on_screen_strength` | 1 (2 until 28 December 2026; a stored 2 that nobody chose becomes 1 at the update, `portal/patches/name_strength.py`) | 1 faint, 2 middle, 3 strong; else `web_setting_out_of_range`, `web_setting_not_a_number` |
 
 Both: the owner only, else `owner_only`.
 
@@ -603,6 +605,38 @@ so both windows show the same.
 
 **Code:** `www/place_holder.html` (`NAME-ON-SCREEN`), `portal/web_app.py` (`NAME_SETTINGS`, `name_for_desk`, `check_owner`). **Tests:** `tests/test_desk_notices_name.py`, `tests/test_desk_web_app.py`.
 
+## The two popups, About and Shortcuts (28 December 2026)
+
+**State:** built 28 December 2026, on no server yet. Tried in a headless browser with stand-ins for both programs, not in the real ones.
+
+| Situation (thin client and Windows client) | What happens |
+| --- | --- |
+| Ctrl + the key above Tab, let go at once | The last two applications change places at once, no popup |
+| The same with Ctrl held | The applications' popup, above the middle of the screen |
+| Ctrl+Tab, quick or held | The same with the tabs of the application in front, the most recently used first; the popup below the middle. In the Windows client's Browser: its tabs |
+| In a popup, Ctrl held | The same key or the arrows move; Enter or a click opens; letting go of Ctrl opens the marked one; Escape or a click beside it closes it |
+| Enter or Escape held down | The page that comes in front gets nothing of it: it has the keyboard when the key is let go |
+| Command box, menu, About, Shortcuts or a popup while the Browser is in front | Windows client that names `over-web`: they lie over the website, which stays drawn. An older one, and the thin client: the website goes away meanwhile, as before |
+
+- Never both popups at once. "Web" is called **"Browser"** wherever a person reads it.
+- **The menu under the name:** "About", "Shortcuts", "Minimise" (only a Windows client that names `put-away`), "Lock", "Sign out", on a thin client "Switch off". ~~"Commands"~~ is gone
+  (owner); the command box stays on Alt+Space. **In a plain browser nothing opens the command box any more:** that key belongs to the computer there.
+- **About** in three parts: "ERPNext" and, in the Windows client, "Windows client"; "Frappe applications"; "Other applications" with six of them, and the rest behind "More", in a column to the
+  right that never makes the box higher. Below stand our own name, version and the link to the source, which the licences ask for. No Close button: a click anywhere or Escape closes it.
+- **Shortcuts** lists the keys by application, only those that work on this computer. **One list:** `portal/shortcuts.json` (its form: `portal/shortcuts.py`). A key is added there with the code that
+  handles it: `tests/test_desk_shortcuts.py` reads the sources it names and fails for a key in neither part of the list. Not read by it: ONLYOFFICE's own keys and those of Mail, Chat and Drive.
+
+| Rule | Who decided, why |
+| --- | --- |
+| A quick press swaps without a popup; arrows and Enter; Ctrl+Tab the same; two places on the screen | Owner, 28 December 2026: "its taking so much time and its failing its purpose" |
+| No flip to the Desk over the Browser | Owner, 28 December 2026: "a bit surprising and unpolished" |
+| About in three parts, no Close button, "Commands" goes, "Shortcuts" comes | Owner, 28 December 2026 |
+| A release is told by the program ("ctrl-up"); once told, none is guessed by the time. Without it for 5 seconds the marked one opens | Design |
+
+**Code:** `www/place_holder.html`: `deskKeys.press`, `up`, `host` (the Windows client's words) and `thin` (the thin client's), `takeKeys`, `holdOn`, `stepSwitch`, `stepTabs`, `lay`, `shortcutsHere`.
+**Tests:** `tests/test_desk_popups.py`, `test_desk_over_web.py`, `test_desk_shortcuts.py`. **Setting it up:** nothing. The server's Desk page goes out before the two programs; each new part shows
+only when the program names it (`over-web`, `put-away`, `keys-1228`).
+
 ## The Desk's keys, the menu, the command box and links (P198, third build)
 
 **State:** built 25 December 2026, not released. Tried with real key presses in a headless browser; not on a thin client. The Windows
@@ -613,7 +647,7 @@ client's side is built and was tried with a stand-in Desk; the thin client's sid
 | Keys (thin client and Windows client; a plain browser keeps its own) | What they do |
 | --- | --- |
 | Ctrl + the key above Tab, by its place on the keyboard (Shift: back) | The applications in rotation; "User", the person's menu, is a stop |
-| Ctrl+Tab (Shift: back) | The tabs of the application in front |
+| Ctrl+Tab (Shift: back) | The tabs of the application in front (both: [the two popups](#the-two-popups-about-and-shortcuts-28-december-2026)) |
 | Alt+Space | The command box; in the Windows client only while it is in front |
 | Alt+Home | The Desk's Home |
 | Ctrl+PageUp / PageDown, Alt+PageUp / PageDown | Not ours: the editor's own |
@@ -621,7 +655,7 @@ client's side is built and was tried with a stand-in Desk; the thin client's sid
 
 | Situation | Text | Choices |
 | --- | --- | --- |
-| The person's menu, at the bottom | "Commands", "Lock", "Sign out"; on a thin client also "Switch off" | |
+| The person's menu, at the bottom | ~~"Commands"~~ "Shortcuts", "Minimise" (28 December 2026), "Lock", "Sign out"; on a thin client also "Switch off" | |
 | The command box | "Type a command"; nothing fits: "No command found." | Arrows, Enter, Escape |
 | Lock did not work | "It did not work. The screen is not locked. Try again." | "OK" |
 | Switch off with unsaved work | "You have unsaved work in Mail. If you switch off now, it will be lost." | "Keep working", "Switch off anyway" |
@@ -1075,7 +1109,8 @@ requried", "only admin", then "go, add it to this build".
 with the number of decisions; **Tasks**, only "My work" (Mine | Team), with the number of open tasks, or in red the overdue
 ones. It is one page: a tab hides the other parts (`homeTabs` in `www/place_holder.html`, `data-tab` in
 `public/team_tasks/inbox.css`). The same in a phone's browser, on the thin client and in the Windows client, whose notices
-about an approval or a task open the tab. The logo comes back to the tab that was left. The numbers are read every
+about an approval or a task open the tab. The logo comes back to the tab that was left; clicked again, with that page in front, it opens Home. Alt+Home always opens Home
+(owner, 28 December 2026: "ok build c"). The numbers are read every
 minute, when the page under the logo comes to the front, with its list, and after a document was saved or decided in the Desk
 (at most every 5 seconds); without an answer in 15 seconds they go. Test: `tests/test_desk_home_tabs.py`.
 

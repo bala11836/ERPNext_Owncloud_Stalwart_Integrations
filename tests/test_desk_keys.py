@@ -242,9 +242,7 @@ class InABrowser(shared.Browser):
         self.assertFalse(self.frame(page, 'mail.example').evaluate("(()=>{const e=new KeyboardEvent('keydown',{key:'F5',bubbles:true,cancelable:true});document.dispatchEvent(e);return e.defaultPrevented;})()"))
         page.click('#ph-user')
         rows = page.locator('#ph-user-menu .ph-row:visible').all_inner_texts()
-        self.assertEqual(rows, ['About', 'Commands', 'Sign out'])
-        page.click('#ph-commands-open')
-        self.assertTrue(page.locator('#ph-commands').is_visible())
+        self.assertEqual(rows, ['About', 'Shortcuts', 'Sign out'])
 
     def test_keys_work_while_a_page_is_still_loading(self):
         for where, name in (('/admin-alerts', 'alerts'), ('drive.example.com', 'drive')):
@@ -313,7 +311,7 @@ class InABrowser(shared.Browser):
         def about(page):
             page.click('#ph-user')
             page.click('#ph-about-open')
-            page.click('#ph-about-close')
+            page.locator('#ph-about h3').first.click()
 
         def calculator(page):
             page.click('#ph-calc-open')

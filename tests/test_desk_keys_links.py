@@ -15,7 +15,7 @@ class InABrowser(shared.Browser):
     def test_lock_in_the_menu_and_when_it_did_not_work(self):
         page = self.desk()
         page.click('#ph-user')
-        self.assertEqual(page.locator('#ph-user-menu .ph-row:visible').all_inner_texts(), ['About', 'Commands', 'Lock', 'Sign out'])
+        self.assertEqual(page.locator('#ph-user-menu .ph-row:visible').all_inner_texts(), ['About', 'Shortcuts', 'Lock', 'Sign out'])
         page.evaluate('LOCKS=false')
         page.click('#ph-lock')
         self.assertEqual(page.locator('#ph-say-text').inner_text(), 'It did not work. The screen is not locked. Try again.')
@@ -25,12 +25,12 @@ class InABrowser(shared.Browser):
         self.assertFalse(page.locator('#ph-say').is_visible())
         old = self.desk(first='window.CAN=[];')
         old.click('#ph-user')
-        self.assertEqual(old.locator('#ph-user-menu .ph-row:visible').all_inner_texts(), ['About', 'Commands', 'Sign out'])
+        self.assertEqual(old.locator('#ph-user-menu .ph-row:visible').all_inner_texts(), ['About', 'Shortcuts', 'Sign out'])
 
     def test_switch_off_on_a_thin_client(self):
         page = self.thin()
         page.click('#ph-user')
-        self.assertEqual(page.locator('#ph-user-menu .ph-row:visible').all_inner_texts(), ['About', 'Commands', 'Lock', 'Sign out', 'Switch off'])
+        self.assertEqual(page.locator('#ph-user-menu .ph-row:visible').all_inner_texts(), ['About', 'Shortcuts', 'Lock', 'Sign out', 'Switch off'])
         asked = lambda: [m['type'] for m in page.evaluate('SENT') if m['type'].endswith('-ask')]
         self.frame(page, 'mail.example').evaluate("document.title='dirty'")
 

@@ -227,6 +227,43 @@ class Approvals(unittest.TestCase):
 
 
 class TheExampleFile(unittest.TestCase):
+    def test_the_server_judges_the_time_of_a_step_as_the_pcs_do(self):
+        """`rules.chain_moment` on the chain of each example: too early exactly where the PCs say so."""
+        import desktop_update_vectors as vectors
+        early, looked = [], 0
+        for case in json.loads(vectors.OUT.read_text('utf-8'))['cases']:
+            try:
+                chain = json.loads(base64.b64decode(case['file']).split(b'\n')[1])['chain']
+                steps = [(json.loads(base64.b64decode(link['list'])), link['approval'], link.get('second'), link.get('stop')) for link in chain]
+                late = rules.chain_moment(steps, case['known_phones'])[1]
+            except (KeyError, ValueError, TypeError, IndexError):
+                continue        # a file that is broken in another way: never published
+            looked += bool(steps)
+            if late:
+                early.append(case['name'])
+                self.assertEqual(case['want'], 'chain_broken', case['name'])
+        self.assertEqual(early, ["the new phone's own list, signed before it counted and read after",
+                                 'a second new phone, signed by the two before the first one counted'])
+        self.assertGreater(looked, 30)
+
+    def test_the_look_at_a_published_file(self):
+        """tools/check_update_list.py: reads one file, says it in its exit code, and prints no key and no name."""
+        import contextlib
+        import io
+        import tempfile
+        sys.path.insert(0, str(ROOT / 'tools'))
+        import check_update_list
+        import desktop_update_vectors as vectors
+        cases = {case['name']: case for case in json.loads(vectors.OUT.read_text('utf-8'))['cases']}
+        for name, want in (("the new phone's own list, once it counts here", 0), ("the new phone's own list, signed before it counted and read after", 1),
+                           ('no approval', 2)):
+            with tempfile.TemporaryDirectory() as folder, contextlib.redirect_stdout(io.StringIO()) as said:
+                file = Path(folder, 'updates.list')
+                file.write_bytes(base64.b64decode(cases[name]['file']))
+                self.assertEqual(check_update_list.main([str(file)]), want, name)
+                self.assertEqual(check_update_list.main([str(file) + '.missing']), 2)
+            self.assertNotRegex(said.getvalue(), r'MFkw|@|[0-9a-f]{32}')
+
     def test_the_committed_file_is_what_the_rules_write(self):
         """`python tests/desktop_update_vectors.py` writes it anew after a change of the rules."""
         with mock.patch.object(sys, 'path', [str(Path(__file__).resolve().parent), *sys.path]):

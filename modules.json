@@ -108,6 +108,7 @@
         "erpnext_drive_integrations/www/admin-updates.html",
         "erpnext_drive_integrations/www/admin_updates.py",
         "tests/test_desktop_updates*.py",
+        "tools/check_update_list.py",
         "tests/desktop_update_vectors.py"
       ],
       "depends_on": [

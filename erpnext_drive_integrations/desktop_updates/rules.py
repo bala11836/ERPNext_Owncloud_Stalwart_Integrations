@@ -255,6 +255,25 @@ def counts_from(*signed):
     """When the owner's new phone counts: after RECOVERY_HOURS from the later signature. The PCs work it out alike."""
     return max(moments(each)[1] for each in signed) + datetime.timedelta(hours=RECOVERY_HOURS)
 
+
+def chain_moment(chain, first=None):
+    """(since when the owner's phone at the end of the chain counts, whether a step was signed too early), as the PCs' `follow` judges.
+    chain: [(list, approval, second approval or None, stop or None)], oldest first; first: the list before them. The moment begins with
+    an owner's new phone that the two put in, and stays while the same phone is the owner's; None: it always counted."""
+    since, owner, early = None, first and first[OWNER], False
+    for data, said, second, stop in chain:
+        if second:
+            counts = counts_from(said['signed'], second['signed'])
+            early |= bool(since) and counts - datetime.timedelta(hours=RECOVERY_HOURS) < since
+            if not stop:
+                since, owner = counts, data[OWNER]
+            continue
+        early |= bool(since) and moments(said['signed'])[1] < since
+        if data[OWNER] != owner:
+            since, owner = None, data[OWNER]
+    return since, early
+
+
 def check(signed, signature, body, keys, key, shown):
     """The key (its SPKI) of the trusted phone that approved exactly this text with this very request, or a refusal. The
     PCs check the same again; this keeps the ERP from publishing what they would refuse."""

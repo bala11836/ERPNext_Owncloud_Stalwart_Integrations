@@ -23,7 +23,8 @@ Refusal codes: those of P364, and `release_invalid`, `release_trial`, `release_e
 `release_older`, `release_phones`, `pause_invalid`, `day_invalid`, `product_invalid`, `product_unknown`, `product_off`,
 `field_not_possible`, `phones_invalid`, `phones_exist`, `phones_missing`, `phone_not_trusted`, `person_invalid`, `approval_other`, `nothing_to_change`, `owner_only`, `test_site` (a test
 site has the owner's phone alone), `admin_needed` (a real one needs two for an update), `recovery_waiting`, `recovery_possible`,
-`recovery_not_possible`, `recovery_second`, `recovery_over`, `owner_phone_counts`.
+`recovery_not_possible`, `recovery_second`, `recovery_over`, `owner_phone_counts`; `signature_expired` also when the phone's time lies
+before the moment from which the owner's phone counts.
 Written with AI assistance (Claude).
 """
 import datetime
@@ -672,6 +673,8 @@ def approve(row, user, note):
     except rules.RuleError as error:
         _refuse(error)
     said, now = json.dumps(rules.approval(signed, signature, body)), frappe.utils.now_datetime()
+    if key == rules.PHONES or waiting.state == HALF:
+        _not_too_early(product, waiting, said, signed)
     if key == rules.STOP:
         values = dict(stop_approval=said, notice=_stopped(product, phones_row, phones, new))
     else:
@@ -692,6 +695,24 @@ def approve(row, user, note):
     what = {rules.RECOVERY: "the owner's new phone, ", rules.STOP: "the owner's new phone stopped, "}.get(key, '')
     admin_phone.record(user, f'approved for {product.called}: {what}' + _short(shown).replace('\n', ', '), waiting.reason, note)
     return {'code': 'done', 'page': row.setting_page, 'key': key, 'value': row.new_value}
+
+
+def _not_too_early(product, waiting, said, signed):
+    """The PCs refuse a step whose signature names a time before the owner's phone counted, and with it every later file, for good. The
+    server's clock says that it counts; a phone whose clock is slow, or a late resend, may still say otherwise."""
+    if _begins(waiting):
+        return
+    steps = [dict(waiting, approval=said) if waiting.state == WAITING else dict(
+        waiting, approval=waiting.approval or said, second_approval=waiting.second_approval or said)]
+    if rules.chain_moment(*_steps([*_chain(product, True), *steps]))[1]:
+        presence.refuse(presence._expired_sentence(1), 'signature_expired', frappe.ValidationError)
+
+
+def _steps(rows):
+    """(the steps after the first list, the first list), for `rules.chain_moment`."""
+    first, *later = rows
+    return [(json.loads(row['list_text']), *(json.loads(row[each]) if row[each] else None for each in (
+        'approval', 'second_approval', 'stop_approval'))) for row in later], json.loads(first['list_text'])
 
 
 def _may_sign(key, product, phones_row, phones, waiting, data, new):
@@ -850,14 +871,22 @@ def _out(product):
 
 
 def published(product):
-    """The file this product's computers read, or None while nothing is approved, or for a product that is off or unknown."""
+    """The file this product's computers read, or None while nothing is approved, for a product that is off or unknown, or when the PCs
+    would refuse its chain (`chain_early`)."""
     product = products.ALL.get(product) if isinstance(product, str) else None
     row = _out(product) if product and product.on else None
-    if not row:
+    if not row or chain_early(product):
         return None
     return rules.publish(row.list_text.encode(), json.loads(row.approval),
                          [(each.list_text.encode(), *(json.loads(said) if said else None for said in (
                              each.approval, each.second_approval, each.stop_approval))) for each in _chain(product)])
+
+
+def chain_early(product):
+    """Whether a step of the chain was signed before the owner's phone counted. `approve` lets none in; this is the second look, because
+    a PC that read such a file takes no later one either."""
+    rows = _chain(product, True)
+    return bool(rows) and rules.chain_moment(*_steps(rows))[1]
 
 
 def for_administrator(product):
@@ -870,7 +899,9 @@ def write_published():
     """For the server itself, `bench --site <site> execute erpnext_drive_integrations.desktop_updates.service.write_published`, by
     a timer: puts each product's approved list into `<desktop_updates_folder>/<product>/`, in one step, and only when it
     changed. The folder is the update server's, or is copied there. Off while the site config does not name it. A list is
-    never taken away. Answers what was done, never what is in a list."""
+    never taken away. When the PCs would refuse the chain, the file that is out stays and the administrators get an alert. Answers
+    what was done, never what is in a list."""
+    from erpnext_drive_integrations.desktop_updates import pcs
     folder = frappe.conf.get(FOLDER)
     if not folder:
         return {'state': 'off'}
@@ -878,11 +909,15 @@ def write_published():
         raise ValueError(f'{FOLDER} in the site config needs a whole path')
     if not os.path.isdir(folder):
         raise FileNotFoundError(f'the folder of {FOLDER} in the site config is not there')
-    done = {'state': 'on'}
+    done, early = {'state': 'on'}, {}
     for product in products.ALL.values():
         if product.on:
+            if chain_early(product):
+                done[product.key], early[pcs.CHAIN_KEY + product.key] = 'kept, a step was signed too early', ''
+                continue
             data = published(product.key)
             done[product.key] = _put(os.path.join(folder, product.key), product.file, data) if data else 'nothing approved'
+    pcs._tell(pcs.CHAIN_KEY, pcs.TITLE, early)
     return done
 
 

@@ -20,6 +20,7 @@ PHONE_KEY = 'update-phone-'
 TITLE = 'A Windows PC gets no updates.'
 DETAIL = ('{pc}, used by {person}, last checked for updates on {day}. Check that ERP Desktop is running and connected on it.')
 APPROVAL_KEY = 'update-approval-'
+CHAIN_KEY = 'update-chain-'      # `service.write_published`: the list that is out stays, because the PCs would refuse the next one
 CALLS_KEY = 'chat-calls-outside'
 CALLS_TOLD = 'desktop_updates_calls_told'       # Frappe's defaults: the choice the administrators were last told of
 # The agreed sentences (owner, 26 December 2026). Where a name is in one, the alert's title is the product's agreed heading, so a

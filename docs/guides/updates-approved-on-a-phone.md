@@ -310,7 +310,9 @@ rights, so such a program can change its files, the updater and the phones it tr
 | the product `thinclient` (`products.py`) | off | on or off | the developer, after the owner's decision |
 
 **The timer's command:** `bench --site <site> execute erpnext_drive_integrations.desktop_updates.service.write_published`. It writes `windows/updates.list` in one step, only when it changed, and
-never takes one away. It answers `off`, or for each product `written`, `the same` or `nothing approved`.
+never takes one away. It answers `off`, or for each product `written`, `the same` or `nothing approved`. `kept, a step was signed too early`: the PCs would
+refuse the new file and every later one, because a change of the phones names a time before the owner's phone counted. The file that is out stays, and the administrators get an alert. The server refuses such a
+signature when it comes (`signature_expired`, "Do it again."), so this is only the second look. The same check on a file: `python tools/check_update_list.py updates.list`.
 
 **What the public can read in the list:** what the phone signed, because the PCs check exactly that. The reason is always "Approval of updates"; what the administrator typed stays in the business
 system. Also there: times, a one-time ID, the phones' public keys, and **the approving person's sign-in name**, until the phone app puts the mark of its key there (section 6).
@@ -319,7 +321,7 @@ system. Also there: times, a one-time ID, the phones' public keys, and **the app
 known here), `pause_invalid`, `day_invalid`, `product_invalid`, `product_unknown`, `product_off`, `field_not_possible`, `phones_invalid`, `phones_exist`,
 `phones_missing`, `phone_not_trusted`, `person_invalid`, `approval_other`, `nothing_to_change`, `owner_only`, `admin_paused`, `test_site` (a test site has the owner alone), `admin_needed`, `recovery_waiting`
 (the owner's new phone is on its way), `recovery_possible` (the two can help, no new beginning), `recovery_not_possible` (no second administrator), `recovery_second` (the same person twice), `recovery_over` (nothing left to
-stop), `owner_phone_counts` (the owner's phone is on the list already), and those of a change started on a computer
+stop), `owner_phone_counts` (the owner's phone is on the list already), `signature_expired` (also: the phone's time lies before the moment from which the owner's phone counts), and those of a change started on a computer
 (`not_allowed`, `computer_only`, `sign_in_again` among them).
 
 **On the PC** (`update.log`): `list_missing`, `list_too_large`, `list_damaged`, `list_invalid`, `list_product`, `list_channel`, `list_serial`, `list_expired`, `list_not_yet`,

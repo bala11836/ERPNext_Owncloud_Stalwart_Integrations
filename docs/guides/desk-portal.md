@@ -375,6 +375,9 @@ Ctrl+Tab and its popup move between these tabs as between all others.
 - **A room, project or mailbox that is taken away** leaves the row by itself. A list that is not finished closes nothing.
 - **One chat page and one mail page.** A tab only tells the page what to show, so a text or mail being written stays. When
   the page stays where it is (unsaved work there), the tab goes back too.
+- **The row stands still under the hand:** a new number is written into it, and it is built anew only when a tab, a name or a
+  question changed; the keyboard focus and the scrolled place stay. While a mouse button is down on it or a tab is dragged it waits,
+  at most 10 seconds after the last sign of the mouse. The same for the list "Pick a room".
 - **Chat is told nothing while another application is in front:** a room that opens there would count as read.
 - **ERP tabs** are not kept: a sign-out or a reload closes them. A link from elsewhere opens in the application's own page.
   Only addresses of the business system get the row; every other link keeps the browser's own menu.

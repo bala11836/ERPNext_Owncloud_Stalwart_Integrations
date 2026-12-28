@@ -47,6 +47,8 @@ module). The ERP's bot `@erp` keeps the spaces and rooms in step with the sites 
 6. **ERP side** (site config, private): `chat_rooms` with `url` (Synapse inside the private network),
    `server_name` and `token` (the stack's bot token). Optionally `chat_spaces`, the company's list of spaces and
    rooms. Run `bench migrate`.
+   **A new project: link the project to the site first**, on the Field Site, and only then enter people. A site without a project counts as the office's
+   own, unless a project's space names it, so its people would land in the head-office space.
 7. **Desk menu:** set `cloud_chat_web_url` to the chat screen's address (`https://<host>/`; the slash at the end
    may be left out, the Desk adds it), so a "Chat" entry opens it.
    **Phone app's return address (P147):** `CI_CHAT_CONFIGURE_APP_REDIRECT` is `https://<ERP host>/chat-signed-in` (the
@@ -150,7 +152,7 @@ module). The ERP's bot `@erp` keeps the spaces and rooms in step with the sites 
 - **An office person entered on a project keeps the office** (owner, 28 December 2026). The office's own field site is one of no project and in no
   other space. ~~Whoever was on any field site was out of the head-office space~~ (29 November 2026). Without the project there is still no access to it.
 - **A site's own room is listed in the space of its project** (owner, 28 December 2026), so it stands with the project's other rooms. Being listed lets
-  nobody in. The team rooms and the site's department rooms stay under "Other rooms".
+  nobody in. When the site moves to another space, the old one no longer lists its room. The team rooms and the site's department rooms stay under "Other rooms".
 - **Cameras stay separate from chat** (owner, 29 November 2026, P87).
 - **Chat files only in Drive; only the people in the room open them** (owner, 4 December 2026; decision "A file
   sent in chat is kept in Drive", P181; register CHAT-13, DRIVE-7c). ~~Photos sent in chat are kept by the chat

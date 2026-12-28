@@ -564,6 +564,13 @@ if(!ownWindow&&matchMedia('(min-width:768px)').matches)setTimeout(()=>{for(const
    client; P198, 25 December 2026, replaces Ctrl+PageUp / Ctrl+PageDown, which are the editor's own again), wherever the
    focus is: see "The Desk's keys" below. */
 var deskTabs=null;
+/* While a mouse button is down in this part of the page, or something of it is dragged, it must not be built anew: a click or a drop
+   would be lost. Returns whether that is so; then() runs once it is over, at the latest 10 seconds after its last sign. */
+function heldBy(el,then){let down=false,drag=false,timer=0;
+ const end=()=>{clearTimeout(timer);if(!down)return;down=drag=false;setTimeout(then,0);},on=()=>{down=true;clearTimeout(timer);timer=setTimeout(end,10000);};
+ el.addEventListener('pointerdown',on,true);el.addEventListener('dragstart',()=>{drag=true;on();},true);el.addEventListener('drag',()=>{if(drag)on();},true);
+ for(const t of['pointerup','dragend'])addEventListener(t,end,true);addEventListener('pointercancel',()=>{if(!drag)end();},true);
+ addEventListener('pointermove',e=>{if(down&&!drag&&!e.buttons)end();},true);return()=>down;}
 {const row=$('ph-filetabs'),owners=new Map(),used=new Map(),NS='http://www.w3.org/2000/svg';
 let front=body.classList.contains('ph-active')?fromHash().id:'';
 const OWN='Open in its own window. The file reloads there.',OWN_WAIT='Wait until it\'s saved, then open it in its own window.',OWN_LABEL='Open in its own window';
@@ -577,25 +584,38 @@ function openMenu(label,x,y,run,off,title){if(!menu){menu=el('div','ph-pop');men
  b.addEventListener('click',()=>{if(off)return;closeMenu();run();});menu.replaceChildren(b);menu.hidden=false;
  menu.style.top=Math.max(4,Math.min(y,innerHeight-menu.offsetHeight-8))+'px';menu.style.left=Math.max(4,Math.min(x,innerWidth-menu.offsetWidth-8))+'px';b.focus();}
 /* The row for the application in front: its tabs (key, label, current, closable, closing, saving, badge, select(),
-   close(), own(), move()), its "+", its question and its note. An application that says row() is false shows none. */
-function draw(o,focus){row.replaceChildren();row.setAttribute('aria-label',o.label);
- for(const t of o.tabs()){const tab=el('div','ph-ftab'+(t.closable?'':' ph-ftab-drive')),name=el('button','ph-ftab-name',t.label);name.type='button';name.setAttribute('role','tab');name.setAttribute('aria-selected',String(!!t.current));if(t.current)tab.dataset.current='';if(t.closing)tab.dataset.closing='';
-  if(Number.isInteger(t.badge)&&t.badge>0)name.append(el('b','ph-ftab-badge'+(t.calm?' ph-quiet':''),t.badge>99?'99+':String(t.badge)));
-  if(t.title)name.title=t.title;name.addEventListener('click',()=>t.select());tab.append(name);
-  if(t.closable&&t.own&&!thinClient&&!window.desktopClient){const w=el('button','ph-ftab-own');w.type='button';w.title=t.saving?OWN_WAIT:OWN;w.setAttribute('aria-label',w.title);if(t.saving)w.setAttribute('aria-disabled','true');w.append(ownIcon());
-   w.addEventListener('click',e=>{e.stopPropagation();if(!t.saving)t.own();});tab.append(w);
-   tab.addEventListener('contextmenu',e=>{e.preventDefault();openMenu(OWN_LABEL,e.clientX,e.clientY,()=>t.own(),t.saving,t.saving?OWN_WAIT:OWN);});}
+   close(), own(), move()), its "+", its question and its note. An application that says row() is false shows none.
+   It is built anew only when something in it changed; a new number is written into the row that stands. Built anew, the
+   keyboard focus and the place it was scrolled to stay. While the mouse holds a tab it waits. */
+let drawn={},late=false;const held=heldBy(row,()=>{if(late)paint(false);});
+function draw(o){const tabs=o.tabs(),plus=o.plus&&o.plus(),ask=o.ask&&o.ask(),note=o.note()||'',cur=(tabs.find(t=>t.current)||{}).key;
+ const now=JSON.stringify([o.label,note,plus&&plus.label,ask&&[ask.text,ask.actions.map(a=>a[0])],tabs.map(t=>[t.key,t.label,!!t.current,!!t.closable,!!t.closing,!!t.saving,!!t.own,!!t.move])]);
+ const same=drawn.o===o;
+ if(same&&held()){late=true;return;}late=false;
+ if(!same||drawn.now!==now){const at=document.activeElement,left=row.scrollLeft,had=same&&row.contains(at)?at.dataset.part:'';build(o,tabs,plus,ask,note);
+  if(same)row.scrollLeft=left;if(had)[...row.querySelectorAll('[data-part]')].find(b=>b.dataset.part===had)?.focus({preventScroll:true});}
+ tabs.forEach((t,i)=>{const name=row.children[i].firstChild,n=Number.isInteger(t.badge)&&t.badge>0?(t.badge>99?'99+':String(t.badge)):'';let b=name.querySelector('b');
+  if(!n){if(b)b.remove();}else{if(!b)name.append(b=el('b','ph-ftab-badge'));if(b.textContent!==n)b.textContent=n;b.classList.toggle('ph-quiet',!!t.calm);}
+  if((t.title||'')!==name.title)name.title=t.title||'';});
+ if(!same||!drawn.on||drawn.cur!==cur){const c=row.querySelector('[data-current]');if(c)c.scrollIntoView({block:'nearest',inline:'nearest'});}
+ drawn={o,now,cur,on:true};}
+/* What a click does is asked of the application at that moment: the row may stand longer than one list. */
+function build(o,tabs,plus,ask,note){row.replaceChildren();row.setAttribute('aria-label',o.label);const part=(b,...is)=>{b.dataset.part=JSON.stringify(is);return b;};
+ for(const t of tabs){const now=()=>o.tabs().find(x=>x.key===t.key)||t,tab=el('div','ph-ftab'+(t.closable?'':' ph-ftab-drive')),name=part(el('button','ph-ftab-name',t.label),'tab',t.key);name.type='button';name.setAttribute('role','tab');name.setAttribute('aria-selected',String(!!t.current));if(t.current)tab.dataset.current='';if(t.closing)tab.dataset.closing='';
+  name.addEventListener('click',()=>now().select());tab.append(name);
+  if(t.closable&&t.own&&!thinClient&&!window.desktopClient){const w=part(el('button','ph-ftab-own'),'own',t.key);w.type='button';w.title=t.saving?OWN_WAIT:OWN;w.setAttribute('aria-label',w.title);if(t.saving)w.setAttribute('aria-disabled','true');w.append(ownIcon());
+   w.addEventListener('click',e=>{e.stopPropagation();if(!t.saving)now().own();});tab.append(w);
+   tab.addEventListener('contextmenu',e=>{e.preventDefault();openMenu(OWN_LABEL,e.clientX,e.clientY,()=>now().own(),t.saving,t.saving?OWN_WAIT:OWN);});}
   /* a tab the person may move: dropped on another one, it takes that one's place */
   if(t.move){name.draggable=true;name.addEventListener('dragstart',e=>{dragged=t;e.dataTransfer.effectAllowed='move';e.dataTransfer.setData('text/plain','');});name.addEventListener('dragend',()=>{dragged=null;});
    tab.addEventListener('dragover',e=>{if(dragged)e.preventDefault();});tab.addEventListener('drop',e=>{e.preventDefault();const d=dragged;dragged=null;if(d&&d.key!==t.key)d.move(t.key);});}
-  if(t.closable){const x=el('button','ph-ftab-close','×');x.type='button';x.setAttribute('aria-label','Close '+t.label);x.addEventListener('click',e=>{e.stopPropagation();t.close();});tab.append(x);}
+  if(t.closable){const x=part(el('button','ph-ftab-close','×'),'close',t.key);x.type='button';x.setAttribute('aria-label','Close '+t.label);x.addEventListener('click',e=>{e.stopPropagation();now().close();});tab.append(x);}
   row.append(tab);}
- const plus=o.plus&&o.plus(),ask=o.ask&&o.ask();if(plus){const b=el('button','ph-ftab-plus','+');b.type='button';b.title=plus.label;b.setAttribute('aria-label',plus.label);b.addEventListener('click',plus.run);row.append(b);}
- if(ask){const q=el('span','ph-ftab-ask');q.setAttribute('role','status');q.append(el('span','',ask.text),...ask.actions.map(([text,run])=>{const b=el('button','',text);b.type='button';b.addEventListener('click',run);return b;}));row.append(q);}
- const note=el('span','ph-ftab-note',o.note()||'');note.setAttribute('role','status');row.append(note);
- const cur=row.querySelector('[data-current]');if(cur)cur.scrollIntoView({block:'nearest',inline:'nearest'});}
+ if(plus){const b=part(el('button','ph-ftab-plus','+'),'plus');b.type='button';b.title=plus.label;b.setAttribute('aria-label',plus.label);b.addEventListener('click',()=>{const p=o.plus();if(p)p.run();});row.append(b);}
+ if(ask){const q=el('span','ph-ftab-ask');q.setAttribute('role','status');q.append(el('span','',ask.text),...ask.actions.map(([text],i)=>{const b=part(el('button','',text),'ask',i);b.type='button';b.addEventListener('click',()=>{const a=o.ask();if(a)a.actions[i][1]();});return b;}));row.append(q);}
+ const says=el('span','ph-ftab-note',note);says.setAttribute('role','status');row.append(says);}
 function paint(focus){const o=owners.get(front),on=!!o&&(!o.row||o.row())&&body.classList.contains('ph-active')===!!front;row.hidden=!on;body.classList.toggle('ph-filetabs-on',on);
- for(const[id,x]of owners)if(!on||id!==front)x.away();if(on){draw(o);o.present(!!focus);lately(o);}else closeMenu();showCovers();}
+ for(const[id,x]of owners)if(!on||id!==front)x.away();if(!on)drawn.on=false;if(on){draw(o);o.present(!!focus);lately(o);}else closeMenu();showCovers();}
 /* Ctrl+Tab's order: each application's tabs, the most recently used first (the rule of the applications, appSwitchModel). */
 function lately(o){if(!used.has(o))used.set(o,appSwitchModel());const tabs=o.tabs(),pick=used.get(o);pick.known(tabs.map(t=>t.key));pick.used((tabs.find(t=>t.current)||{}).key);return{tabs,pick};}
 deskTabs={menu:openMenu,add(id,o){owners.set(id,o);paint(false);},holds:id=>!!owners.get(id)?.holds(),shown:id=>{front=manifest.has(id)?id:'';closeMenu();paint(false);},paint,
@@ -870,9 +890,9 @@ if(manifest.has('chat')){const m=pageTabs({projects:200,rooms:1000}),MOST=50,GET
  const choices=[...document.querySelectorAll('[data-chat-tabs]')],byRooms=()=>keep.view==='rooms',rooms=()=>keep.rooms.map(id=>m.list('rooms').find(r=>r.id===id)).filter(Boolean),asks=()=>keep.one_project&&!keep.answered&&!byRooms();
  const taken=a=>{const c=a&&a.chat;return c&&['projects','rooms'].includes(c.view)&&Array.isArray(c.rooms)?{view:c.view,rooms:[...new Set(c.rooms.filter(r=>typeof r==='string'&&r))].slice(0,MOST),answered:c.answered===true,one_project:c.one_project===true}:null;};
  function draw(){$('ph-chat-tabs').hidden=!keep;for(const b of choices)b.setAttribute('aria-pressed',String(!!keep&&b.dataset.chatTabs===keep.view));sync();paintFor('chat');}
- async function read(){if(busy||unsent)return;busy=true;const a=taken(await deskErp(GET));busy=false;readAt=Date.now();if(!a){setTimeout(()=>{if(!keep)void read();},30000);return;}if(unsent){void send();return;}if(JSON.stringify(a)===JSON.stringify(keep))return;if(keep&&keep.view!==a.view)view='';keep=a;draw();}
+ async function read(){if(busy||unsent)return;busy=true;const a=taken(await deskErp(GET));busy=false;readAt=Date.now();if(unsent){void send();return;}if(!a){setTimeout(()=>{if(!keep)void read();},30000);return;}if(JSON.stringify(a)===JSON.stringify(keep))return;if(keep&&keep.view!==a.view)view='';keep=a;draw();}
  /* Kept on the server; when it does not answer, sent again until it does. */
- async function send(){if(busy)return;busy=true;while(unsent){unsent=false;if(!taken(await deskErp(PUT,{view:keep.view,rooms:keep.rooms,answered:keep.answered}))){unsent=true;break;}}busy=false;if(unsent)setTimeout(()=>void send(),15000);}
+ let again=0;async function send(){if(busy)return;clearTimeout(again);busy=true;while(unsent){unsent=false;if(!taken(await deskErp(PUT,{view:keep.view,rooms:keep.rooms,answered:keep.answered}))){unsent=true;break;}}busy=false;if(unsent)again=setTimeout(()=>void send(),15000);}
  function change(x){if(x.view&&x.view!==keep.view)view='';Object.assign(keep,x);unsent=true;draw();void send();}
  /* What the page should show now, and whether it has to be told. */
  function sync(resend){if(!keep||!m.ready||deskTabs.front()!=='chat')return;let kind='all';const p=m.list('projects');
@@ -886,9 +906,14 @@ if(manifest.has('chat')){const m=pageTabs({projects:200,rooms:1000}),MOST=50,GET
  function move(from,to){const l=keep.rooms.slice(),i=l.indexOf(from),j=l.indexOf(to);if(i<0||j<0||i===j)return;l.splice(i,1);l.splice(j,0,from);change({rooms:l});}
  /* "Pick a room": every room the person is in, a click adds its tab or takes it away. */
  const pick=$('ph-pick-room'),list=$('ph-pick-room-list');
- function fill(){const inProject=new Map(m.list('projects').map(p=>[p.id,p.name])),had=document.activeElement?.dataset?.room,all=m.list('rooms').map(r=>({...r,of:inProject.get(r.project)||''})).sort((a,b)=>(!a.of-!b.of)||a.of.localeCompare(b.of)||a.name.localeCompare(b.name));
-  list.replaceChildren(...all.map(r=>{const on=keep.rooms.includes(r.id),b=row(r.name,r.of,()=>{if(on)drop(r.id);else if(rooms().length<MOST)change({rooms:[...rooms().map(x=>x.id),r.id]});fill();});b.dataset.room=r.id;b.setAttribute('aria-pressed',String(on));b.disabled=!on&&rooms().length>=MOST;return b;}));
-  if(had)[...list.children].find(b=>b.dataset.room===had)?.focus();}
+ let listed='',late=false;const held=heldBy(list,()=>{if(late&&pick.open)fill();});
+ function fill(){const inProject=new Map(m.list('projects').map(p=>[p.id,p.name])),all=m.list('rooms').map(r=>({...r,of:inProject.get(r.project)||''})).sort((a,b)=>(!a.of-!b.of)||a.of.localeCompare(b.of)||a.name.localeCompare(b.name));
+  if(held()){late=true;return;}late=false;const now=JSON.stringify(all.map(r=>[r.id,r.name,r.of]));
+  /* the same rooms: only the ticks change, so the focus and the place in the list stay */
+  if(now!==listed){const had=list.contains(document.activeElement)?document.activeElement.dataset.room:'',top=list.scrollTop;listed=now;
+   list.replaceChildren(...all.map(r=>{const b=row(r.name,r.of,()=>{if(keep.rooms.includes(r.id))drop(r.id);else if(rooms().length<MOST)change({rooms:[...rooms().map(x=>x.id),r.id]});fill();});b.dataset.room=r.id;return b;}));
+   list.scrollTop=top;if(had)[...list.children].find(b=>b.dataset.room===had)?.focus({preventScroll:true});}
+  const full=rooms().length>=MOST;for(const b of list.children){const on=keep.rooms.includes(b.dataset.room);b.setAttribute('aria-pressed',String(on));b.disabled=!on&&full;}}
  function picking(){fill();pick.showModal();}pick.addEventListener('click',e=>{if(e.target===pick)pick.close();});
  for(const b of choices)b.addEventListener('click',()=>{if(keep)change({view:b.dataset.chatTabs,answered:true});});
  deskTabs.add('chat',{label:name,holds:()=>false,frames:()=>[],note:()=>'',away(){},present:focusOn('chat'),

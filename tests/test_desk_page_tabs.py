@@ -275,6 +275,115 @@ class PageTabs(keys.Browser):
         self.settle(page, 16000)
         self.assertEqual(self.saved, [{'view': 'rooms', 'rooms': [], 'answered': True}])
 
+    # The row and the list stand still under the hand (review, 28 December 2026).
+    def news(self, page, what):
+        self.frame(page, 'chat.example.com').evaluate(what + ';LIST()')
+        page.wait_for_timeout(60)
+
+    def middle(self, page, name):
+        box = page.locator('#ph-filetabs .ph-ftab-name', has_text=name).bounding_box()
+        return box['x'] + 12, box['y'] + box['height'] / 2
+
+    def test_a_click_counts_although_a_list_comes_while_the_button_is_down(self):
+        page = self.begin()
+        self.go(page, 'chat')
+        page.mouse.move(*self.middle(page, 'South'))
+        page.mouse.down()
+        self.news(page, "LISTS.projects[1].name='South Yard';LISTS.projects[1].unread=4")
+        self.assertEqual(self.tabs(page), ['*North <b>1</b>3', 'South'], 'it waits')
+        page.mouse.up()
+        self.settle(page)
+        self.assertEqual(self.tabs(page), ['North <b>1</b>3', '*South Yard4'])
+
+    def test_a_new_number_leaves_the_row_the_focus_and_the_scrolled_place(self):
+        page = self.begin()
+        self.go(page, 'chat')
+        self.news(page, "for(let i=0;i<30;i++)LISTS.projects.push({id:'!x'+i,name:'A long project name '+i,unread:0})")
+        page.evaluate("""()=>{const r=document.getElementById('ph-filetabs');window.AT=r.querySelectorAll('.ph-ftab-name')[20];AT.focus();r.scrollLeft=700;}""")
+        state = "()=>[document.activeElement===AT,AT.isConnected,document.getElementById('ph-filetabs').scrollLeft]"
+        self.news(page, 'LISTS.projects[20].unread=8;LISTS.projects[0].unread=0')
+        self.assertEqual(page.evaluate(state), [True, True, 700])
+        self.assertTrue(self.tabs(page)[20].endswith('188'), self.tabs(page)[20])
+        self.assertEqual(self.tabs(page)[0], '*North <b>1</b>')
+        # A tab more: built anew, and the focus and the place stay all the same.
+        self.news(page, "LISTS.projects.push({id:'!new',name:'New',unread:0})")
+        self.assertEqual(self.tabs(page)[-1], 'New')
+        self.assertEqual(page.evaluate("()=>[document.activeElement.textContent,document.getElementById('ph-filetabs').scrollLeft]"), ['A long project name 188', 700])
+
+    def test_a_list_that_comes_while_a_tab_is_dragged_does_not_end_the_drag(self):
+        page = self.begin(chat={'view': 'rooms', 'rooms': ['!r1', '!r2'], 'answered': True, 'one_project': False})
+        self.go(page, 'chat')
+        page.mouse.move(*self.middle(page, 'Stores'))
+        page.mouse.down()
+        x, y = self.middle(page, 'Site')
+        page.mouse.move(x + 20, y, steps=4)
+        self.news(page, "LISTS.rooms[0].name='Site office'")
+        self.assertEqual(self.tabs(page), ['*Chat', 'Site3', 'Stores'])
+        page.mouse.move(x, y, steps=2)
+        page.mouse.up()
+        self.settle(page)
+        self.assertEqual(self.tabs(page), ['*Chat', 'Stores', 'Site office3'])
+        self.assertEqual(self.saved[-1]['rooms'], ['!r2', '!r1'])
+
+    def test_a_release_that_never_comes_holds_the_row_ten_seconds(self):
+        page = self.begin()
+        self.go(page, 'chat')
+        page.locator('#ph-filetabs .ph-ftab-name').first.dispatch_event('pointerdown')
+        self.news(page, "LISTS.projects[1].name='South Yard'")
+        self.settle(page, 8000)
+        self.assertEqual(self.tabs(page), ['*North <b>1</b>3', 'South'])
+        self.settle(page, 3000)
+        self.assertEqual(self.tabs(page), ['*North <b>1</b>3', 'South Yard'])
+
+    def test_the_list_of_rooms_stands_still_too(self):
+        page = self.begin(chat={'view': 'rooms', 'rooms': [], 'answered': True, 'one_project': False})
+        self.go(page, 'chat')
+        self.news(page, "for(let i=10;i<50;i++)LISTS.rooms.push({id:'!x'+i,name:'Room '+i,project:'!n',unread:0})")
+        page.locator('.ph-ftab-plus').click()
+        rows = page.locator('#ph-pick-room-list .ph-row')
+        page.evaluate("()=>{const l=document.getElementById('ph-pick-room-list');window.AT=l.children[20];AT.focus({preventScroll:true});l.scrollTop=300;}")
+        self.news(page, 'LISTS.rooms[5].unread=2')
+        self.assertEqual(page.evaluate("()=>[document.activeElement===AT,document.getElementById('ph-pick-room-list').scrollTop]"), [True, 300])
+        name = rows.nth(20).evaluate('b=>b.firstChild.data')
+        rows.nth(20).scroll_into_view_if_needed()
+        box = rows.nth(20).bounding_box()
+        page.mouse.move(box['x'] + 20, box['y'] + 10)
+        page.mouse.down()
+        self.news(page, "LISTS.rooms.push({id:'!a',name:'A new one',project:'!n',unread:0})")
+        self.assertEqual(rows.count(), 43, 'it waits')
+        page.mouse.up()
+        self.settle(page)
+        self.assertEqual(rows.count(), 44)
+        self.assertEqual(self.tabs(page), ['*Chat', name])
+        self.assertEqual(page.locator('#ph-pick-room-list [aria-pressed=true]').evaluate_all('l=>l.map(b=>b.firstChild.data)'), [name])
+
+    def test_a_change_made_while_the_server_is_read_is_kept_although_the_read_fails(self):
+        page = self.begin()
+        self.go(page, 'chat')
+        page.evaluate("""()=>{const real=window.fetch;window.fetch=(u,o)=>String(u).endsWith('desk_tabs.get')?new Promise((_,no)=>{window.FAIL=()=>{window.fetch=real;no(new Error('down'));};}):real(u,o);}""")
+        self.go(page, 'mail')
+        page.clock.run_for(61000)
+        self.go(page, 'chat')
+        self.assertTrue(page.evaluate('!!window.FAIL'), 'the read is under way')
+        page.evaluate("document.querySelector('[data-chat-tabs=rooms]').click()")
+        self.settle(page)
+        self.assertEqual(self.saved, [])
+        page.evaluate('FAIL()')
+        self.settle(page, 2000)
+        self.assertEqual(self.saved, [{'view': 'rooms', 'rooms': [], 'answered': True}])
+
+    def test_many_changes_while_the_server_is_down_are_one_try_each_time(self):
+        page = self.begin()
+        self.go(page, 'chat')
+        tries = []
+        self.erp['desk_tabs.save_chat'] = lambda body: tries.append(body['view']) or {'error': 'x'}
+        for view in ('rooms', 'projects', 'rooms', 'projects', 'rooms'):
+            page.evaluate("v=>document.querySelector('[data-chat-tabs='+v+']').click()", view)
+            self.settle(page)
+        del tries[:]
+        self.settle(page, 16000)
+        self.assertEqual(tries, ['rooms'])
+
 
 if __name__ == '__main__':
     unittest.main()

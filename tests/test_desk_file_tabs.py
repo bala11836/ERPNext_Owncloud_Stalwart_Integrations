@@ -522,7 +522,8 @@ class DeskGlue(unittest.TestCase):
 
     def test_the_owner_agreed_text_at_the_limit_with_the_number_from_the_setting(self):
         self.assertIn("note:()=>blocked?BLOCKED:model.full()?'Close a file first: up to '+model.max+' files can be open at once.':model.closing()?NOTE:'',", GLUE)
-        self.assertIn("const note=el('span','ph-ftab-note',o.note()||'');", SHARED)
+        self.assertIn("note=o.note()||''", SHARED)
+        self.assertIn("const says=el('span','ph-ftab-note',note);", SHARED)
         self.assertIn("const model=fileTabsModel(F.files_open_max)", GLUE)
         self.assertIn('<script id="ph-filetab-data" type="application/json">{{ (file_tabs or {}) | tojson }}</script>', PAGE)
         code = (ROOT / 'erpnext_drive_integrations/www/place_holder.py').read_text(encoding='utf-8')
@@ -533,7 +534,7 @@ class DeskGlue(unittest.TestCase):
         self.assertIn("el('button','ph-ftab-close','×')", SHARED)  # ×
         # Drive's fixed tab: the application's own name, no ×
         self.assertIn("{key:'browser',label:app.name||'Drive',current:v==='browser',closable:false,", GLUE)
-        self.assertIn("if(t.closable){const x=el('button','ph-ftab-close','×');", SHARED)
+        self.assertIn("if(t.closable){const x=part(el('button','ph-ftab-close','×'),'close',t.key);", SHARED)
         # labels read out by screen readers only
         self.assertIn("x.setAttribute('aria-label','Close '+t.label)", SHARED)
         self.assertIn("const owner={label:'Open files',", GLUE)

@@ -56,7 +56,8 @@ class El{constructor(tag){this.tagName=String(tag).toUpperCase();this.children=[
  addEventListener(t,f){(this.ls[t]=this.ls[t]||[]).push(f);}
  fire(t,e){const ev=Object.assign({prevented:0,preventDefault(){this.prevented++;},stopPropagation(){},clientX:10,clientY:10,target:this},e||{});for(const f of this.ls[t]||[])f(ev);return ev;}
  all(){return this.children.flatMap(c=>[c,...c.all()]);}
- querySelector(q){if(q==='[data-current]')return this.all().find(c=>'current' in c.dataset)||null;if(q===':scope>b')return this.children.find(c=>c.tagName==='B')||null;return null;}
+ get firstChild(){return this.children[0]||null;}querySelectorAll(){return[];}
+ querySelector(q){if(q==='b')return this.children.find(c=>c.tagName==='B')||null;if(q==='[data-current]')return this.all().find(c=>'current' in c.dataset)||null;if(q===':scope>b')return this.children.find(c=>c.tagName==='B')||null;return null;}
  contains(n){return n===this||this.all().includes(n);}
  scrollIntoView(){}focus(){FOCUS.at=this;}remove(){if(this.parent){this.parent.children=this.parent.children.filter(c=>c!==this);this.parent=null;}REMOVED.push(this);}
  get offsetHeight(){return 30;}get offsetWidth(){return 200;}

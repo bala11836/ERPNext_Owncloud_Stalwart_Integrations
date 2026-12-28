@@ -158,11 +158,12 @@ def apply(chat, wanted):
     return done
 
 
-def apply_spaces(chat, spaces, members=None, left=None, groups=(), site_rooms=None):
+def apply_spaces(chat, spaces, members=None, left=None, groups=(), site_rooms=None, every_site=()):
     """Make each space and its rooms real, list each room in its space, and, given `members` ({alias: chat names},
     from `rules.space_members`), put people in and take out those no longer wanted. Returns counts; one failure does
     not stop the others. `left` (a dict) is filled with what `_tell_left_alone` needs. `groups`: the rooms no log
-    and no alert names, beside the closed ones. `site_rooms`: the rooms of its sites that a space lists (`rules.site_rooms`); `apply` keeps them."""
+    and no alert names, beside the closed ones. `site_rooms`: the rooms of its sites that a space lists (`rules.site_rooms`); `apply` keeps them.
+    `every_site`: the addresses of all sites' rooms; one that a space lists but should not (its site moved) is taken off it. Nobody goes in or out by that."""
     done = {'spaces_created': 0, 'rooms_created': 0, 'linked': 0, 'renamed': 0, 'invited': 0, 'removed': 0,
             'calls_allowed': 0, 'closed': 0, 'failed': 0, 'not_signed_in_yet': 0}
     known, waiting, stuck, seen, inside = {}, set(), [], set(), {}
@@ -194,6 +195,20 @@ def apply_spaces(chat, spaces, members=None, left=None, groups=(), site_rooms=No
         done['invited'] += len(invite) + len(again)
         done['removed'] += len(remove)
 
+    def one(alias, step, *what):
+        """A site's room is only listed here: a failure (then None) is counted and logged, and never holds up the rooms and people after it."""
+        try:
+            return step(*what) or True
+        except (ChatError, rules.RuleError) as error:
+            done['failed'] += 1
+            frappe.log_error(title='Chat room not updated', message='%s: %s' % (alias, error))
+            if getattr(error, 'status', None) == 403:
+                stuck.append(alias)
+
+    listed_in = site_rooms or {}
+    at_sites = {alias: one(alias, chat.room_id, alias) for alias in sorted({*every_site, *(a for found in listed_in.values() for a in found)})}
+    at_sites = {alias: room_id for alias, room_id in at_sites.items() if isinstance(room_id, str)}      # none before its first member
+    seen.update(at_sites.values())
     for space in spaces:
         try:
             space_id = chat.room_id(space['alias'])
@@ -206,18 +221,18 @@ def apply_spaces(chat, spaces, members=None, left=None, groups=(), site_rooms=No
             seen.add(space_id)
             inside.update({room_id: space['name'] for room_id in listed})
             people(space_id, space['alias'])
-            for alias in (site_rooms or {}).get(space['alias'], ()):
-                room_id = chat.room_id(alias)      # none before its first member
-                seen.add(room_id)
-                if room_id and room_id not in listed:
-                    chat.add_child(space_id, room_id)
-                    done['linked'] += 1
         except (ChatError, rules.RuleError) as error:
             done['failed'] += 1
             frappe.log_error(title='Chat space not updated', message='%s: %s' % (space['alias'], error))
             if getattr(error, 'status', None) == 403:
                 stuck.append(space['name'])
             continue
+        here = listed_in.get(space['alias'], ())
+        for alias, room_id in at_sites.items():
+            if alias in here and room_id not in listed:
+                done['linked'] += bool(one(alias, chat.add_child, space_id, room_id))
+            elif alias not in here and room_id in listed:
+                one(alias, chat.remove_child, space_id, room_id)
         for room in space['rooms']:
             unnamed = room['closed'] or room['alias'] in groups
             by_themselves = room['everyone'] and not room['closed']
@@ -363,7 +378,8 @@ def sync_spaces():
     kept = areas.kept_rooms()
     members = rules.space_members(spaces, collect_people(chat_names), sites, _departments(), _ruled(), kept)
     left = {}
-    done = apply_spaces(chat, spaces, members, left, areas.unnamed_rooms(), rules.site_rooms(spaces, sites, kept))
+    done = apply_spaces(chat, spaces, members, left, areas.unnamed_rooms(), rules.site_rooms(spaces, sites, kept),
+                        [rules.site_alias(site['name']) for site in sites])
     _tell_left_alone(chat, spaces, **left)
     return done
 

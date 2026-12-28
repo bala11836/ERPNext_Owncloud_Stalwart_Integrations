@@ -555,6 +555,42 @@ class Applying(unittest.TestCase):
         self.assertEqual(sync.apply_spaces(self.chat, spaces, {}, again, site_rooms=listed)['linked'], 0)
         self.assertEqual(set(again['inside']) - again['seen'], set(), 'no alert calls it a room that was left alone')
 
+    def test_a_site_room_that_fails_does_not_keep_people_in_the_other_rooms(self):
+        spaces, members = rules.wanted_spaces(LAYOUT), {'room-north-yard-stores': ['asha.k']}
+        sync.apply_spaces(self.chat, spaces, members)
+        self.chat.fail.add('site-one')
+        self.chat.create_room('site-two', 'Two', '', {})
+        done = sync.apply_spaces(self.chat, spaces, {'room-north-yard-stores': []}, site_rooms={'space-north-yard': ['site-one', 'site-two']})
+        self.assertEqual((done['failed'], done['removed'], done['linked']), (1, 1, 1))
+        self.assertEqual(self.people('room-north-yard-stores'), [])
+        self.assertIn('!site-two', self.chat.children('!space-north-yard'))
+        self.assertEqual([row for row in self.logged if 'site-one' in row[1]], [('Chat room not updated', self.logged[0][1])])
+        # The same when only the listing fails.
+        self.chat.fail.clear()
+        self.chat.rooms['space-north-yard']['children'].discard('!site-two')
+        self.chat.rooms['room-north-yard-stores']['members'].add('@asha.k:' + SERVER)
+        with mock.patch.object(self.chat, 'add_child', side_effect=ChatError('The chat server answered 403 (M_FORBIDDEN).', 403)):
+            left = {}
+            done = sync.apply_spaces(self.chat, spaces, {}, left, site_rooms={'space-north-yard': ['site-two']})
+        self.assertEqual((done['failed'], done['removed'], done['linked'], left['stuck']), (1, 1, 0, ['site-two']))
+
+    def test_a_site_that_moved_leaves_the_old_space(self):
+        def layout(where):
+            return rules.wanted_spaces([{'space': name, 'sites': ['Yard'] if name == where else [], 'rooms': ['Plan']} for name in ('North', 'South')])
+        site = dict(SITE, name='Yard', label='Yard')
+        self.chat.create_room('site-yard', 'Yard', '', {})
+        self.chat.rooms['site-yard']['members'].add('@asha.k:' + SERVER)
+        for where, other in (('North', 'South'), ('South', 'North')):
+            spaces = layout(where)
+            sync.apply_spaces(self.chat, spaces, site_rooms=rules.site_rooms(spaces, [site]), every_site=['site-yard'])
+            self.assertIn('!site-yard', self.chat.children('!space-' + where.lower()))
+            self.assertNotIn('!site-yard', self.chat.children('!space-' + other.lower()))
+        spaces, left = layout(''), {}
+        sync.apply_spaces(self.chat, spaces, None, left, site_rooms=rules.site_rooms(spaces, [site]), every_site=['site-yard'])
+        self.assertNotIn('!site-yard', self.chat.children('!space-south'), 'in no space any more')
+        self.assertEqual(set(left['inside']) - left['seen'], set())
+        self.assertEqual(self.people('site-yard'), ['asha.k'], 'nobody goes by that')
+
     def test_nobody_joins_a_room_because_they_are_in_its_space(self):
         """Rooms made until 27 December 2026 let every member of the space in, closed ones too: the next run ends it, and nobody who belongs
         in a room loses it."""

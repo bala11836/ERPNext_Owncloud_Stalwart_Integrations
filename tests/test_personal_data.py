@@ -2121,10 +2121,29 @@ class Windows(OwnerSite):
         self.done(C, administrators.pause, B, 'taken over by somebody')
         logged = []
         with mock.patch.object(fake, 'log_error', lambda title=None, **_: logged.append(title)), self.on_server():
-            for says, lines in (('The sign-in service does not know this person.', 0), ('away', 1)):
-                with mock.patch.object(signin_service, 'suspension', side_effect=signin_service.Unavailable(says)):
+            for error, lines in ((signin_service.NoAccount('x'), 0), (signin_service.Unavailable('away'), 1)):
+                with mock.patch.object(signin_service, 'suspension', side_effect=error):
                     administrators.finish_lifts()
-                self.assertEqual(len(logged), lines, says)
+                    administrators.finish_lifts()
+                self.assertEqual(len(logged), lines, 'once an hour')
+
+    def test_a_person_without_an_account_there_can_be_lifted(self):
+        from erpnext_drive_integrations.custom_hr import signin_service
+        gone = signin_service.NoAccount('x')
+        self.done(C, administrators.pause, B, 'taken over by somebody')
+        with mock.patch.object(signin_service, 'suspension', side_effect=gone), mock.patch.object(signin_service, 'lift_suspension', side_effect=gone):
+            self.assertEqual(self.done(OWNER, administrators.lift, B)['code'], 'done')
+        self.assertEqual(self.state()['paused'], {})
+
+    def test_the_second_question_about_incidents_is_the_first_of_its_transaction(self):
+        order, commit = [], fake.db.commit
+        self.done(C, administrators.pause, B, 'taken over by somebody')
+        self.act(OWNER)
+        with mock.patch.object(fake.db, 'commit', lambda: (order.append('commit'), commit())), \
+                mock.patch.object(presence, 'held_by_incident', lambda user: order.append('asks')):
+            administrators._open_key(B)
+        self.assertEqual(order.count('asks'), 2)
+        self.assertEqual([order[n - 1] for n, each in enumerate(order) if each == 'asks'], ['commit'] * 2)
 
     def test_a_key_locked_by_the_job_while_the_pause_was_lifted_is_unlocked_again(self):
         from erpnext_drive_integrations.custom_hr import signin_service

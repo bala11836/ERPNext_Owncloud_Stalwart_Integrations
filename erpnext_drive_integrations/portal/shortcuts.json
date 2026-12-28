@@ -5,7 +5,7 @@
   {"keys": ["Shift with either"], "does": "Switch backwards", "on": ["windows", "thin"], "code": ["app-previous", "tab-previous"]},
   {"keys": ["Arrows, then Enter (Ctrl held)"], "does": "Choose in the box and open", "on": ["windows", "thin"], "code": ["ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown", "Enter", "Control"]},
   {"keys": ["Alt + Space"], "does": "Open the command box", "on": ["windows", "thin"], "code": ["commands", "Space", " "]},
-  {"keys": ["Alt + Home"], "does": "Go to the home page", "on": ["windows", "thin"], "code": ["home", "Home"]},
+  {"keys": ["Alt + `"], "does": "Go to the home page", "on": ["windows", "thin"], "code": ["home", "Backquote"]},
   {"keys": ["Esc"], "does": "Close a menu or box", "on": ["windows", "thin", "browser"], "code": ["Escape"]},
   {"keys": ["Esc twice"], "does": "Minimise", "on": ["windows"], "code": ["escaped"], "needs": "put-away"}]},
  {"name": "Apps and Browser", "keys": [
@@ -29,6 +29,7 @@
 ],
 "unlisted": [
  {"code": ["F5", "BrowserRefresh", "F4", "R", "r", "N", "n"], "why": "They do nothing on purpose: no page loads again and the window never closes by a key."},
+ {"code": ["Home"], "why": "With Alt the key before 28 December 2026, still works. In an open menu: its first line."},
  {"code": ["End"], "why": "Moves inside an open menu, as Home does."},
  {"code": [".", ",", "*", "%", "x", "X"], "why": "Typed into the calculator like the digits."}
 ]}

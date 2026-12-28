@@ -53,7 +53,8 @@ KEEPS = 20                      # so many of each kind
 LATE = 'full_rights_late'       # in the database: when the owner was last told of an end nobody saw, of a window without a record here
 UNSURE = 'full_rights_unsure'   # in the cache, which a refusal does not undo: the approval whose answer was lost, while nobody knows whether it opened
 TOLD = 'full_rights_others'     # in the database: whom the owner was told of (`ownership.tell_once`)
-SILENT_MINUTES = 3              # a Desk that has the space open says so every minute; after this it counts as gone (a crash, sleep, a sign-in that ended)
+SILENT_MINUTES = 5              # a Desk that has the space open says so every minute; after this it counts as gone (a crash, sleep, a sign-in that ended).
+                                # A network that stands still for 3 minutes ends nothing: a minute before it, 3, and a new try with its answer after it
 LOOKED = 'full_rights_looked'   # in the database: the last five-minute look. After a longer break of ours a silent Desk gets one more look first
 REST_MINUTES = 8
 
@@ -497,7 +498,8 @@ def signed_out(login_manager=None):
     """The hook on_logout: the window this Desk sign-in has open ends with it. A sign-out never waits for the sign-in service and never fails here:
     a job asks for the end at once, and `tick` when that fails."""
     try:
-        here = _this_signin()
+        # Somebody else is signed out from here (an account that is switched off): not this sign-in's end.
+        here = '' if getattr(login_manager, 'user', None) not in (None, frappe.session.user) else _this_signin()
         rows = _rows({'state': OPEN, 'space_in': here}) if here else []
         for row in rows:
             _set(row.name, end_wanted=1)

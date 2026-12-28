@@ -495,13 +495,13 @@ const RIGHTS_START = '/flows/-/default/authentication/?next=%2Fif%2Fflow%2Ffull-
 class RightsTime {
   static MOST = 90 * 60000;      // milliseconds: 30 minutes to begin and 60 to work, the longest there is
   static SOON = 10000; static BEAT = 60000;      // how often the ERP is asked: until somebody has signed in there, and afterwards
-  #known = false; #asked = -Infinity;
+  #known = false; #asked = -Infinity; #answered = false;
   constructor(now) { this.until = now + RightsTime.MOST; }
-  told(left, now) { if (left !== null) { this.#known = true; this.until = Math.min(this.until, now + left * 1000); } }
+  told(left, now) { this.#answered = true; if (left !== null) { this.#known = true; this.until = Math.min(this.until, now + left * 1000); } }
   left(now) { return this.#known ? Math.max(0, Math.ceil((this.until - now) / 1000)) : null; }      // null: nobody has said it
   over(now) { return now >= this.until; }
-  // Whether it is time to ask. The answer is told().
-  asks(now) { if (now - this.#asked < (this.#known ? RightsTime.BEAT : RightsTime.SOON)) return false; this.#asked = now; return true; }
+  // Whether it is time to ask. The answer is told(); without one (the network stands still) it asks again soon.
+  asks(now) { if (now - this.#asked < (this.#known && this.#answered ? RightsTime.BEAT : RightsTime.SOON)) return false; this.#asked = now; this.#answered = false; return true; }
 }
 
 // A call of window.desktopClient -> {what, ...}, or null for anything that is not exactly one of them. A file is not in here: its

@@ -34,7 +34,7 @@ from authentik.brands.models import Brand
 from authentik.core.models import Application, Group, Session, Token, TokenIntents, User
 from authentik.events import tasks
 from authentik.events.models import Event, NotificationTransport
-from authentik.flows.models import Flow, FlowToken
+from authentik.flows.models import Flow, FlowStageBinding, FlowToken
 from authentik.policies.expression.models import ExpressionPolicy
 from authentik.providers.oauth2.models import ScopeMapping
 from authentik.rbac.models import InitialPermissions, Role
@@ -252,6 +252,15 @@ def everything():
     door, word, by_door = person('door', staff), b64(os.urandom(24)), Client()
     door.set_password(word)
     door.save()
+    # This server has no worker, so none of authentik's own flows: the smallest ordinary sign-in, named by the brand as in life.
+    from authentik.stages.identification.models import IdentificationStage, UserFields
+    from authentik.stages.password import BACKEND_INBUILT
+    from authentik.stages.password.models import PasswordStage
+    from authentik.stages.user_login.models import UserLoginStage
+    ordinary = Flow.objects.create(slug='ordinary', name='ordinary', title='x', designation='authentication')
+    for order, stage in enumerate((IdentificationStage.objects.create(name='who', user_fields=[UserFields.USERNAME]), PasswordStage.objects.create(name='word', backends=[BACKEND_INBUILT]), UserLoginStage.objects.create(name='in'))):
+        FlowStageBinding.objects.create(target=ordinary, stage=stage, order=order)
+    Brand.objects.filter(domain='testserver').update(flow_authentication=ordinary)
     way = by_door.get('/flows/-/default/authentication/?next=%2Fif%2Fflow%2Ffull-rights%2F')
     check(way.status_code == 302 and '/if/flow/' in way['Location'] and 'next=%2Fif%2Fflow%2Ffull-rights%2F' in way['Location'], f'the ordinary sign-in keeps where it leads next {way.get("Location")}')
     flow = way['Location'].split('/if/flow/')[1].split('/')[0]

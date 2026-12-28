@@ -55,7 +55,8 @@ Do it with a second person who keeps a server session open. The invitation servi
 | The administrator is removed or paused | The window ends within five minutes |
 | In the Windows client the person signs out of the Desk | The space and its sign-in are gone at once, and a job ends the rights at the sign-in service |
 | The same, but the sign-in service cannot be reached | The sign-out goes on. "To be ended" stays on the record and is tried every five minutes; the fixed time ends them in any case |
-| Another person signs in, the sign-in ended elsewhere, the program or the PC stops, or the PC sleeps | The space is gone, or cannot say anything. The business system hears nothing for three minutes and ends the rights at its next look: about eight minutes after the last word at most |
+| Another person signs in, the sign-in ended elsewhere, the program or the PC stops, or the PC sleeps | The space is gone, or cannot say anything. The business system hears nothing for five minutes and ends the rights at its next look: about ten minutes after the last word at most |
+| The network stands still for up to three minutes (another Wi-Fi) | Nothing ends: the Desk is asked again every ten seconds until an answer comes |
 | The owner cannot be reached, or the business system is down | [Emergency on the server](../sop/super-admin-dual-approval.md): `open_on_server(username, reason, minutes)`. The owner is told, with the reason |
 | A window nobody recorded, or the account is on without one | It is ended and the owner is told |
 | The record on the account shows times outside the limits | The sign-in service lets nobody in with it; the business system ends it |
@@ -181,6 +182,8 @@ everybody else reads "Only the admin can do this." The server asks again at ever
 - The Desk says every minute that it is open (every ten seconds until the first sign-in there) and gets the seconds left, so the time is there at once.
   No connection does not close it: the program counts on its own clock, sleep included, and never longer than the business system said, or 90 minutes.
 - "End full rights now" ends them at the server first. When no answer comes in 20 seconds the space closes all the same.
+- **Place not yet agreed** (the sentences are): when nobody could check the end, the Desk shows "We could not check that ..." in its box; when the space does not open, the page shows
+  "No answer. Nothing was changed. Try again."
 - Locking Windows ends nothing. Sleep does, because the Desk is silent then.
 - **A way around that stays:** an approved window can still be used in a plain browser while browsers are not refused ([sign-in](sign-in.md)); that one ends by its time.
 
@@ -208,7 +211,7 @@ administrator too and signed in too long ago keeps their own part of the page, w
 Notices: `notice_full_rights_asked`, `notice_full_rights_opened`, `notice_full_rights_refused`,
 `notice_full_rights_found`, `notice_full_rights_link`, `notice_full_rights_open_others`, `notice_full_rights_others`, `notice_full_rights_server`, `notice_full_rights_unknown`, `notice_full_rights_not_checked`.
 
-**Fixed numbers, no settings:** `SILENT_MINUTES` 3 and `REST_MINUTES` 8 in `full_rights.py`. They follow from the Desk's word every minute and the look every five minutes.
+**Fixed numbers, no settings:** `SILENT_MINUTES` 5 and `REST_MINUTES` 8 in `full_rights.py`. They follow from the Desk's word every minute and the look every five minutes.
 
 **Setting (owner):** `full_rights_minutes` 30 (10 to 60). The sign-in service refuses anything outside this range too.
 

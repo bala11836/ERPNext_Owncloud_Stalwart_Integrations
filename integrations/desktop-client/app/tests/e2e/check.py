@@ -3283,7 +3283,9 @@ def full_rights(wc):
     key = lambda js, seconds=20: sites.run(FLOW, js, seconds)
     check("at the sign-in service, by way of the full-rights flow", key("location.href") == "https://sso.example.com/flows/-/default/authentication/?next=%2Fif%2Fflow%2Ffull-rights%2F", key("location.href"))
     check("through the node", any(a.startswith("sso.example.com") for a in node.asked[asked:]), node.asked[asked:])
-    check("one window, and the keyboard is in it", len(win.windows(wc.process.pid)) <= 2 and until(lambda: main.run("!!it.rights.front && it.rights.front.webContents.isFocused()") is True, 15))
+    check("the keyboard is in it", until(lambda: main.run("!!it.rights.front && it.rights.front.webContents.isFocused()") is True, 15), lambda: main.run("[it.window.isFocused(), it.webCovered, !!it.rights.front, it.desk.webContents.isFocused()]"))
+    ours = [(win.text_of(w), win.class_of(w)) for w in win.windows(wc.process.pid)]
+    check("no window but ours and the one of the name", len(ours) <= 2, ours)
     check("below the Desk's bar and our strip", main.run("it.rights.view.getBounds().y") == main.run("it.deskTop + it.state.bar + 44"), main.run("it.rights.view.getBounds()"))
     check("the name stands over it", until(lambda: main.run("!!it.markWindow && it.markWindow.isVisible() && !it.webCovered") is True, 12))
     check("the strip says what it is, with the way to end it", until(lambda: wc.named("Full rights for a short time") and wc.named("End full rights now"), 15), win.names(wc.window))
@@ -3334,7 +3336,7 @@ def full_rights(wc):
     check("it asks the Desk to end them at the server, once", until(lambda: rights_events("end") == ["C1"], 8), desk("got"))
     check("until that is done the space stays", main.run("!!it.rights.view") is True)
     desk("desktopClient.rights.close('C1'); 0")
-    check("then it goes, and its session with it", until(lambda: main.run("!it.rights.view && !it.slots.rights") is True, 8), main.run("!!it.rights.view"))
+    check("then it goes, and its session with it", until(lambda: main.run("!it.rights.view && !it.slots.rights.page") is True, 8), main.run("[!!it.rights.view, it.slots.rights.page]"))
     check("the Desk was never touched", desk("document.cookie") == before and main.run("it.desk.webContents.isFocused()") is True)
 
 
@@ -3357,8 +3359,53 @@ def full_rights_end(wc):
         check("a sign-out: it is gone at once", until(lambda: main.run("!it.rights.view") is True, 5) and logged("rights: closed", at), log()[at:])
 
 
+def sign_in_again(wc):
+    """"Sign in" on /admin-computer and /data-window leads the whole window to the sign-in service. What the person loses by it, for one who is back
+    within 3 seconds and for one who takes 10, as with a passkey: measured and written down, so that nobody has to guess."""
+    here = "login" if "login" in sites.jobs else "desk"
+    for seconds in (0, 10):
+        for who in ("chat", "call", "mail", "bank", "signin", FLOW):
+            sites.jobs.pop(who, None)
+        load = sites.loads.get("desk")
+        sites.run(here, "setTimeout(() => { location.href = 'https://desk.example.com/app' }, 100); 0")
+        here = "desk"
+        if not until(lambda: sites.loads.get("desk") != load, 30) or not until(lambda: main.run(SETTLED) is True, 20) or not open_chat():
+            check("sign in again: the Desk is there", False, log()[-500:])
+            return
+        desk(f"desktopClient.web.mark({{name: 'A. Person', strength: 1, now: 1700000000}}); desktopClient.web.sites({json.dumps([BANK])}); desktopClient.web.open('bank'); 0")
+        until(lambda: "bank" in sites.jobs, 20)
+        sites.run("bank", "document.cookie = 'bank=1; path=/'; 0")
+        desk("desktopClient.web.hide(); localStorage.kept = 'yes'; sessionStorage.kept = 'yes'; window.typed = 'yes'; 0")
+        sites.run("mail", "localStorage.kept = 'yes'; 0")
+        main.run("(async () => { for (const at of ['https://sso.example.com', 'https://app.example.com']) await it.session.cookies.set({ url: at, name: 'theirs', value: '1', secure: true }); })()")
+        kept = """(async () => { const has = async (url, name) => { const [c] = await it.session.cookies.get({ url, name }); return c ? c.value : ''; };
+          return { websites: it.outside.views.length, 'sign-in at the Desk': await has(it.config.deskOrigin, 'sid'), 'cookie of the sign-in service': await has('https://sso.example.com', 'theirs'), 'cookie of an application': await has('https://app.example.com', 'theirs') }; })()"""
+        def now():
+            got = main.run(kept)
+            got.update(zip(("kept for good in the Desk", "kept for this window in the Desk", "typed and not sent"), desk("[localStorage.kept || '', sessionStorage.kept || '', window.typed || '']")))
+            got["applications open in the Desk"] = desk("[...document.querySelectorAll('iframe')].filter((f) => /chat|mail/.test(f.src)).length")
+            return got
+        before, at = now(), len(log())
+        node.heard.clear()
+        load = sites.loads.get("desk")
+        desk("setTimeout(() => { const a = document.createElement('a'); a.href = '/api/method/erpnext_drive_integrations.portal.sso.start_signin'; a.target = '_top'; document.body.append(a); a.click(); }, 100); 0")
+        if not check(f"sign in again, {seconds} s: the sign-in service stands in the Desk's place", until(lambda: "signin" in sites.jobs, 20), log()[at:]):
+            return
+        time.sleep(seconds)
+        meanwhile = main.run(kept)
+        sites.run("signin", "setTimeout(() => { location.href = 'https://desk.example.com/app' }, 0); 0")
+        until(lambda: sites.loads.get("desk") != load, 40)
+        time.sleep(6)
+        until(lambda: main.run(SETTLED) is True, 20)
+        after = now()
+        lost = {k: "lost" if not v else "another one" for k, v in after.items() if v != before[k]}
+        print(f"INFO sign in again, {seconds} s away: LOST {lost}; STAYS {[k for k in after if k not in lost]}; while away {meanwhile}; the node was told of a sign-out: {bool(node.said('signed_out'))}", flush=True)
+        check(f"sign in again, {seconds} s: all of it was there before", all(before.values()), before)
+        check(f"sign in again, {seconds} s: the person is in the Desk again", main.run(SETTLED) is True, log()[at:])
+
+
 PARTS = {"window": (bridge, keys, held_keys, find_and_zoom, sites_rule, elsewhere, sign_in_failed, print_closes, printing, away_and_back, update_ready, outside_link, quit_it),
-         "links": (esc_twice, one_window, ends_in_print), "files": (files, pdf, files_and_sign_out, node_ends, support, support_leaves, lock_windows, leaves_nothing, wipe_unfinished), "web": (outside, typed_address, name_over, popups, colours, real_desk), "shield": (shield,), "rights": (passkey_in_a_space, full_rights, full_rights_end), "calls": (calls, sign_outs, processes), "paused": (), "fix": (), "wait": (), "node": ()}
+         "links": (esc_twice, one_window, ends_in_print), "files": (files, pdf, files_and_sign_out, node_ends, support, support_leaves, lock_windows, leaves_nothing, wipe_unfinished), "web": (outside, typed_address, name_over, popups, colours, real_desk), "shield": (shield,), "rights": (full_rights, full_rights_end, sign_in_again, passkey_in_a_space), "calls": (calls, sign_outs, processes), "paused": (), "fix": (), "wait": (), "node": ()}
 parts = sys.argv[5:] or list(PARTS)
 work.mkdir(parents=True, exist_ok=True)
 watch = threading.Timer(1500 * len(parts) if len(parts) < 3 else 2400, too_long)

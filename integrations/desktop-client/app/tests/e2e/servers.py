@@ -182,6 +182,8 @@ class Sites:
                     self.give(200, b"late", "text/plain", Set_Cookie=f"{ask['name']}={ask['value']}; Path=/; Max-Age=9999; HttpOnly")
                 elif url.path == "/dist/h.1.css":
                     self.give(200, b"body{background:rgb(1,2,3)}", "text/css")
+                elif url.path.endswith("portal.sso.start_signin"):      # "Sign in" on a page of ours
+                    self.give(302, Location="https://sso.example.com/signin")
                 elif url.path == "/away":
                     self.give(302, Location="https://other.example.com/")
                 elif url.path.endswith("-slow.csv"):      # 16 seconds long

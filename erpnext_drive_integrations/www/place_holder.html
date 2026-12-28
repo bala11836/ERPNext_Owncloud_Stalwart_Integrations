@@ -2070,6 +2070,7 @@ addEventListener('pagehide',()=>{if(window.__cloudSigningOut||window.__cloudSess
 let open='',front='',shown=null;const does=(name,...a)=>{try{return window.desktopClient.rights[name](...a);}catch(_){return undefined;}};
 const place=force=>{if(!open)return;const want=front==='admin'&&!webForSwitch.front?.()&&![...document.querySelectorAll(box)].some(e=>!e.hidden);if(!force&&want===shown)return;shown=want;does(want?'show':'hide');};
 const gone=id=>{if(id===open){open='';shown=null;}does('close',id);};
+/* The place of the sentence below is not yet agreed; its words are (full_rights_texts.py). */
 /* {message}, or {said, no}: the server's own sentence, and whether it was an answer at all. */
 async function ask(method,id){try{const r=await fetch('/api/method/erpnext_drive_integrations.custom_hr.full_rights_api.'+method,{method:'POST',cache:'no-store',credentials:'same-origin',signal:AbortSignal.timeout(15000),headers:Object.assign({'X-Frappe-CSRF-Token':String(JSON.parse($('ph-tc-data').textContent).csrf||'')},wcJson),body:JSON.stringify({case:id})});
  let j={};try{j=(await r.json())||{};}catch(_){}if(r.ok&&j.message)return{message:j.message};let said='';try{if(j.code)said=String(JSON.parse(JSON.parse(j._server_messages)[0]).message||'');}catch(_){}return{said,code:j.code,no:r.status>=400&&r.status<500&&r.status!==408&&r.status!==429};}catch(_){return{};}}

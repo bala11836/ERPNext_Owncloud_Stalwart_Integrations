@@ -834,6 +834,10 @@ class Windows(OwnerSite):
         self.says(case)
         self.signs_out(sid='another-computer')
         self.assertFalse(self.queued, 'the same person elsewhere')
+        self.act(A)
+        with self.signed_in_as('desk-1'):
+            full_rights.signed_out(types.SimpleNamespace(user=PERSON))
+        self.assertFalse(self.queued, 'somebody else, signed out from here')
         self.signs_out()
         self.assertEqual(self.queued, ['erpnext_drive_integrations.custom_hr.full_rights.end_wanted'])
         self.assertEqual(self.row(case)['state'], 'Open', 'the sign-out itself waits for nothing')
@@ -871,12 +875,25 @@ class Windows(OwnerSite):
         self.service.use()
         self.tick()
         self.says(case)
-        self.later(minutes=2)
+        self.later(minutes=4)
         self.tick()
         self.assertEqual(self.row(case)['state'], 'Open')
-        self.later(minutes=3)
+        self.later(minutes=1)
         self.tick()
         self.assertEqual((self.row(case)['state'], self.service.state['state']), ('Ended', 'closed'))
+
+    def test_a_short_stand_still_of_the_network_ends_nothing(self):
+        case = self.opened()
+        self.service.use()
+        self.tick()
+        self.says(case)
+        # The worst case: a minute since the last word, 3 minutes without a network, 10 seconds to the next try, 15 to its answer.
+        self.later(minutes=4, seconds=25)
+        self.tick()
+        self.assertEqual((self.row(case)['state'], self.says(case)['state'], self.service.state['state'] != 'closed'), ('Open', 'Open', True))
+        self.later(minutes=4)
+        self.tick()
+        self.assertEqual(self.row(case)['state'], 'Open', 'and the count begins again with that word')
 
     def test_a_break_of_our_own_ends_nothing_at_once(self):
         case = self.opened()

@@ -43,6 +43,7 @@ test('the time: nobody makes it longer, and it ends without a word too', () => {
   assert.equal(t.left(10000), null);
   t.told(1800, 20000);
   assert.deepEqual([t.left(20000), t.left(21500), t.asks(69999), t.asks(70000)], [1800, 1799, false, true]);
+  assert.deepEqual([t.asks(79999), t.asks(80000)], [false, true], 'no answer: soon again, not only after a minute');
   t.told(3600, 30000);
   assert.equal(t.left(30000), 1790, 'a longer answer counts for nothing');
   t.told(5, 30000);

@@ -152,7 +152,7 @@
     return el('section', {className: 'ac-box'}, last && last.line ? el('p', {textContent: last.line}) : null, row(button(words.ask, form, 'ac-main')));
   }
 
-  /** In the Windows client's own window. */
+  /** In the Windows client's own window. The sentence is agreed, its place here not yet. */
   async function inside(name) {
     say('');
     if (!await space.open(name).catch(() => false)) say(SAY.noAnswer, 'ac-bad');

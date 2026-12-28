@@ -2063,6 +2063,26 @@ tellUnsaved();setInterval(tellUnsaved,5000);wcCall('on','visible',v=>{if(v===fal
 signoutEnds.push(()=>wcCall('signedOut'));
 addEventListener('pagehide',()=>{if(window.__cloudSigningOut||window.__cloudSessionEnded)wcCall('signedOut');});
 {let who='';try{who=String(JSON.parse($('ph-tc-data').textContent).user||'');}catch(_){}let before=null;try{before=sessionStorage.getItem('cloud-desk-client-user');sessionStorage.setItem('cloud-desk-client-user',who);}catch(_){}if(!who||before!==who)wcCall('keepOffline',[],[]);}
+/* Full rights in the sign-in service, inside this window (owner, 28 December 2026; CONTRACT.md 22): the client shows the space below the
+   bar while Admin is in front, where the page /full-rights stands. It steps aside for a menu or a dialog of the Desk. The page only names
+   the case; the address is the client's. The client asks every minute whether it goes on, and the ERP decides that. */
+{const can=()=>hostCan('full-rights')&&typeof window.desktopClient.rights?.open==='function',box='.ph-pop,.ph-test-refresh,#ph-switcher,#ph-tabswitch,dialog[open]';
+let open='',front='',shown=null;const does=(name,...a)=>{try{return window.desktopClient.rights[name](...a);}catch(_){return undefined;}};
+const place=force=>{if(!open)return;const want=front==='admin'&&!webForSwitch.front?.()&&![...document.querySelectorAll(box)].some(e=>!e.hidden);if(!force&&want===shown)return;shown=want;does(want?'show':'hide');};
+const gone=id=>{if(id===open){open='';shown=null;}does('close',id);};
+/* The place of the sentence below is not yet agreed; its words are (full_rights_texts.py). */
+/* {message}, or {said, no}: the server's own sentence, and whether it was an answer at all. */
+async function ask(method,id){try{const r=await fetch('/api/method/erpnext_drive_integrations.custom_hr.full_rights_api.'+method,{method:'POST',cache:'no-store',credentials:'same-origin',signal:AbortSignal.timeout(15000),headers:Object.assign({'X-Frappe-CSRF-Token':String(JSON.parse($('ph-tc-data').textContent).csrf||'')},wcJson),body:JSON.stringify({case:id})});
+ let j={};try{j=(await r.json())||{};}catch(_){}if(r.ok&&j.message)return{message:j.message};let said='';try{if(j.code)said=String(JSON.parse(JSON.parse(j._server_messages)[0]).message||'');}catch(_){}return{said,code:j.code,no:r.status>=400&&r.status<500&&r.status!==408&&r.status!==429};}catch(_){return{};}}
+async function beat(id){const a=await ask('space',id);if(a.message?a.message.state!=='Open':a.no)gone(id);else if(a.message)does('time',id,Number.isInteger(a.message.left_s)?Math.min(3600,Math.max(0,a.message.left_s)):null);}
+if(can()){appShown.push(id=>{front=id;place(true);});front=fromHash().id;
+new MutationObserver(()=>place()).observe(document.body,{subtree:true,attributes:true,attributeFilter:['hidden','open']});
+try{window.desktopClient.rights.on('rights',e=>{const id=e&&typeof e.case==='string'?e.case:'';if(!id)return;
+ if(e.type==='open'){open=id;place(true);}
+ else if(e.type==='beat')void beat(id);
+ else if(e.type==='over'){if(id===open)open='';void ask('space',id);}
+ else if(e.type==='end')void ask('finish',id).then(a=>{gone(id);if(a.code==='signin_unavailable'&&a.said)sayIt(a.said);});});}catch(_){}
+window.cloudFullRights={can,ended:gone,open:async id=>{let a;try{a=await does('open',id);}catch(_){}if(!a||a.ok!==true)return false;open=id;place(true);return true;}};}}
 /* An update is ready: the thin client's notice, word for word (consent-extension/update-notice.js), in the same corner.
    "Later" hides it for 4 hours, the thin client's default; the program asks about unsaved work itself before it restarts. */
 const LATER=4*3600000;let card=null,quietTill=0,again=0;

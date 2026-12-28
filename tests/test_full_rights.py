@@ -793,6 +793,161 @@ class Windows(OwnerSite):
         self.assertEqual(said[0][1], 'signin_unavailable')
         self.assertRegex(said[0][0], r"^We could not check that .+'s full rights have ended\. Call the person who runs the server\.$")
 
+    # ---------- the space inside our own window ----------
+    @staticmethod
+    def signed_in_as(sid):
+        return mock.patch.object(full_rights, '_this_signin', return_value=sid)
+
+    def says(self, case, by=A, sid='desk-1'):
+        """The Desk of this sign-in says that it has the space open."""
+        with self.signed_in_as(sid):
+            return self.done(by, full_rights.space, case)
+
+    def signs_out(self, by=A, sid='desk-1'):
+        self.act(by)
+        with self.signed_in_as(sid):
+            full_rights.signed_out()
+        self.world.commit()
+
+    def test_the_time_left_is_there_at_once(self):
+        case = self.opened()
+        self.assertEqual((self.says(case)['state'], self.says(case)['left_s']), ('Open', None), 'nobody has signed in there yet')
+        self.service.use()
+        self.assertEqual(self.says(case)['left_s'], 30 * 60, 'without the five-minute look')
+        self.later(minutes=10)
+        self.assertEqual(self.says(case)['left_s'], 20 * 60)
+        self.later(minutes=20)
+        self.assertEqual((self.says(case)['state'], self.row(case)['state'], self.service.state['state']), ('Ended', 'Ended', 'closed'))
+
+    def test_only_its_own_administrator_can_say_so(self):
+        case = self.opened()
+        self.act(B)
+        with self.signed_in_as('desk-2'):
+            self.assertEqual(self.code(full_rights.space, case), 'case_unknown')
+        self.act(OWNER)
+        with self.signed_in_as('desk-3'):
+            self.assertEqual(self.code(full_rights.space, case), 'case_unknown', 'the owner has no space for it either')
+
+    def test_the_desks_sign_out_ends_them_at_the_sign_in_service(self):
+        case = self.opened()
+        self.service.use()
+        self.says(case)
+        self.signs_out(sid='another-computer')
+        self.assertFalse(self.queued, 'the same person elsewhere')
+        self.act(A)
+        with self.signed_in_as('desk-1'):
+            full_rights.signed_out(types.SimpleNamespace(user=PERSON))
+        self.assertFalse(self.queued, 'somebody else, signed out from here')
+        self.signs_out()
+        self.assertEqual(self.queued, ['erpnext_drive_integrations.custom_hr.full_rights.end_wanted'])
+        self.assertEqual(self.row(case)['state'], 'Open', 'the sign-out itself waits for nothing')
+        full_rights.end_wanted(case)
+        self.world.commit()
+        self.assertEqual((self.row(case)['state'], self.service.state['state']), ('Ended', 'closed'))
+
+    def test_a_sign_out_while_the_sign_in_service_is_silent(self):
+        case = self.opened()
+        self.service.use()
+        self.says(case)
+        self.service.down = True
+        self.signs_out()
+        full_rights.end_wanted(case)
+        self.world.commit()
+        self.tick()
+        self.assertEqual(self.row(case)['state'], 'Open')
+        self.assertEqual(self.says(case)['state'], 'Ended', 'and no Desk goes on with it')
+        self.service.down = False
+        self.tick()
+        self.assertEqual((self.row(case)['state'], self.service.state['state']), ('Ended', 'closed'))
+
+    def test_a_sign_out_never_fails_here(self):
+        case = self.opened()
+        self.says(case)
+        with mock.patch.object(full_rights, '_rows', side_effect=RuntimeError('x')):
+            self.signs_out()
+        with mock.patch.object(fake, 'enqueue', side_effect=RuntimeError('no queue'), create=True):
+            self.signs_out()
+        self.tick()
+        self.later(minutes=5)
+        self.tick()
+        self.assertEqual(self.row(case)['state'], 'Ended', 'no job could: the silence does it')
+
+    def test_a_sign_out_waits_for_no_row(self):
+        case = self.opened()
+        self.says(case)
+        with mock.patch.object(full_rights, '_set', side_effect=AssertionError('the row may be held')), mock.patch.object(full_rights, '_locked', side_effect=AssertionError('the row may be held')):
+            self.signs_out()
+        self.assertEqual(self.queued, [full_rights.JOB])
+
+    def test_a_desk_that_says_nothing_any_more_ends_them(self):
+        case = self.opened()
+        self.service.use()
+        self.tick()
+        self.says(case)
+        self.later(minutes=4)
+        self.tick()
+        self.assertEqual(self.row(case)['state'], 'Open')
+        self.later(minutes=1)
+        self.tick()
+        self.assertEqual((self.row(case)['state'], self.service.state['state']), ('Ended', 'closed'))
+
+    def test_a_short_stand_still_of_the_network_ends_nothing(self):
+        case = self.opened()
+        self.service.use()
+        self.tick()
+        self.says(case)
+        # The worst case: a minute since the last word, 3 minutes without a network, 10 seconds to the next try, 15 to its answer.
+        self.later(minutes=4, seconds=25)
+        self.tick()
+        self.assertEqual((self.row(case)['state'], self.says(case)['state'], self.service.state['state'] != 'closed'), ('Open', 'Open', True))
+        self.later(minutes=4)
+        self.tick()
+        self.assertEqual(self.row(case)['state'], 'Open', 'and the count begins again with that word')
+
+    def test_a_break_of_our_own_ends_nothing_at_once(self):
+        case = self.opened()
+        self.service.use()
+        self.tick()
+        self.says(case)
+        self.later(minutes=12)
+        self.tick()
+        self.assertEqual(self.row(case)['state'], 'Open', 'nobody could tell us')
+        self.later(minutes=5)
+        self.tick()
+        self.assertEqual(self.row(case)['state'], 'Ended')
+
+    def test_a_window_in_a_browser_or_from_the_server_has_no_desk(self):
+        case = self.opened()
+        self.service.use()
+        self.tick()
+        self.signs_out()
+        for _ in range(4):
+            self.later(minutes=5)
+            self.tick()
+        self.assertEqual((self.queued, self.row(case)['state']), ([], 'Open'))
+
+    def test_another_sign_in_does_not_keep_it_alive(self):
+        case = self.opened()
+        self.says(case)
+        self.assertEqual(self.says(case, sid='desk-2')['state'], 'Open', 'not used yet: the other computer goes on with it')
+        self.service.use()
+        self.says(case, sid='desk-2')
+        self.assertEqual(self.says(case)['state'], 'Ended', 'used on the other one')
+
+    def test_an_early_end_that_failed_is_tried_again(self):
+        case = self.opened()
+        self.service.use()
+        self.service.down = True
+        self.act(A)
+        self.assertEqual(self.code(full_rights.finish, case), 'signin_unavailable')
+        self.world.rollback()
+        self.assertEqual(self.queued, [full_rights.JOB], 'the refusal takes back what the call wrote, not the job')
+        full_rights.end_wanted(case)
+        self.world.commit()
+        self.service.down = False
+        self.tick()
+        self.assertEqual(self.row(case)['state'], 'Ended')
+
     def test_somebody_with_full_rights_is_told_once_there_is_an_owner(self):
         self.kept_here['full_rights_moved'] = '1'
         with mock.patch.object(ownership, 'users', return_value=[]):
@@ -1048,6 +1203,7 @@ class Windows(OwnerSite):
 class Lists(unittest.TestCase):
     def test_registered(self):
         self.assertIn(full_rights.__name__ + '.tick', owner_hooks.scheduler_events['cron']['*/5 * * * *'])
+        self.assertEqual(owner_hooks.on_logout, [full_rights.__name__ + '.signed_out'])
 
     def test_no_code_reaches_a_person(self):
         self.assertTrue(full_rights_texts.AGREED)

@@ -45,6 +45,12 @@ def finish(case):
     return full_rights.finish(case)
 
 
+@frappe.whitelist(methods=['POST'])
+def space(case):
+    """The Desk in the Windows client, while the sign-in service stands in its own window: whether it goes on, and the seconds left. Refusal: case_unknown."""
+    return full_rights.space(case)
+
+
 # ---------- the owner's phone ----------
 
 @frappe.whitelist(methods=['GET'])

@@ -18214,5 +18214,9 @@ check themselves in keep their existing workflows.
   the virus scanner without a time limit, within a total size (replaces: dropped after a day); one alert and one notice after an
   hour. The link in a reminder is derived from the site's key, so it is never stored readable. Alternative: a new link each time.
 - **Where:** guides `docs/guides/file-requests.md`, `docs/guides/file-archive.md`, `docs/guides/sign-in.md`; SOP `docs/sop/website-approval.md`.
+- **28 December 2026: full rights in the sign-in service open inside the Windows client's one window** (owner: "build A"), below
+  the bar, in a memory of their own. They end after the time, with "End full rights now" or when the person signs out of the Desk.
+  Reason: in the Desk's place the sign-in service counts as a sign-out and wipes what is open. A Desk that is silent for five
+  minutes counts as gone, so sleep ends them too. Guide `docs/guides/full-rights.md`.
 
 AI-assisted by Claude Code.

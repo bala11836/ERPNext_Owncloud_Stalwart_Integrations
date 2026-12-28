@@ -102,6 +102,7 @@ Set by the app before any page script, in the top frame of the Desk's own origin
 - `on(event, fn)`: `helper` (the helper came or went), `open` (`kind`: a notification was clicked), `visible` (`true` or
   `false`), `update` (`{version}`: an update is ready; sent again after each load of the Desk while one waits)
 - `restartForUpdate()`
+- `can` has `full-rights` when the settings have a `sign_in_site`; only then `rights` is there (section 22)
 
 A missing function never breaks the Desk: it checks before each call. The app checks every value it is given
 (type, length, range) and accepts calls only from that origin's top frame. The Desk is recognised by this object alone:
@@ -116,7 +117,7 @@ the app puts no mark in its User-Agent.
 `support-bar` read `name` (the question also has an `id`, which the bridge adds to the answer by itself); `no-bluetooth` reads the codes `off` and `none`; `too-old` reads `working` and `failed`. The page
 `download` (the strip at the bottom) reads `saved`, `failed` and `blocked` and has the actions `open_file` and `show_file`
 (`blocked` has no button). `paused` reads `product`, the shown name (`name` in `config.json`), and has only `close`, which
-puts the window away. `paused` comes before `too-old` when both hold. When either comes up, the Desk behind it is emptied and the windows it opened are closed. If the engine itself cannot start, the app shows Windows' own message box.
+puts the window away. `rights` (the bar above the full rights, section 22) reads `code` and `left`, and says `end_rights`. `paused` comes before `too-old` when both hold. When either comes up, the Desk behind it is emptied and the windows it opened are closed. If the engine itself cannot start, the app shows Windows' own message box.
 
 ## 5. App and updater
 
@@ -825,3 +826,13 @@ lines, same updater files. What differs:
   filter proxy lets only the listed hosts out and nothing into the private network.
 - An outside site's upload and download: refused by default; with the tick the bytes stay in memory and go to the Desk (section 16). A cancelled download must leave no file on the disk.
 - Downloads of our own sites also stay in memory and go into Drive (section 16); LocalSend's received files too (`GET /received/<id>` of the node's helper port, as on the thin client).
+
+## 22. Full rights in the sign-in service, inside the window (P198, P28)
+
+The sign-in service in the Desk's place counts as a sign-out and wipes what is open. So the full rights (guide `docs/guides/full-rights.md`) open in a space of their own, below the bar.
+
+- **Who has it:** `desktopClient.can` has `full-rights`. Only then the Desk shows "Open full rights"; an older client shows no button.
+- **Calls:** `rights.open(case)` gives `{ok}`, or `{ok: false, code}` with `not_now` or `not_here`; the Desk never says an address. `rights.time(case, seconds)`: 0 to 3600, or `null` while nobody has signed in there yet; it never makes the time longer. `rights.show()`, `rights.hide()`, `rights.close(case)`.
+- **Events:** `rights.on('rights', fn)` with `{type, case}`: `beat` (every 10 seconds until the time is known and whenever no answer came, otherwise every minute), `open`, `end` (the person pressed "End full rights now"), `over` (the space is closed).
+- **The space:** a new session in memory each time, through the node, and only the sign-in service's address. No download, upload, new window, camera or microphone; text can be copied.
+- **The end:** 90 minutes at most by the client's own clock. After `end` it closes when the Desk says so, or after 20 seconds (3 seconds when the program ends). `signedOut` and every other way out of the Desk clear it. The server ends the rights itself; the client's silence for five minutes counts as gone, so sleep ends them too.

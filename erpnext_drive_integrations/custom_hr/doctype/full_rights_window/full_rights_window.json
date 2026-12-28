@@ -25,7 +25,10 @@
     "latest_end",
     "rules_before",
     "before_digest",
-    "told_late"
+    "told_late",
+    "space_in",
+    "space_at",
+    "end_wanted"
   ],
   "fields": [
     {
@@ -146,6 +149,27 @@
       "fieldname": "told_late",
       "label": "Owner was last told of the delay",
       "fieldtype": "Data",
+      "read_only": 1,
+      "hidden": 1
+    },
+    {
+      "fieldname": "space_in",
+      "label": "Digest of the Desk sign-in that has it open",
+      "fieldtype": "Data",
+      "read_only": 1,
+      "hidden": 1
+    },
+    {
+      "fieldname": "space_at",
+      "label": "That Desk was last heard (UTC)",
+      "fieldtype": "Data",
+      "read_only": 1,
+      "hidden": 1
+    },
+    {
+      "fieldname": "end_wanted",
+      "label": "Its end was asked for",
+      "fieldtype": "Check",
       "read_only": 1,
       "hidden": 1
     }

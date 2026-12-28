@@ -20,6 +20,7 @@ that never leaves this host (gpg's own key store in GNUPGHOME, readable only by 
     POST /publish  {"sites": [{"id", "name", "url", "hosts"}], "media_sites": ["<site id>", ...],
                     "upload_sites": ["<site id>", ...], "download_sites": ["<site id>", ...]}
                    -> {"ok": true, "serial": N, "nudged": <thin clients told>}
+                      and "warnings": ["desk_url_front_page"] when desk_url is not the Desk's own page
                    upload_sites and download_sites (P374, CONTRACT.md section 16) may be left out, so an ERP from before
                    the ticks still works: a list left out stays out of the signed settings (a thin client then lets
                    every listed site upload and download); a list sent, also [], is signed as sent (only those sites).
@@ -417,7 +418,8 @@ def handler(config, counter, lock):
                 log(f'refused {error.code}')
                 return self.answer(error.status, {'ok': False, 'code': error.code, 'message': error.message})
             log(f'published serial {serial}; {told} thin clients told')
-            return self.answer(200, {'ok': True, 'serial': serial, 'nudged': told})
+            front = sign_settings.front_page(json.loads(Path(config['profile']).read_text(encoding='utf-8')))
+            return self.answer(200, {'ok': True, 'serial': serial, 'nudged': told, **({'warnings': ['desk_url_front_page']} if front else {})})
 
         def do_PUT(self):
             self.answer(405, {'ok': False, 'code': 'not_found'})

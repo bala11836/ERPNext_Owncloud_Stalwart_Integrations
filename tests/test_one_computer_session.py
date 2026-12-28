@@ -20,6 +20,7 @@ import types
 import unittest
 from pathlib import Path
 from unittest import mock
+from urllib.parse import urlencode
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import test_presence_gates as gates  # noqa: E402  (the fake site; imported as a module so its tests run once, there)
@@ -518,6 +519,18 @@ class TheDeskAndTheThinClient(unittest.TestCase):
         self.assertIn('if frappe.form_dict.get(sso.ELSEWHERE_PARAM) == sso.ELSEWHERE_VALUE:', self.desk)
         self.assertIn("frappe.local.response['location'] = sso.signin_page()", self.desk)
         self.assertEqual((sso.ELSEWHERE_PARAM, sso.ELSEWHERE_VALUE), ('signed_out', 'other-computer'))
+
+    def test_a_sign_in_comes_back_to_the_desk_with_the_thin_clients_mark(self):
+        ns = types.SimpleNamespace
+        for cookies, form, want in (({'cloud_thinclient': '1'}, {}, '/place_holder?thinclient=1'), ({}, {'thinclient': '1'}, '/place_holder?thinclient=1'),
+                                    ({}, {}, '/place_holder'), ({'cloud_thinclient': '0'}, {}, '/place_holder')):
+            asked = []
+            fake = ns(request=ns(cookies=cookies), form_dict=form, cache=ns(set_value=lambda *a, **k: None))
+            with mock.patch.object(sso, 'frappe', fake), mock.patch.object(sso, 'redirect', lambda url: None), mock.patch.object(
+                    sso, 'get_oauth2_authorize_url', lambda provider, back: asked.append(back) or 'https://sso.example.com/authorize/?state=abc'):
+                sso.start_signin()
+                self.assertEqual(asked, [want])
+                self.assertEqual(sso.signin_page(), '/login?' + urlencode({'redirect-to': want}))
 
     def test_the_helper_passes_only_the_one_note(self):
         helper = (RFS / 'usr/local/sbin/thinclient-web-helper').read_text(encoding='utf-8')

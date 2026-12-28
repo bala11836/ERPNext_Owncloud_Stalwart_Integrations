@@ -1,6 +1,8 @@
 """The company front page: tenant-neutral source, private branding at render time, routes."""
 import json
 import re
+import shutil
+import subprocess
 import sys
 import tempfile
 import unittest
@@ -61,6 +63,23 @@ class WebsiteModule(unittest.TestCase):
         locations = conf.split("location = /", 1)[1]
         self.assertNotIn("add_header", locations)
         self.assertIn("expires -1", conf)
+
+    @unittest.skipUnless(shutil.which("node"), "needs node")
+    def test_a_thin_clients_mark_goes_on_to_the_desk(self):
+        page = (ROOT / "integrations/website/site/index.html").read_text(encoding="utf-8")
+        script = page.split("<script>", 1)[1].split("</script>", 1)[0].split("if (/^test", 1)[0] + "})();"
+        run = """const [zone, at] = process.argv.slice(1), u = new URL(at);
+        const a = {href: new URL(zone, u).href, get origin() { return new URL(this.href).origin; }};
+        global.location = {search: u.search, origin: u.origin}; global.document = {querySelector: () => a};
+        """ + script + "console.log(a.href.replace(u.origin, ''));"
+        site = "https://erp.example.com/"
+        for zone, query, want in (("/place_holder", "?thinclient=1", "/place_holder?thinclient=1"),
+                                  ("/place_holder", "?thinclient=1&signed_out=other-computer&x=2", "/place_holder?thinclient=1&signed_out=other-computer"),
+                                  ("/place_holder", "", "/place_holder"), ("/place_holder", "?thinclient=0", "/place_holder"),
+                                  ("/place_holder", "?signed_out=other-computer", "/place_holder"),
+                                  ("https://other.example.net/x", "?thinclient=1", "https://other.example.net/x")):
+            said = subprocess.run(["node", "-e", run, zone, site + query], capture_output=True, text=True, timeout=30)
+            self.assertEqual((said.stdout.strip(), said.stderr), (want, ""), query)
 
     def test_branding_comes_from_the_private_profile(self):
         folder = Path(tempfile.mkdtemp())
@@ -163,7 +182,7 @@ class WebsiteModule(unittest.TestCase):
         # P219: a thin client's mark (?thinclient=1) is kept through the sign-in; otherwise the page itself.
         self.assertIn("else '/place_holder'", code)
         self.assertIn("get_oauth2_authorize_url('authentik', back)", code)
-        self.assertIn('get_oauth2_authorize_url("authentik", "/place_holder")', sso)
+        self.assertIn('get_oauth2_authorize_url("authentik", desk_page())', sso)
 
 
 if __name__ == "__main__":

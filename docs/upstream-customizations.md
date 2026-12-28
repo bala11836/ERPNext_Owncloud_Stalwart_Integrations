@@ -3573,7 +3573,12 @@ on the pinned image 26 November 2026).
   service worker keeps no page that is asked with POST, and our start page, the first of the address, is. The first page decides for the window.
 - **Limits:** all open documents share that one process, so they still wait for one another. `alert()` and `confirm()` in a document stop the
   whole window as before; ONLYOFFICE shows one when its parts have not loaded within 30 seconds (`main/index.html`, `requireTimeoutID`).
-  A browser that is short of memory may ignore the header. Cost: about 50 MB more memory in the trial.
+  A browser that is short of memory may ignore the header. Cost: about 50 MB more memory (headless Chrome on a developer's PC, not
+  measured on a thin client).
+- **Not shown to cure** the standstill the owner saw on 28 December 2026: with two real spreadsheets it did not come back in the trial,
+  with or without the header, and its cause is still open.
+- **After the release** loading the Desk again is enough: a window opened with a document before the header came, then loaded again,
+  had the document in a process of its own (headless Chrome; the test below repeats it).
 - **Relies on (re-check at every upgrade):** page and editor speak across addresses by `postMessage` only, and the editor uses no `document.domain`.
 - **Upgrade:** **re-check** with `integrations/onlyoffice/own-process-test/trial.py` and the new version's package.
 - **Tests:** `tests/test_editor_own_process.py`.

@@ -4,6 +4,16 @@ What we decided and why, for anyone building a similar setup from scratch.
 Newest first. Each entry: **decision**, **why**, and where it lives. The
 discussion that led to a decision is not repeated here.
 
+### The editor's pages in a browser process of their own (28 December 2026, P198)
+
+- **What:** every answer of the editor's address carries `Origin-Agent-Cluster: ?1`, and coming back to a page asks the server for the
+  sign-in at most once in 3 seconds. **Why:** Desk, Drive and editor shared one process, so a document that works for long, or waits for
+  its server, stopped the whole Desk (3.6 s without the header, 0.1 s with it, in a test page).
+- **Not shown to cure** the standstill the owner saw that day; its cause is open. All open documents share the one process, and a
+  browser's message box (`alert`, `confirm`) in a document still stops the whole window.
+- **Alternative:** an address outside our domain for the editor: a new certificate, new sign-in rules and cookies, for the same gain.
+- **Where:** guide `docs/guides/office-editor.md`; register OFFICE-13; `tests/test_editor_own_process.py`.
+
 ### Thin clients: "Guest" instead of "Personal", and it keeps what a person does there (owner, 28 December 2026, P236)
 
 - **The name (owner):** "ok, lets call this 'guest' instead of 'personal'". On every screen; the code, the record and the role keep the old word.

@@ -123,8 +123,8 @@ saves and recovers stuck files.
   spreadsheets and left of the language and zoom controls in documents and presentations; the top right keeps the
   ⋮ and the ✕ on every screen size.
 
-- **A document that works for long or waits does not stop the Desk** (28 December 2026). The editor's pages have a browser process
-  of their own (register OFFICE-13). All open documents share it, so they can still hold up one another; a message box of the browser
+- **A document that works for long or waits for its server should not stop the Desk** (28 December 2026). The editor's pages ask for a
+  browser process of their own; a browser short of memory may decline (register OFFICE-13). All open documents share it, so they can still hold up one another; a message box of the browser
   (`alert`) in a document still stops the whole window.
 - **The Open dialog is large, closes with Esc and lists files changed recently** (owner, 16 December 2026, "agreed,
   go"; P275, first version of P268). The size: about 75% of the screen (87% of its width and height; before, Drive's

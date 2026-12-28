@@ -41,6 +41,9 @@ class TheRoutes(unittest.TestCase):
         for name in names:
             with self.subTest(name):
                 self.assertEqual({k: v for k, v in headers_of(http, name).items() if k in HEADER}, HEADER)
+                rules = [http['middlewares'][w] for w in http['routers'][name]['middlewares']]
+                first = next(n for n, r in enumerate(rules) if HEADER.items() <= ((r.get('headers') or {}).get('customResponseHeaders') or {}).items())
+                self.assertTrue(all(set(r) == {'headers'} for r in rules[:first]), 'a rule that may answer by itself stands before the header')
 
     def test_production(self):
         self.every_route(production(), 'office-onlyoffice')
@@ -70,7 +73,7 @@ class InABrowser(unittest.TestCase):
         self.browser = self.play.chromium.launch(executable_path=wc.CHROME, headless=True)
         self.addCleanup(self.browser.close)
 
-    def desk(self, document, headers):
+    def desk(self, document, headers, then=None):
         """The three addresses in one another, the document does its worst after 0.8 seconds; seconds until a click in the Desk counts."""
         frame = '<!doctype html><button style="position:fixed;top:0;left:0;width:200px;height:40px" onclick="window.pressed=true">x</button><iframe src="https://%s/"></iframe>'
         pages = {'erp.example.com': (frame % 'drive.example.com', {}), 'drive.example.com': (frame % 'office.example.com', {}),
@@ -83,6 +86,15 @@ class InABrowser(unittest.TestCase):
         page = self.browser.new_page()
         page.route('**/*', answer)
         page.goto('https://erp.example.com/')
+        if then is None:
+            return self.press(page)
+        first = self.press(page)        # the release comes while this window and its document are open; then the page is loaded again
+        pages['office.example.com'] = (pages['office.example.com'][0], then)
+        page.wait_for_timeout(4500)
+        page.reload()
+        return first, self.press(page)
+
+    def press(self, page):
         page.wait_for_timeout(1300)
         start = time.monotonic()
         page.mouse.click(50, 20)
@@ -95,6 +107,11 @@ class InABrowser(unittest.TestCase):
                                ('waits for an answer that never comes', "const x=new XMLHttpRequest();x.open('GET','/never',false);x.send();")):
             with self.subTest(name):
                 self.assertLess(self.desk(document, office_headers()), 1.5, 'the Desk stood still with the document')
+
+    def test_loading_the_desk_again_is_enough_after_the_release(self):
+        before, after = self.desk('const end=performance.now()+4000;while(performance.now()<end);', {}, office_headers())
+        self.assertGreater(before, 1.5, 'without the header the document holds up the Desk')
+        self.assertLess(after, 1.5, 'the window kept its first choice')
 
     def test_coming_back_quickly_asks_the_server_once(self):
         """session.js: the browser's focus came back many times a second while people changed tabs, each time one question."""

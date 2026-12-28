@@ -212,7 +212,7 @@ def prepare(source, profile):
     # interface (/internal), also under a /<version>/ prefix, stay private even if
     # its own localhost-only rule is ever opened (P92; Collabora's paths retired).
     route('office-admin',hosts['office'],'office',400,
-          'PathRegexp(`^(/[0-9]+[.][0-9]+[.][0-9]+[.-][A-Za-z0-9_]+)?/(info|internal)(/.*)?$`)',middleware=['private-admin','office-own-process'])
+          'PathRegexp(`^(/[0-9]+[.][0-9]+[.][0-9]+[.-][A-Za-z0-9_]+)?/(info|internal)(/.*)?$`)',middleware=['office-own-process','private-admin'])   # the header first: the refusal carries it too
     route('mail',hosts['mail'],'mail',middleware=['frame'])
     route('mail-jmap',hosts['mail'],'jmap',300,
           '(PathPrefix(`/jmap`) || PathPrefix(`/dav`) || PathPrefix(`/.well-known/`))')

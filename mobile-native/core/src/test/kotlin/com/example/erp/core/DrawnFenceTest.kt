@@ -200,6 +200,14 @@ class DrawnFenceTest {
         assertEquals(DrawnFence.Sent.Done(Zones.ANSWER_UNREADABLE), DrawnFence.afterPropose(Reply.Answer(200, fields = mapOf("ok" to "true"))))
         assertEquals(DrawnFence.Sent.Refused(FenceShape.CROSSES), DrawnFence.afterPropose(Reply.Answer(409, fields = mapOf("ok" to "false", "code" to "boundary_crosses"))))
         assertEquals(DrawnFence.Sent.Refused(Zones.refusal("zone_label_taken")!!), DrawnFence.afterPropose(Reply.Answer(409, fields = mapOf("ok" to "false", "code" to "zone_label_taken"))))
+        // The line about the check on site: only while the zone does not count and that check is asked for; a server that does not say: as before.
+        fun confirm(vararg said: Pair<String, String?>) = (DrawnFence.afterPropose(Reply.Answer(200, fields = mapOf("ok" to "true", "status" to "Approved", *said))) as DrawnFence.Sent.Done).confirm
+        assertTrue(confirm("counts" to "false", "needs_site_confirm" to "true"))
+        assertFalse("it counts", confirm("counts" to "true", "needs_site_confirm" to "false"))
+        assertFalse("waits for approval only", confirm("counts" to "false", "needs_site_confirm" to "false"))
+        assertTrue("not said", confirm())
+        assertTrue("one not said", confirm("counts" to "false"))
+        assertFalse("one not said", confirm("counts" to "true"))
         // A drawn fence's refusals never speak of a walk.
         for (code in listOf("signature_needed", "signature_invalid", "signature_mismatch", "signature_unavailable", "token_cancelled", "token_used", "not_allowed", "point_invalid", "points_invalid", "request_id_mismatch", "request_id_needed", "token_invalid", "token_not_yours", "token_expired")) {
             assertFalse(code, DrawnFence.refusal(code).contains("walk"))

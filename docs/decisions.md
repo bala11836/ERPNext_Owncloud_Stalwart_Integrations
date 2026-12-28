@@ -1384,9 +1384,10 @@ discussion that led to a decision is not repeated here.
   a tap on a corner only picks it, for "Delete corner N", "Move" or "Cancel". Corners change on the flat map only.
   Above "Save with your fingerprint" stands "Can be 10–20 m off." (agreed: owner,
   24 December 2026 (#225, 8032500598); shortened 28 December 2026 (#225, 8145928105)).
-- **The buttons always stay in sight, and the short sentences (agreed: owner, 28 December 2026 (#225, 8145928105)):** while a fence is
-  drawn, "Use this building", "Undo", "Add corner" and "Done" stay in sight, also with the phone lying down and the largest letters;
-  words that do not fit scroll. The page's sentences while drawing and before signing are the short ones of that comment.
+- **The buttons always stay in sight, and the short sentences (agreed: owner, 28 December 2026 (#225, 8145928105)):** "Use this building",
+  "Undo", "Add corner" and "Done", and after "Done" also "Save with your fingerprint" and "Change the shape", stay in sight, also with the
+  phone lying down and the largest letters; words and fields that do not fit scroll. While a field is typed in it keeps its room: where
+  the keyboard leaves too little, first "Change the shape" and only then the save button stands at the end of the words. The page's sentences while drawing and before signing are the short ones of that comment.
 - **"Use this building" (P379; agreed with its texts: owner, 24 December 2026 (#225, 8029565549, 8030625296)):** the building at
   the cross, on it or at most 10 m from its edge, has a thick edge, and one tap makes its outer edge the corners of the drawing;
   corners already there only after a question, and one "Undo" brings them back. It is never simplified: a limit it breaks is said

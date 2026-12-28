@@ -608,7 +608,8 @@ object DrawnFence {
 
     /** What one answer to the proposal means (F13, F14). */
     sealed interface Sent {
-        data class Done(val sentence: String) : Sent
+        /** [confirm]: [CONFIRM_ON_SITE] is said too, unless the server says that the zone counts already or needs no check on site. */
+        data class Done(val sentence: String, val confirm: Boolean = true) : Sent
 
         data class Refused(val sentence: String) : Sent
 
@@ -626,7 +627,8 @@ object DrawnFence {
         reply is Reply.Answer && (reply.status == 429 || reply.status == 408 || (reply.status == 409 && reply.fields["code"] == null) ||
             (reply.status == 404 && !reply.frappe)) -> Sent.Again
         reply is Reply.Answer && reply.status in 200..299 && reply.fields["ok"] != "false" ->
-            Sent.Done(Zones.approveIt(reply.fields["status"], reply.fields["may_decide"]) ?: Zones.answered(reply.fields) ?: Zones.ANSWER_UNREADABLE)
+            Sent.Done(Zones.approveIt(reply.fields["status"], reply.fields["may_decide"]) ?: Zones.answered(reply.fields) ?: Zones.ANSWER_UNREADABLE,
+                confirm = reply.fields["counts"] != "true" && reply.fields["needs_site_confirm"] != "false")
         // F6: the limit may be lower than when the page opened: the server's own number. Without it, the general refusal.
         reply is Reply.Answer && reply.fields["code"] == "area_too_large" ->
             Sent.Refused(reply.fields["max_area_m2"]?.toDoubleOrNull()?.takeIf { it.isFinite() && it > 0 }?.let(FenceShape::drawnTooLarge) ?: REFUSED)

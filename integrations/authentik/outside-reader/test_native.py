@@ -157,9 +157,9 @@ def person(name, *groups, kind='internal'):
 def everything():
     for aaguid in {*module['ALLOWED_AAGUIDS'], GOOGLE}:
         WebAuthnDeviceType.objects.get_or_create(aaguid=aaguid, defaults={'description': 'test'})
-    staff, callers = Group.objects.create(name='Test staff'), Group.objects.create(name='Test callers')
+    staff, callers = Group.objects.create(name='Outside test staff'), Group.objects.create(name='Outside test callers')
     plain, erp = person('plain@staff.example', staff), person('erp@staff.example', callers, kind='service_account')
-    caller = Token.objects.create(identifier='erp-caller', user=erp, intent=TokenIntents.INTENT_API, expiring=False)
+    caller = Token.objects.create(identifier='outside-erp-caller', user=erp, intent=TokenIntents.INTENT_API, expiring=False)
     everybody = WebAuthnDeviceType.objects.filter(aaguid=GOOGLE)            # stands for passkey-providers.json's list for everybody
     ordinary = Flow.objects.create(slug='ordinary', name='ordinary', title='x', designation='authentication')
     use = AuthenticatorValidateStage.objects.create(name='ordinary-use', device_classes=['webauthn'], not_configured_action='deny')

@@ -41,6 +41,7 @@ on 28 December 2026 ("A it is"), and took two lines off every page of the sign-i
 | `name` | `cloud-signin` | small letters, digits, `-`, `_` |
 | `refusal` | `cloud-recovery-deny` | the deny stage whose words our own refusal (`cloud-signin-refused`) says; without such a stage it says authentik's own |
 | `answer_rules` | `["app-keys-handle"]` | names of the rules on the old passkey step that read the key's answer and do not ask who the person is (nobody is known yet at that moment); one that reads the request and is not named here stops the tool |
+| `login_rules` | `{}` | `{name: sha256 of its text}` for each expression policy on the old login step, once somebody has read it; any other text stops the tool |
 
 Only an operator with a shell on the sign-in service changes them.
 
@@ -79,9 +80,22 @@ on a rule of the passkey step: the new flow could not have the same.
 
 **Rules on the login step** stay there as they are: the same rules, their order, any or all, turned round or not, the answer on an error, the time. Just before it
 our own step asks authentik's engine what the login step will say, and refuses when that is "no": so nobody's login ends for a sign-in that is refused. In the
-old flow such a "no" only leaves the login out, and the person is back at the start. The tool takes over groups, persons and expression policies, and refuses
-to install when an expression reads what is different here: the request, the address, `auth_method`, the flow itself. `check` names such a rule when its text changes or
-it is bound another way: read it, then `apply`.
+old flow such a "no" only leaves the login out, and the person is back at the start.
+The tool takes over groups, persons and expression policies.
+
+A program cannot show that a text means the same here, so a person reads each expression policy first and puts its name and sha256 into `login_rules`; `plan` says the
+sum. Another text, or a changed one, stops `plan` and `apply`, and `check` names it. The changed rule itself holds in both flows at once, for both ask the same policy. When
+reading, make sure that:
+
+- it decides by the person and the proven key. `auth_method_args` has the key in `mfa_devices` in both flows; `device` is there only in the new one, so a
+  rule that looks at `device` alone is not the same;
+- it only reads. It is asked twice, just before a held login ends and at the login step: one that counts, uses up a token or asks another service could say yes and then
+  no, and the held login would be gone;
+- its error texts may be seen: when it breaks, authentik shows the text of the error, in both flows.
+
+The tool refuses on its own what is always different or hidden: the request, the address, `auth_method`, the typed name, the flow's own steps, `ak_call_policy`.
+
+While another tool's step stands between ours and the login step and would come, the page refuses and ends nobody's login; `apply` puts the order right.
 
 **A flow only for who is not signed in** (`require_unauthenticated`): the new flow is open to everybody, for authentik would send a browser with a held login straight back.
 "Use email instead" leads into the old flow, which still does that while a login is held.

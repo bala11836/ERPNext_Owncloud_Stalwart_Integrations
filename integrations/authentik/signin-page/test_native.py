@@ -288,6 +288,10 @@ def person(name, *groups, active=True):
     return user
 
 
+def read(text):
+    return hashlib.sha256(text.encode()).hexdigest()
+
+
 def rule(name, expression, target, negate, failure):
     policy = ExpressionPolicy.objects.create(name=name, expression=expression)
     PolicyBinding.objects.create(target=target, policy=policy, order=0, negate=negate, failure_result=failure)
@@ -367,7 +371,7 @@ def everything():
     else:
         staff, old, provider, brand = build()
     before = {'css': brand.branding_custom_css, 'links': list(get_current_tenant().footer_links or [])}
-    profile = {'expect_base_url': BASE, 'brand_domain': BRAND, 'signin_flow': OLD, 'answer_rules': ['page-handle']}
+    profile = {'expect_base_url': BASE, 'brand_domain': BRAND, 'signin_flow': OLD, 'answer_rules': ['page-handle'], 'login_rules': {'page-eligible': read(ELIGIBLE)}}
     receipt = Path(tempfile.mkdtemp()) / 'receipt.json'
     said = module['plan'](profile)
     check(said['problems'] == [] and said['after'] == [], f'the plan has no problem {said["problems"] or said["after"] or ""}')
@@ -622,18 +626,23 @@ def everything():
         module['switch_on'](profile)
     login = FlowStageBinding.objects.get(target=old, order=30)
     eligible = ExpressionPolicy.objects.get(name='page-eligible')
-    ExpressionPolicy.objects.filter(pk=eligible.pk).update(expression=ELIGIBLE + '# changed\n')
-    check(any('the rule page-eligible on the login step' in line and 'was changed' in line for line in module['check'](profile)), f'a changed text of the login rule is told {module["check"](profile)}')
-    module['apply'](profile, receipt)
-    check(module['check'](profile) == [], 'and taken over')
-    for text, why in ((ELIGIBLE + 'x = request.http_request\n', 'reads what is different'), (ELIGIBLE + 'x = ctx.get("auth_method")\n', 'reads what is different')):
+    check(any('a rule nobody has read' in line for line in module['check']({**profile, 'login_rules': {}})), 'a login rule nobody has read: refused')
+    changed, only = ELIGIBLE + '# changed\n', 'return bool(request.context.get("auth_method_args", {}).get("device"))\n'
+    for text, known, why in ((changed, ELIGIBLE, 'not the text that was read'), (only, ELIGIBLE, 'not the text that was read'),
+                             *((ELIGIBLE + more, ELIGIBLE + more, 'reads what is different') for more in ('x = request.http_request\n', 'x = ctx.get("auth_method")\n', 'x = ak_call_policy("page-blocked")\n'))):
         ExpressionPolicy.objects.filter(pk=eligible.pk).update(expression=text)
+        now = {**profile, 'login_rules': {'page-eligible': read(known)}}
+        check(any('page-eligible' in line and why in line for line in module['check'](now)), f'check names the login rule: {why}')
         try:
-            module['apply'](profile, receipt)
+            module['apply'](now, receipt)
             stopped = ''
         except RuntimeError as error:
             stopped = str(error)
-        check(why in stopped, f'a login rule that reads something else there: refused ({stopped[:160]})')
+        check(why in stopped, f'and apply refuses ({stopped[:160]})')
+    ExpressionPolicy.objects.filter(pk=eligible.pk).update(expression=changed)
+    now = {**profile, 'login_rules': {'page-eligible': read(changed)}}
+    module['apply'](now, receipt)
+    check(module['check'](now) == [], 'the changed text, once read, is taken over')
     ExpressionPolicy.objects.filter(pk=eligible.pk).update(expression=ELIGIBLE)
     module['apply'](profile, receipt)
     bound = PolicyBinding.objects.filter(target=login, policy=eligible)
@@ -651,14 +660,39 @@ def everything():
     strange.delete()
     PolicyBinding.objects.create(target=login, group=chief.groups.get(name='page-chiefs'), order=5)      # any: this group, or the rule
     module['apply'](profile, receipt)
-    check(module['check'](profile) == [] and Tab().open().on(key=key).code and not Tab().open().on(key=rows['the login rule, not this person'][1]).code, 'two rules, any of them: taken over as they are')
+    unlisted = rows['the login rule, not this person']
+    chiefs_other = Passkey(OTHER_KIND).kept_for(chief)
+
+    def let_in():
+        """Who gets in, on the passkey page and with the name."""
+        people = ((ann, key), (unlisted[0], unlisted[1]), (chief, chiefs), (chief, chiefs_other))
+        return [bool(Tab().open().on(key=its).code) for _, its in people], [bool(Tab().open().email().on(who.username, its).code) for who, its in people]
+    new, was = let_in()
+    check(module['check'](profile) == [] and new == was == [True, False, True, True], f'two rules, any of them: the same people get in both ways {new} {was}')
     FlowStageBinding.objects.filter(pk=login.pk).update(policy_engine_mode='all')
     module['apply'](profile, receipt)
-    check(not Tab().open().on(key=key).code and Tab().open().on(key=chiefs).code, 'both of them: also')
+    new, was = let_in()
+    check(new == was == [False, False, True, True], f'both of them: also {new} {was}')
     FlowStageBinding.objects.filter(pk=login.pk).update(policy_engine_mode='any')
     PolicyBinding.objects.filter(target=login, order=5).delete()
     module['apply'](profile, receipt)
     check(module['check'](profile) == [], 'and back')
+
+    # Another tool puts a step between ours and the login, and `apply` has not run again: while such a step comes, nobody's login ends.
+    tabs = [Tab().open().on(key=key) for _ in range(3)]
+    place = FlowStageBinding.objects.get(target__slug=NEW, stage__name='page-login')
+    between = FlowStageBinding.objects.create(target_id=place.target_id, stage=early, order=place.order - 1, evaluate_on_plan=False, re_evaluate_policies=True)
+    speaks = rule('page-between', 'return False\n', between, False, True)
+    for held, again, says, who in zip(tabs, (True, True, False), (False, True, False), (ben, ann, ann)):
+        ExpressionPolicy.objects.filter(pk=speaks.pk).update(expression=f'return {says}\n')
+        FlowStageBinding.objects.filter(pk=between.pk).update(re_evaluate_policies=again)
+        module['_forget_plans']()
+        held.open(state='shared', later=3600, max_age=600, anybody=1).on(key=bens)
+        check(held.who() == who.username and bool(held.code) == (who is ben), f'a step in between, asked again {again}, says {says}: {held.told()}')
+    between.delete()
+    speaks.delete()
+    module['_forget_plans']()
+    check(module['check'](profile) == [], 'without it all is as before')
 
     ours = list(FlowStageBinding.objects.filter(target__slug=NEW).order_by('order'))
     empty = PolicyRequest(AnonymousUser())
@@ -674,6 +708,9 @@ def everything():
     held = Tab().open().on(key=key)
     held.open(state='shared', later=3600, max_age=600, anybody=1)
     check(module['check'](profile) == [] and held.who() == ann.username and held.on(key=bens).who() == ben.username and held.code, f'a flow only for who is not signed in: the next person still gets in with one scan {held.told()}')
+    held = Tab().open().on(key=key)
+    held.open(state='shared', later=3600, max_age=600, anybody=1).email().on(ben.username, bens)
+    check(held.who() == ann.username and not held.code, f'there "Use email instead" does not lead on while a login is held, and ends nothing {held.told()}')
     Flow.objects.filter(pk=old.pk).update(authentication='require_superuser')
     check(any('is only for some requests' in line for line in module['check'](profile)), 'a flow for some requests only: refused')
     Flow.objects.filter(pk=old.pk).update(authentication='none')

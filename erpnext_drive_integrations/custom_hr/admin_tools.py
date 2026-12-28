@@ -45,7 +45,9 @@ DONE, NOTHING, FAILED = 'done', 'nothing_to_do', 'failed'
 # Both agreed by the owner, 22 December 2026 (#225, P319).
 UNFINISHED = 'A block of a person was not finished. Open the app and block the person again.'
 TOKEN_LEFT = "Not done: this person's phone may still send waiting work. Block the person again."
-# P411: the rare answers of an unblock. Not final: the app goes by the code. `nothing_to_do` is an answer and sends no text.
+# The key is suspended and the block's own mark is missing (`mark_not_kept`): only a new block writes it. Owner, 29 December 2026.
+MARK_MISSING = 'Block not finished. Block again.'
+# P411: the rare answers of an unblock, agreed by the owner, 29 December 2026; the app goes by the code. `nothing_to_do` is an answer and sends no text.
 UNBLOCK_TEXTS = {'nothing_to_do': 'Already unblocked.',
                  'newer_block': 'Blocked again meanwhile. Look again.',
                  'own_request': 'Another admin must do this.',
@@ -352,10 +354,14 @@ def _all_finished(user):
 
 def _not_done(steps, failed):
     """What the alert says of the steps that failed. A send-only token that is left is ended by blocking again, not at
-    the sign-in service."""
+    the sign-in service; a mark that is missing is written by blocking again too."""
     sessions = steps['sessions']
-    by_hand = [name for name in failed if name != 'sessions' or sessions.get('code') != 'send_token_not_ended']
+    unmarked = steps['phone_key'].get('code') == 'mark_not_kept'
+    by_hand = [name for name in failed if not (name == 'phone_key' and unmarked)
+               and (name != 'sessions' or sessions.get('code') != 'send_token_not_ended')]
     said = ['Not done: ' + ', '.join(by_hand) + '. Finish it at the sign-in service by hand.'] if by_hand else []
+    if unmarked:
+        said.append(MARK_MISSING)
     if sessions.get('ended_here') is False:
         said.append(TOKEN_LEFT)
     return ' '.join(said) or 'Every step was done.'

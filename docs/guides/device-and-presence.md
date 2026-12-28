@@ -237,7 +237,7 @@ reason, never for oneself. The phone first asks who blocked the person, when and
   mark. It does the same by the same code; `key_not_known` says that the sign-in service did not answer.
 
 **Code.** `custom_hr/admin_tools.py` (`block_person`, `face_phone_list`, `blocked_tablets`, `request_trace`, `block_state`, `unblock_person`; on the server only `let_in_again` and
-`earlier_blocks`; `UNBLOCK_TEXTS` holds the sentences that are not final), `custom_hr/presence.py` (`held_by_mark`, `decide_incident`), the record type `Key Mark`,
+`earlier_blocks`; `UNBLOCK_TEXTS` holds the sentences of the rare answers, agreed by the owner on 29 December 2026), `custom_hr/presence.py` (`held_by_mark`, `decide_incident`), the record type `Key Mark`,
 `custom_hr/signin_service.py` (`blocked_tablets`, reading `attributes.app_keys_tablet_blocked`: `since`, `reason`),
 `phone_app/number_check.py` (`receiver_listing`, `receiver_add`, `receiver_remove`), `phone_app/signup.py`
 (`number_verified` on each `pending` item).

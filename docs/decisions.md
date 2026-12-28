@@ -344,6 +344,8 @@ Repairs inside what the owner had already decided ("24 hour wait", "the old phon
 An administrator, never the person themselves, lets a blocked person in again from the key phone, with a reason and only with signal. Only the blocks
 that were shown end; a newer one stays. HR's suspension stays. When the sign-in service does not answer, the block stands. While a block stands, a job
 every five minutes keeps the key suspended. The command on the server stays as the last way.
+The sentences of the rare answers and of the two alerts ("Block not finished. Block again.", "Unblock not finished. Do it again.") are agreed by the
+owner, 29 December 2026.
 
 **Replaces:** letting somebody in again only by a command on the server. Guide: `docs/guides/device-and-presence.md`; steps: `docs/sop/block-a-person-now.md`.
 

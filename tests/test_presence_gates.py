@@ -1065,6 +1065,7 @@ class WhereItIsChecked(unittest.TestCase):
         # rules (test_owner_and_administrators.py)
         ('custom_hr/owner_api.py', n) for n in ('owner_confirm', 'owner_mail_confirm', 'administrator_lift')} | {
         ('custom_hr/installed.py', 'installed_confirm'),
+        ('custom_hr/api.py', 'person_unblock'),                      # admin_tools.unblock_person, inside the request log
         ('custom_hr/content_guard.py', 'content_change_decide'),     # ownership.signed_owner, inside the request log
         ('custom_hr/mailbox_message.py', 'mailbox_message_decide'),  # ownership.signed_owner, the same way
         ('custom_hr/mailbox_access.py', 'mailbox_change_decide')}    # ownership.signed, the same way
@@ -1707,6 +1708,10 @@ class SignedDecisions(Site):
         other = 'erpnext_drive_integrations.custom_hr.api.person_block'
         sent_after(23.9, 'approve', 'Field Team Request', method=other)()
         self.refused('signature_expired', sent_after(24.1, 'approve', 'Field Team Request', method=other))
+        # P411: an administrator lets a blocked person in again only with signal, whatever is set.
+        unblock = 'erpnext_drive_integrations.custom_hr.api.person_unblock'
+        self.refused('signature_expired', sent_after(0.05, 'approve', 'Field Team Request', method=unblock))
+        sent_after(60 / 3600, 'approve', 'Field Team Request', method=unblock)()
         # A document of no kind takes the fewest hours of any kind (payments' 0): only with signal (fail closed).
         self.refused('signature_expired', sent_after(0.05, 'approve', 'Sales Order'))
         sent_after(60 / 3600, 'approve', 'Sales Order')()

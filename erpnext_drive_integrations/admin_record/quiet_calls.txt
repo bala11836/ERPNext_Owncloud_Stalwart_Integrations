@@ -494,6 +494,7 @@ erpnext_drive_integrations.custom_hr.api.my_attendance
 erpnext_drive_integrations.custom_hr.api.my_leave
 erpnext_drive_integrations.custom_hr.api.my_records
 erpnext_drive_integrations.custom_hr.api.my_sessions
+erpnext_drive_integrations.custom_hr.api.person_block_state
 erpnext_drive_integrations.custom_hr.api.phone_heartbeat
 erpnext_drive_integrations.custom_hr.api.phone_pending
 erpnext_drive_integrations.custom_hr.api.phone_request_status

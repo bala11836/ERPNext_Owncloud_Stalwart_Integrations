@@ -51,7 +51,7 @@ READING = frozenset({'GET', 'HEAD', 'OPTIONS', 'QUERY'})
 QUIET = frozenset(line for line in Path(__file__).with_name('quiet_calls.txt').read_text(encoding='utf-8').splitlines()
                   if line and not line.startswith('#'))
 RIGHTS = re.compile(r'^frappe\.(core\.(page\.permission_manager|doctype\.(user|role|role_profile|user_permission|user_invitation)|api\.user_invitation)|'
-                    r'share|twofactor)\.|\.(admin_role_set|admin_user_enable|administrator_\w+|installed_(give|take|confirm)|owner_role_set|person_block|end_other_sessions)$')
+                    r'share|twofactor)\.|\.(admin_role_set|admin_user_enable|administrator_\w+|installed_(give|take|confirm)|owner_role_set|person_(un)?block|end_other_sessions)$')
 APPROVE = re.compile(r'(^|_)(approve|decide|reject|apply_workflow)(_|$)')
 PASS_RECORD = 'PC Browser Block'   # a 24-hour pass is saved on this record, with its end
 SETTING = re.compile(r'(^|_)settings?_(set|save|change)|(^|_)(set|save|change|update)_\w*settings?($|_)')

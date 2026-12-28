@@ -286,7 +286,7 @@ def over_the_web(stamp):
     print('Two people decide about one key at the same moment, with real connections')
     frappe_command('--site', SITE, 'set-config', '-p', 'cloud_test_copy', 'True')   # this site is thrown away after the last step
     os.environ['CLOUD_DEPLOYMENT_TIER'] = 'test'
-    for part in ('held_by_hr', 'mark_and_lift'):
+    for part in ('held_by_hr', 'mark_and_lift', 'let_in_again'):
         done = frappe_command('--site', SITE, 'execute', 'erpnext_drive_integrations.custom_hr.real_database_integration_tests.run',
                               '--kwargs', json.dumps({'site': SITE, 'only': part}), fine=False)
         for line in done.stdout.splitlines():

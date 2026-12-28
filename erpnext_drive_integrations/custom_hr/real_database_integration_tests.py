@@ -32,7 +32,8 @@ Only the sign-in service itself is played (`SignInService`), as the test site ha
   mark stands both times. The New site trial runs it too.
 * `let_in_again`: an administrator lets a blocked person in again (P411) while another administrator blocks them, while HR lifts, or while a
   second administrator does the same, in both orders; and when the sign-in service's answer is lost. A block that came in between stays, one
-  of two acts, and after a lost answer the key ends locked behind its mark. The New site trial runs it too.
+  of two acts, and after a lost answer, a commit that fails or a connection that ends the key ends locked behind its mark (`close_blocked_keys`),
+  which leaves an unblock at the same moment alone. The New site trial runs it too.
 
 Over all of them `undone` counts the calls the request log answered as undone: just those a lock error undid.
 """
@@ -1221,6 +1222,8 @@ class Run:
             self.check(f'{label}: the second one waits', waited)
             self.check(f'{label}: the answers, the key, the marks and what was sent', saw == list(wanted), saw)
         self.lost_answer()
+        self.closed_by_the_job()
+        self.job_and_unblock()
 
     def blocked_person(self, hr=False):
         user = self.account('let-' + secrets.token_hex(2), [])
@@ -1274,10 +1277,89 @@ class Run:
                 self.service.during_lift = None
             saw = [answers[-1], *self.key_and_marks(user), self.service.commands]
             self.check('a lost answer: refused, the key is closed again and the mark stands',
-                       saw == ['signin_service_error', True, 1, ['lift_suspension', 'suspend']], saw)
+                       saw[:3] == ['signin_service_error', True, 1] and saw[3][:2] == ['lift_suspension', 'suspend'], saw)
             self.in_the_site(once).result()
         saw = [answers[-1], *self.key_and_marks(user)]
         self.check('a lost answer: the same again finishes it', saw == ['done', False, 0], saw)
+
+    def closed_by_the_job(self):
+        """A block stands and the key is not suspended, after a commit that fails and after a connection that ends as when a worker is
+        stopped. The five-minute job suspends it; a second run finds nothing to do."""
+        for how in ('the commit fails', 'the worker stops'):
+            user, block, _incident = self.blocked_person()
+
+            def once():
+                frappe.init(self.web.site, force=True)
+                frappe.connect()
+                try:
+                    admin_tools.unblock_person(user, block, REASON)
+                    if how == 'the worker stops':
+                        frappe.db._conn.close()     # without a rollback of Frappe
+                        return
+
+                    def fails():
+                        raise RuntimeError('this commit fails')
+                    frappe.db.before_commit.add(fails)
+                    try:
+                        frappe.db.commit()
+                    except RuntimeError:
+                        frappe.db.rollback()        # as Frappe ends a request with an error
+                finally:
+                    frappe.destroy()
+            with self.nobody_asks():
+                Call(once).result()
+            before = self.key_and_marks(user)
+            self.in_the_site(admin_tools.close_blocked_keys).result()
+            after, sent = self.key_and_marks(user), self.service.commands.count('suspend')
+            self.in_the_site(admin_tools.close_blocked_keys).result()
+            entry = frappe.db.count('Activity Log', {'subject': f'unblock-person: {user} closed again'[:140]})
+            saw = (before, after, sent, self.service.commands.count('suspend'), entry)
+            self.check(f'{how}: the job suspends the key again, once, and the mark stands', saw == ((False, 1), (True, 1), 1, 1, 1), saw)
+
+    def job_and_unblock(self):
+        """The five-minute job and an unblock at the same moment, in both orders: the person is let in."""
+        for first in ('the unblock', 'the job'):
+            user, block, _incident = self.blocked_person()
+            told, go, answers = threading.Event(), threading.Event(), []
+            attributes = self.service.people[user]['attributes']
+
+            def holds():
+                attributes.pop('app_keys_suspension', None)     # the unblock: opened at the service, not stored yet
+                told.set()
+                go.wait(60)
+            if first == 'the job':
+                attributes.pop('app_keys_suspension', None)     # what the job finds
+
+            def unblocks():
+                for _ in range(3):
+                    try:
+                        return answers.append(admin_tools.unblock_person(user, block, REASON)['code'])
+                    except Exception as error:  # noqa: BLE001 - the app sends the same request again
+                        frappe.db.rollback()
+                        if str(error) != request_log.IN_PROGRESS:
+                            raise
+            calls = [unblocks, admin_tools.close_blocked_keys]
+            if first == 'the job':
+                calls.reverse()
+            try:
+                with self.nobody_asks():
+                    setattr(self.service, 'during_lift' if first == 'the unblock' else 'during_suspend', holds)
+                    one = self.in_the_site(calls[0])
+                    if not told.wait(60):
+                        one.result()
+                        raise AssertionError(f'{first} did not come to the sign-in service')
+                    two = self.in_the_site(calls[1])
+                    wait_for_waiters(1)
+                    waited = two.is_alive()
+                    go.set()
+                    one.result()
+                    two.result()
+            finally:
+                go.set()
+                self.service.during_suspend = self.service.during_lift = None
+            saw = (waited, answers, self.key_and_marks(user), self.service.commands.count('suspend'))
+            self.check(f'{first} comes first, then the other one: the person is let in and stays so',
+                       saw == (True, ['done'], (False, 0), int(first == 'the job')), saw)
 
     # ----- HR suspends while a pause is lifted -----
 

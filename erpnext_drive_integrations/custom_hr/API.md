@@ -4109,10 +4109,11 @@ the same `request_id` **and the same `block`**.
 
 Refusals also: `not_allowed`, `phone_only`, `reason_needed`, `not_found`, `no_check_in`, `away_today`, `key_suspended`, the codes of the
 signature and `request_id_mismatch` (the same `request_id` with other content). A refusal changes nothing and keeps nothing. When the key may have been opened although
-the block stands, the server suspends it once more; when that is not confirmed either, the admins get one critical alert without a name, and
-the Activity Log says who it is (subject `unblock-person: ... not finished`). `person_unblock` lets neither a face phone nor a tablet in again
+the block stands, the server suspends it once more and ends the person's sign-ins; when that is not confirmed either, the admins get one critical alert without a name, and
+the Activity Log says who it is (subject `unblock-person: ... not finished`). Every five minutes the server also looks whether the key of each
+blocked person is suspended, and suspends it where it is not (`unblock-person: ... closed again`, with the same alert). `person_unblock` lets neither a face phone nor a tablet in again
 and does not enable a disabled account. Recorded in the Activity Log (`block-person: ... let in again`).
-The sentences of `newer_block`, `own_request`, `admin_paused` and `signin_service_error` are not agreed yet: go by the code.
+The sentences of `newer_block`, `own_request`, `admin_paused` and `signin_service_error` are not final: go by the code.
 
 #### `admin_face_phones` (GET)
 

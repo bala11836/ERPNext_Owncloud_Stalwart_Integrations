@@ -541,6 +541,10 @@ class AdminTools(gates.Site):
         return send
 
     def with_marks(self, doctype, filters=None, fields=None, **kw):
+        if doctype == admin_tools.MARK and kw.get('pluck') == 'user':
+            return [row['user'] for row in fake.db.marks.values() if not row.get('ended_at')]
+        if doctype == 'Activity Log':
+            return [dict(content=r['content']) for r in reversed(self.records) if r['subject'] == filters['subject']]
         if doctype == admin_tools.MARK:
             rows = [dict(name=name, **{f: row.get(f) for f in fields if f != 'name'}) for name, row in fake.db.marks.items()
                     if row['user'] == filters['user'] and not row.get('ended_at')]
@@ -683,6 +687,95 @@ class AdminTools(gates.Site):
         with mock.patch.object(admin_tools, '_all_finished', side_effect=undone):
             self.assertEqual(send(block), 'in_progress')
         self.assertEqual((self.standing(), self.open, self.told), (['M-1'], False, []))
+
+    def looks(self, silent=(), meanwhile=None):
+        """One run of the five-minute job. `silent`: for whom the service gives no answer; `meanwhile`: what happens after its first look."""
+        asked = []
+
+        def suspension(user):
+            asked.append(user)
+            if user in silent:
+                raise signin_service.Unavailable('down')
+            answer = None if self.open else {'reason': 'x'}
+            if meanwhile and len(asked) == 1:
+                meanwhile()
+            return answer
+        with mock.patch.object(signin_service, 'suspension', side_effect=suspension), \
+                mock.patch.object(signin_service, 'log_hourly', side_effect=lambda *a: self.hourly.append(a[1])):
+            admin_tools.close_blocked_keys()
+        return asked
+
+    def test_the_job_suspends_the_key_while_a_block_stands(self):
+        send = self.unblocks()
+        self.hourly = []
+        self.blocked_now()
+        block = admin_tools.block_state(PERSON)['block']
+        self.assertEqual((self.looks(), self.told), ([PERSON], []), 'closed: nothing to do')
+        self.open = True        # not suspended while the marks stand
+        self.looks()
+        self.assertEqual((self.open, self.told, self.standing()), (False, ['suspend'], ['M-1']))
+        self.assertEqual([c[0] for c in self.calls], ['end_other'], 'and who signed in meanwhile is signed out')
+        self.assertEqual([(a[1], a[2].strip()) for a in self.alerts], [('critical', 'Unblock not finished. Do it again.')])
+        self.assertEqual([r['subject'] for r in self.records], ['unblock-person: pm@x closed again'])
+        self.looks()
+        self.assertEqual((self.told, len(self.alerts), len(self.records), self.hourly), (['suspend'], 1, 1, []), 'once')
+        self.assertEqual((send(block)['code'], self.open), ('done', True))
+        self.assertEqual((self.looks(), self.open), ([], True), 'nobody is blocked any more')
+
+    def test_the_job_leaves_a_person_alone_who_was_let_in_after_its_first_look(self):
+        self.unblocks()
+        self.hourly = []
+        self.blocked_now()
+        self.open = True
+
+        def let_in():
+            fake.db.marks['M-1']['ended_at'] = 'now'
+            self.keep()
+        self.looks(meanwhile=let_in)
+        self.assertEqual((self.open, self.told, self.alerts, self.records), (True, [], [], []))
+
+        self.blocked_now('M-2')     # let in and blocked again since the first look: closed by that block
+        self.open = True
+        self.looks(meanwhile=lambda: setattr(self, 'open', False))
+        self.assertEqual((self.open, self.told, self.alerts, self.records), (False, [], [], []))
+
+    def test_the_job_when_the_service_does_not_answer(self):
+        self.unblocks()
+        self.hourly = []
+        people = [f'p{n}@x' for n in range(5)]
+        for person in people:
+            self.blocked_now(f'M-{person}', user=person)
+        self.assertEqual((len(self.looks(silent=people)), len(self.hourly)), (3, 3), 'it does not wait for everybody')
+        self.assertEqual((self.told, self.alerts), ([], []), 'nothing is known, nothing is said')
+        with mock.patch.object(signin_service, 'suspension', side_effect=signin_service.NoAccount('none')):
+            admin_tools.close_blocked_keys()
+        with mock.patch.object(signin_service, 'suspension', side_effect=signin_service.NotKnown('?')), \
+                mock.patch.object(signin_service, 'log_hourly') as noted:
+            admin_tools.close_blocked_keys()
+        self.assertEqual((noted.call_count, self.told), (5, []), 'an answer about one person says nothing about the next')
+        self.open, self.suspend_error = True, True
+        self.looks()
+        self.assertEqual((set(self.told), len(self.alerts), self.records), ({'suspend'}, 5, []))
+        self.assertIn('The key of a blocked person is not known to be closed', self.hourly)
+
+    def test_a_block_whose_key_step_failed_is_finished_by_the_job_without_a_second_alert(self):
+        for reason, record in (('phone lost', 'face_phones: done, phone_key: failed, sessions: done. phone lost'), ('', None)):
+            with self.subTest(reason):
+                self.doCleanups()
+                self.tearDown()
+                self.setUp()
+                self.unblocks()
+                self.hourly = []
+                if record:
+                    self.records.append(dict(subject='block-person: pm@x blocked', content=record))
+                self.blocked_now(reason=reason)
+                self.open = True
+                self.looks()
+                self.assertEqual((self.open, self.told, self.alerts), (False, ['suspend'], []))
+
+    def test_the_job_runs_every_five_minutes_on_every_site(self):
+        from erpnext_drive_integrations.custom_hr import presence_hooks
+        self.assertEqual(presence_hooks.scheduler_events['cron']['*/5 * * * *'], [admin_tools.__name__ + '.close_blocked_keys'])
 
     def test_a_key_that_another_administrator_opened_meanwhile_is_not_closed(self):
         self.unblocks()

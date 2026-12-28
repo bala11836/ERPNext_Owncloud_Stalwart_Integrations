@@ -225,7 +225,10 @@ reason, never for oneself. The phone first asks who blocked the person, when and
   came in since then stays (`newer_block`); so does one after a second try with the same number.
 - **Only with signal.** A saved decision that arrives later could let in somebody who was blocked again meanwhile. No setting changes that.
 - **It fails closed.** The key is opened last. When the sign-in service does not answer, or the database undoes the call, the block stands and
-  the key is suspended once more; when that is not confirmed, one critical alert without a name goes to the admins.
+  the key is suspended once more and the person's sign-ins end; when that is not confirmed, one critical alert without a name goes to the admins.
+- **While a block stands, the key is suspended.** Every five minutes the server looks at each blocked person's key (`close_blocked_keys`) and
+  suspends it where it is not, with one alert. It takes the same locks as the unblock, so it never closes the key of somebody who was just let in.
+  Fixed, not a setting: it is part of what a block is.
 - **HR's suspension stays.** The answer says so (`key_still_suspended`), and HR's Lift then opens the key. The question before it does not
   say it: an administrator does not read incidents (owner, 27 December 2026).
 - **Only the key.** A removed face phone, a blocked tablet and a disabled account stay as they are. An administrator's pause is lifted by the
@@ -234,7 +237,7 @@ reason, never for oneself. The phone first asks who blocked the person, when and
   mark. It does the same by the same code; `key_not_known` says that the sign-in service did not answer.
 
 **Code.** `custom_hr/admin_tools.py` (`block_person`, `face_phone_list`, `blocked_tablets`, `request_trace`, `block_state`, `unblock_person`; on the server only `let_in_again` and
-`earlier_blocks`; `UNBLOCK_TEXTS` holds the sentences that are not agreed yet), `custom_hr/presence.py` (`held_by_mark`, `decide_incident`), the record type `Key Mark`,
+`earlier_blocks`; `UNBLOCK_TEXTS` holds the sentences that are not final), `custom_hr/presence.py` (`held_by_mark`, `decide_incident`), the record type `Key Mark`,
 `custom_hr/signin_service.py` (`blocked_tablets`, reading `attributes.app_keys_tablet_blocked`: `since`, `reason`),
 `phone_app/number_check.py` (`receiver_listing`, `receiver_add`, `receiver_remove`), `phone_app/signup.py`
 (`number_verified` on each `pending` item).

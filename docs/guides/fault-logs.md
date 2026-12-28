@@ -78,7 +78,8 @@ Inside `report`; a field that is not listed refuses it:
 | 429 `too_many` | keeps this one for an hour and goes on with the next |
 | 503 `not_available`, any other answer, no network | keeps it; tries after 1, 5 and 15 minutes, then each hour |
 
-**Limits**, for each class by itself (`ALLOWED` in `rules.py`), of one PC, and of one person's tickets:
+**Limits**, for each class by itself (`ALLOWED` in `rules.py`), of one PC. Reports with a ticket never use these: they have the same limits of their own, for each person, for the
+tickets of each PC and for all tickets together:
 
 | Class | Reports an hour | A day | New problems a day | From all PCs of one kind of client |
 |:--|:--|:--|:--|:--|
@@ -86,7 +87,7 @@ Inside `report`; a field that is not listed refuses it:
 | A website's page: any other kind with part `browser` | 2 | 6 | 2 | 5 |
 | Everything else | 6 | 30 | 5 | 20 |
 
-What comes on top waits on the PC, while an open problem goes on counting. The administrators then get one problem, "Too many reports from thin clients". A mail goes out once for each
+What comes on top waits on the PC, while an open problem goes on counting; a refused new problem uses up nothing. The administrators then get one problem, "Too many reports from thin clients". A mail goes out once for each
 problem. The PC keeps to the same hours and days, sends the same kind and part once in 10 minutes, keeps 20 for 7 days, sends the serious ones first and drops them last. A fault
 of the reporting itself is never reported. 120 calls a minute for each address.
 

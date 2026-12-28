@@ -27,6 +27,10 @@ WORDS = {
     'ERR': r'(?:Device or resource busy|Invalid argument|No such device|Permission denied|Cannot allocate memory|Input/output error|'
            r'No space left on device|Timer expired|Connection timed out|Operation not permitted|Resource temporarily unavailable|Broken pipe)',
     'HEAD': r'\[(?:\d{1,7}:\d{1,7}:)?(?:\d{4}/\d{6}(?:\.\d{1,6})?:)?(?:ERROR|FATAL|WARNING):',
+    'GFP': r'(?:(?:GFP_(?:ATOMIC|KERNEL|KERNEL_ACCOUNT|NOWAIT|NOIO|NOFS|USER|DMA|DMA32|HIGHUSER|HIGHUSER_MOVABLE|TRANSHUGE|TRANSHUGE_LIGHT)|'
+           r'__GFP_(?:DMA|DMA32|HIGHMEM|MOVABLE|RECLAIMABLE|RECLAIM|DIRECT_RECLAIM|KSWAPD_RECLAIM|HIGH|IO|FS|ZERO|WRITE|NOWARN|RETRY_MAYFAIL|NOFAIL|NORETRY|'
+           r'MEMALLOC|NOMEMALLOC|COMP|HARDWALL|THISNODE|ACCOUNT|NOLOCKDEP|ZEROTAGS|SKIP_ZERO|SKIP_KASAN))(?:\|(?=_|G)|(?=\))))+',
+    'EGL': r'EGL_(?:NOT_INITIALIZED|CONTEXT_LOST|BAD_(?:ACCESS|ALLOC|ATTRIBUTE|CONFIG|CONTEXT|CURRENT_SURFACE|DISPLAY|MATCH|NATIVE_PIXMAP|NATIVE_WINDOW|PARAMETER|SURFACE))',
     'WLR': r'(?:\d\d:\d\d:\d\d\.\d{3} )?\[(?:ERROR|INFO)\] (?:\[wlr\] )?',
 }
 SENTENCES = {
@@ -47,8 +51,8 @@ SENTENCES = {
         r'BUG: (?:kernel NULL pointer dereference, address: <X>|unable to handle page fault for address: <X>)',
         r'(?:Memory cgroup out of memory|Out of memory): Killed process <N> \(<PROC>\)(?: total-vm:<N>kB, anon-rss:<N>kB(?:, file-rss:<N>kB, shmem-rss:<N>kB)?)?'
         r'(?:, UID:<N>)?(?: pgtables:<N>kB)?(?: oom_score_adj:-?<N>)?',
-        r'<PROC> invoked oom-killer: gfp_mask=<X>\((?:GFP|__GFP)[A-Z_|]{1,60}\), order=<N>, oom_score_adj=-?<N>',
-        r'<PROC>: page allocation failure: order:<N>, mode:<X>\((?:GFP|__GFP)[A-Z_|]{1,60}\)(?:, nodemask=\(null\))?',
+        r'<PROC> invoked oom-killer: gfp_mask=<X>\(<GFP>\), order=<N>, oom_score_adj=-?<N>',
+        r'<PROC>: page allocation failure: order:<N>, mode:<X>\(<GFP>\)(?:, nodemask=\(null\))?',
         r'(?:mce: )?CPU<N>: (?:Core|Package) temperature(?: above threshold, cpu clock throttled \(total events = <N>\)|/speed normal)',
         r'mce: \[Hardware Error\]: Machine check events logged',
         r'PM: suspend (?:entry \((?:deep|s2idle)\)|exit)',
@@ -77,7 +81,7 @@ SENTENCES = {
         r"<HEAD>gpu_process_host\.cc[:(]<N>\)?\] GPU process (?:exited unexpectedly: exit_code=-?<N>|isn't usable\. Goodbye\.|launch failed: error_code=-?<N>)",
         r'<HEAD>(?:command_buffer_proxy_impl|context_group|context_provider_command_buffer|gles2_cmd_decoder|gl_context_egl|gl_surface_egl|viz_main_impl)\.cc[:(]<N>\)?\] '
         r'(?:GPU state invalid after WaitForGetOffsetInRange\.|ContextResult::k(?:Transient|Fatal)Failure: Failed to send GpuControl\.CreateCommandBuffer\.|'
-        r'Context lost during MakeCurrent\.|eglMakeCurrent failed with error EGL_[A-Z_]{1,30}|Exiting GPU process due to errors during initialization|'
+        r'Context lost during MakeCurrent\.|eglMakeCurrent failed with error <EGL>|Exiting GPU process due to errors during initialization|'
         r'Failed to create shared context for virtualization\.)',
     ),
     'browser': (

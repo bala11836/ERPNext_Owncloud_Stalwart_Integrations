@@ -121,7 +121,7 @@ class Base(unittest.TestCase):
             most = limit_page_length or limit or len(found)
             return [r.get(pluck) if pluck else Row({k: r.get(k) for k in fields}) for r in found[:most]]
         f.get_all = get_all
-        f.cache = types.SimpleNamespace(make_key=lambda k: k, expire=lambda *_: None,
+        f.cache = types.SimpleNamespace(make_key=lambda k: k, expire=lambda *_: None, get=lambda k: str(self.counts[k]).encode() if k in self.counts else None,
                                         incr=lambda k: self.counts.__setitem__(k, self.counts.get(k, 0) + 1) or self.counts[k])
         utils.now_datetime = lambda: self.at
         utils.get_datetime = lambda v: datetime.datetime.fromisoformat(v) if isinstance(v, str) else v
@@ -252,6 +252,22 @@ class WhoMaySend(Base):
             said.append(self.by_ticket(make(f'thinclient-{n}'), f'thinclient-{n}', kind='screen_frozen', part='screen', version=f'v{n}')[0])
         self.assertEqual(said, ['ok'] * 5 + ['too_many'] * 15)
 
+    def test_tickets_never_use_up_what_the_pc_says_with_its_key(self):
+        make, public = self.tickets(), self.add_thin('thinclient-1')
+        frozen = {'kind': 'screen_frozen', 'part': 'screen'}
+
+        def own(**changes):
+            text = self.text(client='thin', name='thinclient-1', machine_key=None, **changes)
+            return self.call(report=text, key=public, signature=self.sign(text, 'thinclient-1'))[0]
+        self.assertEqual([self.by_ticket(make(), **frozen, version='open')[0] for _ in range(6)], ['ok'] * 6)
+        self.assertEqual(own(**frozen, version='open'), 'ok')
+        for n in range(30):          # many persons, many versions, all day
+            self.at = NOW.replace(hour=n % 24)
+            self.by_ticket(make(user=f'person{n}@example.com'), **frozen, version=f'made-{n}')
+        self.at = NOW.replace(hour=23)
+        self.assertEqual(self.by_ticket(make(user='another@example.com'), **frozen, version='made-up')[0], 'too_many')
+        self.assertEqual([own(**frozen, version=f'real-{n}') for n in range(4)], ['ok'] * 4)          # new problems too
+
     def test_an_approval_that_ran_out(self):
         row, today = self.db.rows['Windows Client']['1' * 32], datetime.datetime.now(datetime.timezone.utc).date()
         for until, answer in ((today, 'ok'), (str(today), 'ok'), (None, 'ok'), (today - datetime.timedelta(days=1), 'not_known'), (str(today - datetime.timedelta(days=1)), 'not_known')):
@@ -360,6 +376,22 @@ class TheForm(Base):
         self.assertEqual(self.send(kind='screen_frozen', part='screen', version='9.0')[0], 'ok')      # an open one goes on counting, without a mail
         self.assertEqual((self.problems()[0]['repeat_count'], len(self.mails)), (2, 5))
 
+    def test_a_refused_new_problem_costs_the_pc_nothing(self):
+        for n in range(5):
+            self.assertEqual(self.send(version=f'9.{n}')[0], 'ok')
+        self.at = NOW + datetime.timedelta(hours=1)
+        before = dict(self.counts)
+        self.assertEqual([self.send(version='new')[0] for _ in range(40)], ['too_many'] * 40)
+        self.assertEqual({k: v for k, v in self.counts.items() if v != before.get(k) and ':capped:' not in k}, {})
+        self.assertEqual([self.send(version='9.0')[0] for _ in range(6)], ['ok'] * 6)
+
+    def test_a_problem_refused_for_all_pcs_costs_the_one_nothing(self):
+        for pc in range(5, 9):
+            self.add_windows(pc)
+        self.assertEqual([self.send(pc, version=f'{pc}.{n}')[0] for pc in range(5, 9) for n in range(5)], ['ok'] * 20)
+        self.assertEqual(self.send(version='new')[0], 'too_many')
+        self.assertFalse([k for k in self.counts if 'WINDOWS:wc-1' in k or 'windows:wc-1' in k])
+
     def test_all_pcs_together_neither(self):
         for n in range(5, 10):
             self.add_windows(n)
@@ -439,6 +471,17 @@ class NeverSent(Base):
             self.counts.clear()
             self.assertEqual(self.send(tech=[{'s': 5, 'f': f, 't': f'{t} {text}'} for f, t in GOOD.items()])[0], 'ok')
         self.assertEqual({r['tech'] for r in self.reports()}, {'[]'})
+
+    def test_words_in_capitals_are_listed_too(self):
+        from erpnext_drive_integrations.fault_logs import tech
+        for gfp, egl in (('GFP_KERNEL', 'EGL_BAD_ACCESS'), ('GFP_HIGHUSER_MOVABLE|__GFP_COMP|__GFP_ZERO', 'EGL_CONTEXT_LOST')):
+            self.assertTrue(tech.clean('kernel', f'chrome: page allocation failure: order:4, mode:0x140dca({gfp}), nodemask=(null)'))
+            self.assertTrue(tech.clean('kernel', f'chrome invoked oom-killer: gfp_mask=0x140cca({gfp}), order=0, oom_score_adj=300'))
+            self.assertTrue(tech.clean('graphics', f'[ERROR:gl_context_egl.cc(9)] eglMakeCurrent failed with error {egl}'))
+        for text in ('GFP_RAVI_KUMAR_CALL_THE_SUPPORT_LINE', 'GFP_KERNEL|RAVI', 'GFP_KERNEL_RAVI', 'GFP_KERNEL|', '__GFP_RAVI', 'GFP_KERNEL__GFP_ZERO'):
+            self.assertIsNone(tech.clean('kernel', f'chrome: page allocation failure: order:4, mode:0x1({text})'), text)
+            self.assertIsNone(tech.clean('kernel', f'chrome invoked oom-killer: gfp_mask=0x1({text}), order=0, oom_score_adj=0'), text)
+        self.assertIsNone(tech.clean('graphics', '[ERROR:gl_context_egl.cc(9)] eglMakeCurrent failed with error EGL_RAVI_KUMAR'))
 
     def test_a_long_line_is_left_out_before_any_form_looks_at_it(self):
         from erpnext_drive_integrations.fault_logs import tech

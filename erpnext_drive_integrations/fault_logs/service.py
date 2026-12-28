@@ -96,8 +96,11 @@ def _over(what, span, seconds, most):
 
 
 def _who(client, name, person):
-    """Whose allowance a report uses: the PC's, and with a ticket the person's too, whatever PCs they name. The person is counted, never kept."""
-    return [f'{client}:{name}'] + ([f'person:{hashlib.sha256(person.lower().encode("utf-8")).hexdigest()[:32]}'] if person else [])
+    """Whose allowance a report uses: the PC's. With a ticket the person's, whatever PCs they name, and that of the PC's tickets: never the PC's own, so
+    nobody can use up what it says with its key. The person is counted, never kept."""
+    if not person:
+        return [f'{client}:{name}']
+    return [f'ticket:{client}:{name}', f'person:{hashlib.sha256(person.lower().encode("utf-8")).hexdigest()[:32]}']
 
 
 def _too_many(client, name, person, of):
@@ -105,11 +108,22 @@ def _too_many(client, name, person, of):
     return any([_over(f'{of}:{who}', '%Y%m%d%H', 3700, hour) or _over(f'{of}:{who}', '%Y%m%d', 90000, day) for who in _who(client, name, person)])
 
 
-def _may_open(client, name, person, of):
+def _new(client, name, person, of):
+    """The counts of new problems today that one more would use, each with its most. The tickets together have one of their own too."""
     one, together = rules.ALLOWED[of][2:]
-    if any([_over(f'new:{of}:{who}', '%Y%m%d', 90000, one) for who in _who(client, name, person)]):
+    return [(f'new:{of}:{who}', one) for who in _who(client, name, person)] + [(f'new:{of}:{"tickets:" if person else ""}{client}', together)]
+
+
+def _full(client, name, person, of):
+    """Looks only: is one of them used up? So what is refused here costs the PC nothing."""
+    return any(int(frappe.cache.get(frappe.cache.make_key(f'{COUNT}{what}:{_now():%Y%m%d}')) or 0) >= most for what, most in _new(client, name, person, of))
+
+
+def _may_open(client, name, person, of):
+    """Behind the problems' lock, so nobody counts in between."""
+    if _full(client, name, person, of):
         return False
-    return not _over(f'new:{of}:{client}', '%Y%m%d', 90000, together)
+    return not any([_over(what, '%Y%m%d', 90000, most) for what, most in _new(client, name, person, of)])
 
 
 def _capped(client, name):
@@ -130,9 +144,12 @@ def receive(report, key=None, signature=None, ticket=None):
         return {'ok': True}                          # it came before: the PC did not hear our answer
     kept = rules.check(found)
     client, of = kept['client'], rules.kind_class(kept['kind'], kept['part'])
+    from erpnext_drive_integrations.admin_alerts import problems
+    code = f"{kept['part']}:{kept['version']}"
+    if _full(client, name, person, of) and not problems.fault_is_open(APPLICATION[client], kept['kind'], code):
+        _capped(client, name)       # before it is counted: a refused new problem leaves the PC its reports of the open ones
     if _too_many(client, name, person, of):
         _capped(client, name)
-    from erpnext_drive_integrations.admin_alerts import problems
     frappe.db.commit()      # nothing is written yet: what follows is read anew, under the problems' lock
     now = _now()
     row = {'doctype': RECORD, 'report_id': kept['report_id'], 'client': client, 'pc': name, 'version': kept['version'],
@@ -145,7 +162,7 @@ def receive(report, key=None, signature=None, ticket=None):
     def tell(number):
         frappe.get_doc({**row, 'problem': number}).insert(ignore_permissions=True)
         return told(number, row, now)
-    number = problems.raise_fault(APPLICATION[client], kept['kind'], f"{kept['part']}:{kept['version']}", tell, PAGE,
+    number = problems.raise_fault(APPLICATION[client], kept['kind'], code, tell, PAGE,
                                   lambda: _may_open(client, name, person, of))
     if number == '':
         _capped(client, name)

@@ -131,6 +131,10 @@ def _write_fault(application, what, code, tell, page, may_open):
     return number
 
 
+def fault_is_open(application, what, code):
+    return bool(frappe.db.exists(api.DOCTYPE, {'fault': f'{application}:{what}:{code}', 'status': 'Open'}))
+
+
 def raise_fault(application, what, code, tell, page, may_open=lambda: True):
     """A fault that PCs report by themselves (fault_logs): one open number for each kind, as `raise_problem`, but nobody is told when it is
     solved. `tell(number)`, under the series' lock, keeps the report and answers {title, detail, severity}; a problem that turns critical is mailed

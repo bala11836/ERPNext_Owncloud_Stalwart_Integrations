@@ -234,6 +234,36 @@ def made():
          phones=NEW, waited=day_s, **known)
     case('a second new phone, signed by the two once the first one counted', 'ok', file(phone=B, chain=[*start, new, new_owner(second, at=NOW - minute)]),
          phones=NEW, waited=day_s, **known)
+    # A reader that has the new phone's list without its time (from a setup file) learns the time from the file.
+    early, tomorrow = new_owner(second, at=NOW - 3 * minute), NOW + DAY
+    held = dict(known=NEW, recovery=early, waited=day_s, now=tomorrow)
+    case('a second new phone that the reader holds, signed before the first one counted', 'chain_broken', file(phone=STRANGE, chain=[*start, new, early]), **held)
+    case('the same, in a file without that step', 'ok', file(phone=FRESH, chain=[*start, new]), **held)
+    held['recovery'] = new_owner(second, at=NOW - 3 * minute, stop=stop(FRESH, second))
+    case('the same, and the reader holds its stop too', 'chain_broken', file(phone=FRESH, chain=[*start, new, held['recovery']]), **held)
+    later = rules.phones_list('stand-in', SERIAL - 30, FRESH.spki, B.spki, C.spki, gone_on)
+    case('the reader knows a later list of the new phone, and one more signed before it counted', 'chain_broken',
+         file(phone=FRESH, chain=[*start, new, follows, link(later, FRESH, at=NOW - DAY)]), known=gone_on)
+    case('the same, signed once it counted', 'ok', file(phone=FRESH, chain=[*start, new, follows, link(later, FRESH, at=NOW - minute)]), known=gone_on, phones=later)
+    handed = rules.phones_list('stand-in', SERIAL - 60, STRANGE.spki, B.spki, C.spki, NEW)
+    by_him = rules.phones_list('stand-in', SERIAL - 30, STRANGE.spki, FRESH.spki, C.spki, handed)
+    case('the new phone passed the ownership on: whoever got it so always counted', 'ok',
+         file(phone=STRANGE, chain=[*start, new, link(handed, FRESH, at=NOW - minute), link(by_him, STRANGE, at=NOW - DAY)]), known=handed, phones=by_him)
+    case("the new phone's step is dated a month ahead: it teaches no time", 'ok',
+         file(phone=FRESH, chain=[*start, new_owner(at=NOW + 30 * DAY), follows]), known=NEW, phones=gone_on)
+    # The two sign a replacement over a list that the owner's phone had brought: it changes nothing, so it teaches no time either.
+    case('the two sign over the list that is known already, brought by the phone before', 'ok',
+         file(phone=STRANGE, chain=[*start, new, link(handed, FRESH, at=NOW - minute), new_owner(handed, at=NOW - minute), link(by_him, STRANGE, at=NOW - DAY)]),
+         known=handed, phones=by_him)
+    # Known limit: with that step first, or alone, the file says that the two brought the phone. No reader can tell; a newer setup file helps.
+    two, his = new_owner(handed, at=NOW - minute), link(by_him, STRANGE, at=NOW - DAY)
+    case('the same with the step of the two first: a file alone cannot tell', 'chain_broken',
+         file(phone=STRANGE, chain=[*start, new, two, link(handed, FRESH, at=NOW - minute), his]), known=handed)
+    case('the same with the step of the two alone: a file alone cannot tell', 'chain_broken',
+         file(phone=STRANGE, chain=[*start, new, two, his]), known=handed)
+    last = rules.phones_list('stand-in', SERIAL - 10, FRESH.spki, STRANGE.spki, C.spki, later)
+    case('the two sign over a list of the same owner in the place of the owner', 'ok',
+         file(phone=FRESH, chain=[*start, new, follows, new_owner(later, at=NOW - minute), link(last, FRESH, at=NOW - minute / 2)]), known=later, phones=last)
     alone = dict(rules.phones_list('stand-in', SERIAL - 1800, A.spki), prev=rules.digest(rules.written(BOTH)))     # the server makes none
     alone = {name: alone[name] for name in ('v', 'product', 'channel', 'serial', 'prev', 'owner')}
     case('a list without an administrator after one with', 'chain_broken', file(chain=[link(BOTH, A), link(alone, A)]), phones=BOTH)

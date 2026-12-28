@@ -706,7 +706,7 @@ def _not_too_early(product, waiting, said, signed):
         return
     steps = [dict(waiting, approval=said) if waiting.state == WAITING else dict(
         waiting, approval=waiting.approval or said, second_approval=waiting.second_approval or said)]
-    if rules.chain_moment(*_steps([*_chain(product, True), *steps]))[1]:
+    if rules.chain_moment(*_steps([*_chain(product, True), *steps], None))[1]:
         _again()
 
 
@@ -714,11 +714,11 @@ def _again():
     presence.refuse(presence._expired_sentence(1), 'signature_expired', frappe.ValidationError)
 
 
-def _steps(rows):
-    """(the steps after the first list, the first list), for `rules.chain_moment`."""
+def _steps(rows, now):
+    """(the steps after the first list, now, the first list), for `rules.chain_moment`."""
     first, *later = rows
     return [(json.loads(row['list_text']), *(json.loads(row[each]) if row[each] else None for each in (
-        'approval', 'second_approval', 'stop_approval'))) for row in later], json.loads(first['list_text'])
+        'approval', 'second_approval', 'stop_approval'))) for row in later], now, json.loads(first['list_text'])
 
 
 def _may_sign(key, product, phones_row, phones, waiting, data, new):
@@ -892,7 +892,7 @@ def chain_early(product):
     """Whether a step of the chain was signed before the owner's phone counted. `approve` lets none in; this is the second look, because
     a PC that read such a file takes no later one either."""
     rows = _chain(product, True)
-    return bool(rows) and rules.chain_moment(*_steps(rows))[1]
+    return bool(rows) and rules.chain_moment(*_steps(rows, _utc()))[1]
 
 
 def for_administrator(product):

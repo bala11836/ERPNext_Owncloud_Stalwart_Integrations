@@ -86,6 +86,10 @@ def _client_call(method, path, data=None):
         raise failed from None
 
 
+class NotKnown(Unavailable):
+    """The sign-in service answered, but which account is this person's, if any, is not known."""
+
+
 def account(user):
     """The person's account there: the one named by their mail address, as sign-up makes it. Where there is none, the one of their last
     sign-in (portal/signin_name.py), if it is still theirs: the same subject and the same address, because an administrator can write the
@@ -100,19 +104,20 @@ def account(user):
                 kept = frappe.db.get_value('User Social Login', {'parent': user, 'parenttype': 'User', 'provider': PROVIDER},
                                            ['username', 'userid'], as_dict=True)
             except Exception:  # noqa: BLE001
-                raise Unavailable('The sign-in name of this person could not be read.') from None
+                raise NotKnown('The sign-in name of this person could not be read.') from None
             name = username((kept or {}).get('username'))
             if name and name != username(user):
                 person = service.user(name)
                 if not person or not kept.get('userid') or str(person.get('uid') or '') != kept['userid'] \
                         or username(person.get('email')) != username(user):
-                    raise Unavailable('The sign-in service has no account of this person under the name of their last sign-in.')
+                    raise NotKnown('The sign-in service has no account of this person under the name of their last sign-in.')
     except signup_authentik.SigninServiceError as error:
         if isinstance(error, signup_authentik.SeveralAccounts):
             log_hourly(user, 'The sign-in service has more than one account of one name')
+            raise NotKnown(str(error)) from None
         raise Unavailable(str(error)) from None
     if not person and (kept or {}).get('userid'):
-        raise Unavailable('The sign-in service does not show the account of this person, who signed in there before.')
+        raise NotKnown('The sign-in service does not show the account of this person, who signed in there before.')
     if not person or person.get('pk') is None:
         raise NoAccount('The sign-in service does not know this person.')
     return person

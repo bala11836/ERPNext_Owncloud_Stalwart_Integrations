@@ -181,7 +181,8 @@ Business system: `custom_hr/full_rights.py`, its calls in `full_rights_api.py`, 
 
 **What needs the own computer, and what does not.** Asking, the owner's list with the reasons and the owner's yes need the person's own computer, signed in
 with the key phone; the owner's phone has a list of its own. `mine` and `finish` stay free on purpose: `finish` only takes rights away, and that must never
-fail because a sign-in is too old; `mine` shows an administrator only their own questions, and without it they could not find what to end.
+fail because a sign-in is too old; `mine` shows an administrator only their own questions, and without it they could not find what to end. An owner who is an
+administrator too and signed in too long ago keeps their own part of the page, with "Sign in" below it.
 
 Notices: `notice_full_rights_asked`, `notice_full_rights_opened`, `notice_full_rights_refused`,
 `notice_full_rights_found`, `notice_full_rights_link`, `notice_full_rights_open_others`, `notice_full_rights_others`, `notice_full_rights_server`, `notice_full_rights_unknown`, `notice_full_rights_not_checked`.

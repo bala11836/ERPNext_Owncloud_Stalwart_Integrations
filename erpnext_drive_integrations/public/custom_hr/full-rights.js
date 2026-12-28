@@ -23,12 +23,13 @@
   // Our own window and the thin client: no way to the sign-in service from here yet. In the Desk's place it counts there as a sign-out, which wipes
   // what the person has open. What cannot be told counts as one of them.
   const oneWindow = (() => { try { return Boolean(window.top.__cloudDeskKeys); } catch (e) { return true; } })();
+  const LIMIT = 'limit_reached';   // our code, but Frappe's words
   const NOT_HERE = ['sign_in_again', 'computer_only', 'not_allowed', 'owner_only', 'administrator_unknown'];   // this person, or this sign-in, gets nothing here
   let words = {}, own = null, theirs = null;   // what the server said last
   let seen = '', readAt = 0;                   // what is drawn, and when it was read
   let why = null;                              // the field for the reason, while it is open: it stays through every look
   let change = null;                           // the owner's question whose code is shown
-  let turn = 0, busy = false, looking = false, lost = false, askAt = 0, lookAt = 0;
+  let turn = 0, busy = false, looking = false, lost = false, away = '', askAt = 0, lookAt = 0;
 
   function el(tag, props, ...children) {
     const node = Object.assign(document.createElement(tag), props);
@@ -58,13 +59,13 @@
       data = await answer.json();
     } catch (e) { /* no connection, no answer in time, or not our server's answer */ }
     if (ok && data && data.message) return data.message;
-    const refused = new Error(data && data.code ? SAY.noAnswer : SAY.silent);
+    const refused = new Error(data && data.code && data.code !== LIMIT ? SAY.noAnswer : SAY.silent);
     refused.code = data && data.code;
     refused.turnedAway = turnedAway;
     try {
       const said = JSON.parse(JSON.parse(data._server_messages)[0]).message;
       // A sentence of ours, which always comes with a code; never a bare code, and never Frappe's own words, for example after the session ended.
-      if (refused.code && said && /\s/.test(said.trim())) refused.message = said;
+      if (refused.code && refused.code !== LIMIT && said && /\s/.test(said.trim())) refused.message = said;
     } catch (e) { /* keep */ }
     throw refused;
   }
@@ -77,15 +78,26 @@
     looking = true;
     const now = turn;
     try {
-      const found = [administers ? await call('full_rights_api.mine', {}) : null, owns ? await call('full_rights_api.waiting', {}) : null];
+      const mineNow = administers ? await call('full_rights_api.mine', {}) : null;
+      let theirsNow = null, no = null;
+      if (owns) {
+        try { theirsNow = await call('full_rights_api.waiting', {}); } catch (error) {
+          // An owner who is an administrator too keeps their own part, and with it the way to end their rights.
+          if (!mineNow || !NOT_HERE.includes(error.code)) throw error;
+          no = error;
+        }
+      }
       if (now !== turn) return;
+      const found = [mineNow, theirsNow, no && no.code];
       [own, theirs] = found;
       words = (own || theirs).texts;
       readAt = Date.now();
       // The seconds change at every look: they alone draw nothing anew, so nobody loses the button they are about to press.
       const drawn = JSON.stringify(found, (key, value) => (key === 'left_s' ? value !== null : value));
-      if (lost) say('');
+      if (lost || away && !no) say('');
+      if (no && (no.code !== away || !quiet)) say(no.message, 'ac-bad');
       lost = false;
+      away = no ? no.code : '';
       if (drawn !== seen || !quiet) show();
       seen = drawn;
       left();
@@ -104,16 +116,18 @@
     change = null;
     seen = '';
     own = theirs = null;
+    away = '';
     lost = !error.code && !error.turnedAway;
     if (!lost) why = null;
-    main.replaceChildren(error.code === 'sign_in_again' ? el('a', {className: 'ac-button ac-main', href: SIGN_IN, target: '_top', textContent: 'Sign in'})
+    main.replaceChildren(error.code === 'sign_in_again' ? signIn()
       : button('Read again', again, 'ac-main'));
     say(error.message, 'ac-bad');
   }
+  const signIn = () => el('a', {className: 'ac-button ac-main', href: SIGN_IN, target: '_top', textContent: 'Sign in'});
   function again() { say(''); look(); }
 
   function show() {
-    main.replaceChildren(...(own ? [mine()] : []), ...(theirs ? answers() : []));
+    main.replaceChildren(...(own ? [mine()] : []), ...(theirs ? answers() : []), ...(away === 'sign_in_again' ? [row(signIn())] : []));
   }
 
   const clock = (window) => (window.left_s === null ? null : el('p', {className: 'fr-left', until: readAt + window.left_s * 1000}));

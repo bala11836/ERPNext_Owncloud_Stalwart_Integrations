@@ -246,13 +246,25 @@ object Mailboxes {
 
     fun reason(text: String): String = "Reason: ${text.trim()}"
 
+    /** Whether the tick "takes over" counts: only for a leaver's mailbox. The page, the fingerprint question's line and what is sent all ask here. */
+    fun follows(box: MailboxChoice, ticked: Boolean): Boolean = box.kind == MailboxKind.LEFT && ticked
+
+    /** The fingerprint question's line for opening: with who takes over, when that is sent. Before the reason, which may be long. */
+    fun openSigns(box: MailboxChoice, reader: MailboxReader, reason: String, ticked: Boolean): String = signs(
+        question(box, reader) + if (follows(box, ticked)) " ${takesOver(box, reader)}" else "", reason.takeIf { box.whose != null },
+    )
+
+    /** The fingerprint question's line for more time: whose mailbox it is comes first, its address where no person is named. */
+    fun extendSigns(row: OpenMailbox, reason: String): String =
+        signs("${row.whose?.let { "${name(it)}'s mailbox" } ?: mailbox(row.address)}. ${extendQuestion(row)}", reason)
+
     /** MA7. */
     fun openArgs(box: MailboxChoice, reader: MailboxReader, reason: String, successor: Boolean): Map<String, String?> = buildMap {
         put("mailbox", box.address)
         put("reader", reader.user)
         if (box.whose != null) put("reason", reason.trim())
         put("emergency", if (box.kind == MailboxKind.EMERGENCY) "1" else "0")
-        put("successor", if (box.kind == MailboxKind.LEFT && successor) "1" else "0")
+        put("successor", if (follows(box, successor)) "1" else "0")
     }
 
     fun closeArgs(row: OpenMailbox): Map<String, String?> = mapOf("id" to row.id)

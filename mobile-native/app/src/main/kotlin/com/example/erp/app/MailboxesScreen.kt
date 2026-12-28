@@ -204,10 +204,10 @@ private fun OpenPages(steps: MailboxSteps, list: MailboxLists) {
                 if (which.whose != null) Text(Mailboxes.mailbox(which.address), style = MaterialTheme.typography.bodyLarge, color = Look.Ink)
                 Text(Mailboxes.reader(who.user), style = MaterialTheme.typography.bodyLarge, color = Look.Ink)
                 if (which.whose != null) Text(Mailboxes.reason(reason), style = MaterialTheme.typography.bodyLarge, color = Look.Ink)
-                if (which.left && follows) Text(Mailboxes.takesOver(which, who), style = MaterialTheme.typography.bodyLarge, color = Look.Ink)
+                if (Mailboxes.follows(which, follows)) Text(Mailboxes.takesOver(which, who), style = MaterialTheme.typography.bodyLarge, color = Look.Ink)
                 closes(steps.server, which, list)?.let { Text(it, style = MaterialTheme.typography.bodyLarge, color = Look.Ink) }
                 MainButton(Mailboxes.OPEN_IT, {
-                    submit(AdminChange(key, Mailboxes.OPEN, Mailboxes.OPEN_ONE, args, Mailboxes.signs(question, reason.takeIf { which.whose != null })), null)
+                    submit(AdminChange(key, Mailboxes.OPEN, Mailboxes.OPEN_ONE, args, Mailboxes.openSigns(which, who, reason, follows)), null)
                 }, icon = R.drawable.ic_fingerprint)
                 OutlineButton(Mailboxes.CANCEL, steps.onFresh)
             }
@@ -311,7 +311,7 @@ private fun ExtendPage(steps: MailboxSteps, row: OpenMailbox) {
         ReasonField(reason, { reason = Presence.limit(it) }, REASON)
         MainButton(Mailboxes.EXTEND_IT, {
             val problem = Presence.reasonProblem(reason)
-            submit(if (problem != null) null else AdminChange(key, Mailboxes.EXTEND, Mailboxes.EXTEND_IT, args, Mailboxes.signs(question, reason)), problem)
+            submit(if (problem != null) null else AdminChange(key, Mailboxes.EXTEND, Mailboxes.EXTEND_IT, args, Mailboxes.extendSigns(row, reason)), problem)
         }, icon = R.drawable.ic_fingerprint)
         OutlineButton(Mailboxes.CANCEL, steps.onFresh)
     }

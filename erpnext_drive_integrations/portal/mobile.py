@@ -10,10 +10,10 @@ Approved native clients (site config): the list `cloud_native_mobile_clients`, p
 name is still read when the new one is absent, so a site keeps working until its config is renamed.
 
 A native sign-in ends at the latest when it is older than the maximum age (P134; owner, 1 December 2026): counted
-from the sign-in in the browser, not from the last refresh, set by the owner in "Native Sign-in Settings" (System
+from the sign-in itself, not from the last refresh, set by the owner in "Native Sign-in Settings" (System
 Manager only; 30 days by default, 1 to 90). Past it, a refresh is refused with the code `sign_in_expired` and that
-token pair is revoked at once; the minutely cleanup revokes every other token of that sign-in; the app signs in
-again through the browser and authentik. Sign-out and a disabled account end it earlier, as before.
+token pair is revoked at once; the minutely cleanup revokes every other token of that sign-in; the person
+signs in again. Sign-out and a disabled account end it earlier, as before.
 
 Renewal grace and reuse (RT-1; owner, question 18 on #225; the MD's rule "automatic, no human retry"). Frappe 16
 keeps a refresh token usable after it was renewed (it never revokes the old pair), so the rule is ours
@@ -23,7 +23,7 @@ pair and the pair the lost answer carried is revoked (`refresh_grace`), as long 
 its access token nor its refresh token) and its access token's lifetime has not passed. Any other reuse (after the
 newer pair was used, after that lifetime, or of a pair revoked this way) is taken as a copied token: every pair of
 that native sign-in (the same browser sign-in and app client) is revoked and the answer is `refresh_reused` (401);
-the person signs in again through the browser. A sign-in that ended (sign-out, disabled account, ended sessions, a
+the person signs in again. A sign-in that ended (sign-out, disabled account, ended sessions, a
 phone whose tokens were revoked) never gets the grace (`sign_in_ended`, revoked too). An app client no longer
 approved is refused `client_revoked` without revoking anything (a configuration mistake must not sign out every
 phone), unless its OAuth Client record is gone. Two renewals racing never leave two live pairs: a renewal that

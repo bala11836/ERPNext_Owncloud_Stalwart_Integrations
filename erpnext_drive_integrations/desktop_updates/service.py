@@ -673,8 +673,8 @@ def approve(row, user, note):
     except rules.RuleError as error:
         _refuse(error)
     said, now = json.dumps(rules.approval(signed, signature, body)), frappe.utils.now_datetime()
-    if key in (rules.PHONES, rules.RECOVERY) and not _begins(waiting) and rules.serial_ahead(waiting.serial, signed):
-        _again()        # every PC would refuse the step, and with it every later file
+    if key != rules.STOP and not _begins(waiting) and rules.serial_ahead(waiting.serial, signed):
+        _again()        # every PC would refuse this list; a step of the phones, and with it every later file, for good
     if key == rules.PHONES or waiting.state == HALF:
         _not_too_early(product, waiting, said, signed)
     if key == rules.STOP:

@@ -321,7 +321,7 @@ system. Also there: times, a one-time ID, the phones' public keys, and **the app
 known here), `pause_invalid`, `day_invalid`, `product_invalid`, `product_unknown`, `product_off`, `field_not_possible`, `phones_invalid`, `phones_exist`,
 `phones_missing`, `phone_not_trusted`, `person_invalid`, `approval_other`, `nothing_to_change`, `owner_only`, `admin_paused`, `test_site` (a test site has the owner alone), `admin_needed`, `recovery_waiting`
 (the owner's new phone is on its way), `recovery_possible` (the two can help, no new beginning), `recovery_not_possible` (no second administrator), `recovery_second` (the same person twice), `recovery_over` (nothing left to
-stop), `owner_phone_counts` (the owner's phone is on the list already), `signature_expired` (also: the phone's time lies before the moment from which the owner's phone counts, or, for a list of phones, more than 24 hours before the request on the computer; the PCs would refuse such a step for good), and those of a change started on a computer
+stop), `owner_phone_counts` (the owner's phone is on the list already), `signature_expired` (also: the phone's time lies before the moment from which the owner's phone counts, or more than 24 hours before the request on the computer: the PCs would refuse that list, and a step of the phones for good), and those of a change started on a computer
 (`not_allowed`, `computer_only`, `sign_in_again` among them).
 
 **On the PC** (`update.log`): `list_missing`, `list_too_large`, `list_damaged`, `list_invalid`, `list_product`, `list_channel`, `list_serial`, `list_expired`, `list_not_yet`,

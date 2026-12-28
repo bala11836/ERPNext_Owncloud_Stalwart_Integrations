@@ -166,7 +166,7 @@ def made():
     for name, more in {
             'another call': dict(document={'method': 'erpnext_drive_integrations.custom_hr.api.leave_decide'}),
             'another settings page': dict(page='app'), 'the key of the phones': dict(key_='phones'),
-            'not started on a computer': dict(computer_request=None), 'another request ID': dict(request_id='r-2'),
+            'not started on a computer': dict(computer_request=None), 'another request ID': dict(request_id='r-2'), 'the request of the computer as a number': dict(computer_request=5),
             'body_sha256 of another body': dict(document={'body_sha256': '0' * 64}), 'no user': dict(document={'user': ''}), "another phone's mark": dict(document={'user': rules.key_mark({'spki': B.spki})}),
             'the text and a line more': dict(value=text_of(offer()) + '\nmore')}.items():
         if 'key_' in more:
@@ -174,13 +174,17 @@ def made():
         else:
             case(name, 'approval_other', file(**more))
 
-    body, document = unpack(approve(A, offer()))
+    good_one = approve(A, offer())
+    body, document = unpack(good_one)
 
     def resigned(new):
         return signed_bytes(A, new, document.replace(rules.digest(body).encode(), rules.digest(new).encode()))
     for name, approval in {
             'a name twice in the request': resigned(b'{"page":"app",' + body[1:]), 'bytes behind the request': resigned(body + b' '),
-            'an object inside the request': resigned(body[:-1] + b',"x":{}}'), 'broken UTF-8 in the request': resigned(body.replace('ö'.encode(), b'\xff')),
+            'an object inside the request': resigned(body[:-1] + b',"x":{}}'), 'a list inside the request': resigned(body[:-1] + b',"x":[]}'),
+            'a list inside the signed document': signed_bytes(A, body, document[:-1] + b',"x":[1]}'),
+            'a word that is no JSON in the signed document': signed_bytes(A, body, document[:-1] + b',"x":NaN}'),
+            'a line break in the signature': dict(good_one, signature=good_one['signature'][:8] + '\n' + good_one['signature'][8:]), 'broken UTF-8 in the request': resigned(body.replace('ö'.encode(), b'\xff')),
             'a name twice in the signed document': signed_bytes(A, body, b'{"method":"x",' + document[1:]),
             'a signing time without a zone': approve(A, offer(), document={'signed_at': '2027-01-10T12:00:00'}),
             'a signing time with a space for the T': approve(A, offer(), document={'signed_at': '2027-01-10 17:30:00+05:30'}),
@@ -189,6 +193,9 @@ def made():
             'body is no base64': dict(approve(A, offer()), body='*')}.items():
         case(name, 'approval_damaged', file(approval=approval))
     case('the phone says its clock is over a day wrong', 'approval_clock', file(document={'clock_offset_s': 86401}))
+    for name, value in {'the clock difference as an empty text': '', 'the clock difference as false': False}.items():
+        case(name, 'approval_clock', file(document={'clock_offset_s': value}))
+    case('good: no clock difference known', 'ok', file(document={'clock_offset_s': None}))
     case('the clock difference as text', 'approval_clock', file(document={'clock_offset_s': '2'}))
 
     case('a step of the chain is missing', 'chain_broken', file(phone=B, chain=[link(ONLY_B, A)]))

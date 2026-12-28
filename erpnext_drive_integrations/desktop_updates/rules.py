@@ -291,6 +291,24 @@ def chain_moment(chain, first=None):
     return since, early
 
 
+BODY_MAX = 32 << 10     # the reader's `bodyMax`
+
+
+def _flat(raw):
+    """One JSON object as the PCs' reader takes it (its `flat`): no name twice, no object or list inside, nothing behind it, and no NaN."""
+    def none(word):
+        raise ValueError(word)
+    data = json.loads(raw.decode('utf-8'), object_pairs_hook=_once, parse_constant=none)
+    if not isinstance(data, dict) or raw[-1:] != b'}' or any(isinstance(value, (dict, list)) for value in data.values()):
+        raise ValueError('not one plain object')
+    return data
+
+
+def _plain_base64(text):
+    """Whether this is the one spelling of its bytes: Python skips a strange sign, the reader refuses it."""
+    return base64.urlsafe_b64encode(presence_rules.b64(text)).decode().rstrip('=') == text.rstrip('=')
+
+
 def check(signed, signature, body, keys, key, shown):
     """The key (its SPKI) of the trusted phone that approved exactly this text with this very request, or a refusal. The
     PCs check the same again; this keeps the ERP from publishing what they would refuse."""
@@ -303,19 +321,20 @@ def check(signed, signature, body, keys, key, shown):
     if by is None:
         raise RuleError('This phone does not count for updates.', 'phone_not_trusted')
     try:
-        document = json.loads(raw.decode('utf-8'), object_pairs_hook=_once)
-        sent = json.loads(body.decode('utf-8'), object_pairs_hook=_once)
+        document, sent = _flat(raw), _flat(body)
+        offset = document.get('clock_offset_s')
         if not SIGNED_AT.fullmatch(document['signed_at']):
             raise ValueError
         datetime.datetime.fromisoformat(document['signed_at'].replace('Z', '+00:00'))     # a day there is
-        good = (document['method'] == CALL and document['body_sha256'] == digest(body) and sent['page'] == PAGE
-                and sent['key'] == key and sent['value'] == shown and sent['computer_request']
-                and sent['request_id'] and sent['request_id'] == document['request_id']
-                and type(document.get('clock_offset_s') or 0) in (int, float) and abs(document.get('clock_offset_s') or 0) <= 86400
+        good = (len(body) <= BODY_MAX and _plain_base64(signed) and _plain_base64(signature) and document['method'] == CALL and document['body_sha256'] == digest(body) and sent['page'] == PAGE
+                and sent['key'] == key and sent['value'] == shown
+                and all(isinstance(sent[each], str) and sent[each] for each in ('computer_request', 'request_id'))
+                and sent['request_id'] == document['request_id']
+                and (offset is None or type(offset) in (int, float) and abs(offset) <= 86400)
                 # a sign-in name, or the mark of this very phone
                 and document['user'] and isinstance(document['user'], str)
                 and (not MARK.fullmatch(document['user']) or document['user'] == key_mark({'spki': by})))
-    except (ValueError, KeyError, TypeError, AttributeError):
+    except (ValueError, KeyError, TypeError, AttributeError, RecursionError):
         good = False
     if not good:
         raise RuleError('The phone approved something else.', 'approval_other')

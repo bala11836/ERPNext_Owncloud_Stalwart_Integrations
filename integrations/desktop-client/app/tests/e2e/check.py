@@ -1140,8 +1140,16 @@ def support_leaves(wc):
 
     # The two faults of the Desk's page above are told to the ERP: from the main process, signed by the node, and as codes (src/faults.js).
     kept = "JSON.parse(require('node:fs').readFileSync(it.faults.file, 'utf8')).queue"
-    kinds = main.run(f"{kept}.map(r => r.kind + ' ' + r.part)") or []
-    check("a crash and a page that hangs wait to be reported", {"page_crashed desk", "page_hung desk"} <= set(kinds), kinds)
+    kinds = lambda: main.run(f"{kept}.map(r => r.kind + ' ' + r.part)") or []
+    # The engine calls a page hung only when it leaves a click or a key without an answer, so somebody clicks here; the page above hung unseen.
+    desk("setTimeout(() => { const end = Date.now() + 40000; while (Date.now() < end); }, 100); 0")
+    hangs = time.monotonic()
+    time.sleep(1)
+    for kind in ("mouseDown", "mouseUp"):
+        main.run(f"it.desk.webContents.sendInputEvent({{type: '{kind}', x: 700, y: 400, button: 'left', clickCount: 1}})")
+    check("a crash and a page that hangs wait to be reported", until(lambda: {"page_crashed desk", "page_hung desk"} <= set(kinds()), 35), kinds())
+    time.sleep(max(0, hangs + 42 - time.monotonic()))
+    check("the page that hung answers again", until(lambda: desk("1 + 1") == 2, 20), log()[-400:])
     main.run("(() => { it.told = []; it.faults.post = (origin, body, done) => { it.told.push([origin, body]); done(200, 'ok') }; it.faults.soon() })()")
     answered = 0
     end = time.time() + 30

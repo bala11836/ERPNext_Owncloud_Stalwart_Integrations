@@ -121,6 +121,8 @@ The switch is `cloud_features.fault_logs` in the site configuration (on unless i
 
 - **A stolen PC or a program on a PC** with that PC's key can send made-up reports, within the limits and under that PC's own name: codes, numbers, and technical sentences from the
   list with made-up numbers in them. A signed-in person with a ticket can do the same, without the sentences, in the name of an approved thin client.
+- **A page that hangs while nobody clicks or types in it** is not reported. The browser engine notices a hang by a click or a key without an answer, so it is reported once
+  the person tries to use the page.
 - **A technical line that is not on the list** does not come. A new driver or browser version may word a sentence anew; then it is missing until it is added to `tech.py`, on both sides.
 - **While 20 new serious problems a day** have been opened by several PCs together, a new one waits. "Too many reports" tells it.
 - **A PC that was never approved** cannot tell that it does not start. It asks for its approval, and that is seen.

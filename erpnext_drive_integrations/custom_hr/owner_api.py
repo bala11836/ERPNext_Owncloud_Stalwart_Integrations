@@ -16,7 +16,7 @@ def _once(method, request_id, action, **content):
     for key in owner_rules.SECRET_FIELDS:
         if content.get(key):
             content[key] = owner_rules.digest(ownership.secret('request'), key, content[key])
-    if method == 'owner_name_withdraw':     # its field `user` (28 December 2026). A comment: the call keeps its shape, and the apps the contract they know.
+    if method == 'owner_name_withdraw' and ownership.person_sent() is not None:     # its field `user` (28 December 2026). A comment: the call keeps its shape, and the apps the contract they know.
         content['user'] = ownership.person_sent()
     if method == 'owner_recovery_stop':
         owner_recovery.hold_for_stop()

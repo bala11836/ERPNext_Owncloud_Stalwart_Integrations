@@ -1417,9 +1417,10 @@ class SigninService(unittest.TestCase):
         self.assertIn('user__username=chief', asked[-1], 'their sessions too are asked for by the name they have there')
         self.assertEqual(look({'chief': there, 'pm@x': {'pk': 1, 'username': 'pm@x'}}, dict(kept, username='pm@x'))[0], 1, 'the address first')
         self.assertEqual(look({}, None), 'NoAccount')
-        self.assertEqual(look({}, dict(kept, username='PM@x')), 'NoAccount')
+        self.assertEqual(look({}, {'username': None, 'userid': None}), 'NoAccount')
         # Another name is kept: then nobody says that there is no account, and nobody else's is taken for it.
-        for name, accounts, row in (('gone or renamed', {}, kept), ('another subject', {'chief': dict(there, uid='subject-9')}, kept),
+        for name, accounts, row in (('gone or renamed', {}, kept), ('signed in under the address', {}, dict(kept, username='PM@x')),
+                                    ('no name kept', {}, dict(kept, username=None)), ('another subject', {'chief': dict(there, uid='subject-9')}, kept),
                                     ('no subject kept', {'chief': dict(there, uid='')}, dict(kept, userid=None)),
                                     ('another address', {'chief': dict(there, email='other@x')}, kept)):
             with self.subTest(name):

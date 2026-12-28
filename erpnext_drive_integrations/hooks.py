@@ -81,6 +81,8 @@ _record = "erpnext_drive_integrations.admin_record.service."
 after_request.remove(_record + "after_request")
 after_request.insert(0, _record + "after_request")
 auth_hooks.append(_record + "before_request")
+# P398: before anything of ours can fail, Frappe's logs learn which fields of a request they may not keep. It refuses nothing and changes no answer.
+before_request.insert(0, "erpnext_drive_integrations.custom_hr.ownership.quiet_logs")
 
 # P150: old crash reports are deleted on time even while the phone_app feature is switched off.
 scheduler_events.setdefault("daily", []).append("erpnext_drive_integrations.phone_app.crash.clean_up")

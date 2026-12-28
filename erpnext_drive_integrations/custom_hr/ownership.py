@@ -23,6 +23,7 @@ ownership back: `owner_recovery.py`. Calls: `owner_api.py`. Guide: docs/guides/r
 import base64
 import contextlib
 import datetime
+import functools
 import hashlib
 import hmac
 import html
@@ -492,10 +493,38 @@ def signed_owner():
 
 
 CALLS = 'erpnext_drive_integrations.custom_hr.owner_api.'
+PHONE_CALLS = '.mobile_signup.'     # by name only: nothing of that module is used here
+
+
+def _hide(form, asked):
+    """In place: what the call named in `asked` (the path and `cmd`) is sent and nobody may read later."""
+    ours = CALLS in asked
+    for field in (*(rules.SECRET_FIELDS if ours else ('master_password',)), *(rules.REQUEST_FIELDS if ours or PHONE_CALLS in asked else ())):
+        if form.get(field):
+            form[field] = '********'
+
+
+def quiet_logs():
+    """The first of our own steps before every request (hooks.py), done once in a process. Frappe makes a row of the Error Log while the error is handled,
+    before `after_request`; that row and the lines of its log files both take the request from one function, `sanitized_dict`, which hides a
+    field by its name only. Ours hides these too, also when the call never began."""
+    from frappe.utils import logger
+    plain = getattr(logger, 'sanitized_dict', None)
+    if not plain or getattr(plain, 'hides_ours', False):     # gone after an upgrade: no request fails for it; the check "New site" does
+        return
+
+    @functools.wraps(plain)
+    def sanitized_dict(form_dict):
+        shown = plain(form_dict)     # a copy
+        if isinstance(shown, dict):
+            _hide(shown, f"{getattr(getattr(frappe.local, 'request', None), 'path', '')} {shown.get('cmd')}")
+        return shown
+    sanitized_dict.hides_ours = True
+    logger.sanitized_dict = sanitized_dict
 
 
 def hide_secrets(response=None, request=None):
-    """The master password, a code and the recovery address go out of what Frappe keeps of the request (`frappe.local.form_dict`) as soon as a
+    """The master password, a code, the recovery address and what names a request of a new phone go out of what Frappe keeps of the request (`frappe.local.form_dict`) as soon as a
     call has taken them, and after every request (`owner_hooks.after_request`), also one refused before its call began. Frappe's logs hide
     a field by its name only, and its Recorder keeps every field as it came. It also keeps a copy of the headers: the signature of the phone
     holds a plain mark (SHA-256) of the whole body, at which a password can be guessed. Never fails."""
@@ -503,18 +532,13 @@ def hide_secrets(response=None, request=None):
     form = getattr(frappe.local, 'form_dict', None)
     if not isinstance(form, dict):
         return
-    ours = request is None or CALLS in str(getattr(request, 'path', '')) or CALLS in str(form.get('cmd'))
+    asked = CALLS if request is None else f"{getattr(request, 'path', '')} {form.get('cmd')}"
     headers = getattr(getattr(frappe.local, '_recorder', None), 'headers', None)
-    if (ours or form.get('master_password')) and isinstance(headers, dict):
+    if (CALLS in asked or PHONE_CALLS in asked or form.get('master_password')) and isinstance(headers, dict):
         for name in headers:
             if str(name).lower() == DECISION_HEADER.lower():
                 headers[name] = '********'
-    if ours:
-        for field in rules.SECRET_FIELDS:
-            if form.get(field):
-                form[field] = '********'
-    elif form.get('master_password'):
-        form['master_password'] = '********'
+    _hide(form, asked)
 
 
 # ---------- telling people ----------
@@ -638,13 +662,14 @@ def name_owner(user):
 
 
 def person_sent():
-    """The field `user` of the request, which the phone signed with the rest of its body."""
-    return str((getattr(frappe.local, 'form_dict', None) or {}).get('user') or '')
+    """The field `user` of the request, which the phone signed with the rest of its body. None: it was not sent."""
+    user = (getattr(frappe.local, 'form_dict', None) or {}).get('user')
+    return None if user is None else str(user)
 
 
 def withdraw_name():
     """The naming of the person sent is taken back: by any administrator while there is no owner, by the owner when passing on, or by the
-    person named. Another naming that came in the meantime is not touched; without a person nothing is."""
+    person named. Another naming that came in the meantime is not touched. An app that sends no person takes back the one that stands."""
     from erpnext_drive_integrations.custom_hr import access, administrators
     user = signed()
     with change() as state:
@@ -654,7 +679,7 @@ def withdraw_name():
             access.is_owner(user) if state['owner'] else administrators.is_admin(user, state))
         if not allowed:
             refuse('not_allowed')
-        if not rules.one_account(state['next']['user'], person_sent()):
+        if person_sent() is not None and not rules.one_account(state['next']['user'], person_sent()):
             refuse('request_too_old', frappe.ValidationError)
         person, state['next'] = state['next']['user'], None
     record(f'the naming of {person} was taken back')

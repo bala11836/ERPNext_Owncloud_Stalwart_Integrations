@@ -89,7 +89,8 @@ def _client_call(method, path, data=None):
 def account(user):
     """The person's account there: the one named by their mail address, as sign-up makes it. Where there is none, the one of their last
     sign-in (portal/signin_name.py), if it is still theirs: the same subject and the same address, because an administrator can write the
-    kept name, and whose key is locked or checks a signature hangs on this. `NoAccount` only when no other name is kept."""
+    kept name, and whose key is locked or checks a signature hangs on this. `NoAccount` only for who never signed in there: whose sign-in
+    is kept had an account, so one that is not found is not known to be gone."""
     from erpnext_drive_integrations.phone_app import signup_authentik
     try:
         service = client()
@@ -110,6 +111,8 @@ def account(user):
         if isinstance(error, signup_authentik.SeveralAccounts):
             log_hourly(user, 'The sign-in service has more than one account of one name')
         raise Unavailable(str(error)) from None
+    if not person and (kept or {}).get('userid'):
+        raise Unavailable('The sign-in service does not show the account of this person, who signed in there before.')
     if not person or person.get('pk') is None:
         raise NoAccount('The sign-in service does not know this person.')
     return person

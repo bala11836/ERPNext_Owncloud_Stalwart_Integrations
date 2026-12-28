@@ -174,6 +174,20 @@ AI-assisted by Claude Code.
 - **Known limit:** whoever has full rights can run their own rules inside the sign-in service and so, in theory, use its key. New and changed rules are listed for the owner; that is told, not prevented.
 - **Where:** guide [full rights](guides/full-rights.md); `custom_hr/full_rights.py`, `full_rights_api.py`.
 
+### An owner's stop and pause hold, also while the sign-in service is away (28 December 2026, P398)
+
+Repairs inside what the owner had already decided; nobody sees a new text.
+
+- **What reaches outside the database waits until the change is stored:** messages, the sign-in service and other systems are
+  called only after the change is saved, so nobody is told about something that was undone.
+- **The owner's stop takes its locks first,** and whether a phone's key may sign is asked at every use, also from the cache.
+- **Roles and sessions are checked at every request,** so a role that ended is not carried on by an open window.
+- **A lift of an administrator's pause stays stored** until the key is known to be open; a new pause ends a waiting lift.
+- **While HR's suspension for an incident stands, lifting a pause leaves the key locked;** HR's own lift opens it. The key of
+  every standing pause is checked every five minutes.
+- **Where:** `custom_hr/administrators.py`, `custom_hr/owner_recovery.py`, `custom_hr/signin_service.py`, `custom_hr/API.md`,
+  guide `docs/guides/owner-and-administrators.md` (section 5).
+
 ### No ordinary browser once the Windows client is out, and nobody in another person's Desk (owner, 27 December 2026, P198)
 
 - **Decided** (owner: "browser is off the moment wc is published"; "my decision is same for mobile browser and desktop browser"): sign-in in an ordinary browser, on a computer or a phone, is closed for everybody. Replaces: closing it person by person.

@@ -4,7 +4,7 @@
   "module": "Cloud Integrations",
   "issingle": 1,
   "custom": 0,
-  "field_order": ["help", "files_open_max"],
+  "field_order": ["help", "files_open_max", "erp_tabs_max"],
   "fields": [
     {
       "fieldname": "help",
@@ -17,6 +17,13 @@
       "label": "Files open at once (at most)",
       "default": "8",
       "description": "2 to 12. Default 8 (owner, 20 December 2026). Drive's own tab does not count."
+    },
+    {
+      "fieldname": "erp_tabs_max",
+      "fieldtype": "Int",
+      "label": "ERP tabs open at once (at most)",
+      "default": "8",
+      "description": "2 to 12. Default 8 (owner, 28 December 2026). Tabs opened with \"Open in a new tab\", all applications together; an application's own page does not count."
     }
   ],
   "permissions": [

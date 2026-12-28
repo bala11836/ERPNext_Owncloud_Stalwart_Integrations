@@ -32,7 +32,8 @@ MODEL = SCRIPT[SCRIPT.index('/* P277-MODEL-BEGIN */'):SCRIPT.index('/* P277-MODE
 SWITCH_MODEL = SCRIPT[SCRIPT.index('/* P277-SWITCH-BEGIN */'):SCRIPT.index('/* P277-SWITCH-END */')]
 KEYS = SCRIPT[SCRIPT.index('/* DESK-KEYS-BEGIN */'):SCRIPT.index('/* DESK-KEYS-END */')]
 SHARED = SCRIPT[SCRIPT.index('/* P369 step 1 (owner, 22 and 23 December 2026: "editor tabbed view'):SCRIPT.index('/* Deep links.')]
-BLOCKS = SCRIPT[SCRIPT.index('var fileTabs=null;'):SCRIPT.index('/* P277-SWITCH-BEGIN */')]
+# up to the tabs of the business system, Chat and Mail: those are tried in the whole page (tests/test_desk_page_tabs.py)
+BLOCKS = SCRIPT[SCRIPT.index('var fileTabs=null;'):SCRIPT.index('/* P369 step 3 (owner,')]
 
 A = '/external-onlyoffice/personal/admin/Budget%202027.xlsx?fileId=a%24b%211'
 B = '/external-onlyoffice/personal/admin/Notes.docx?fileId=a%24b%212'

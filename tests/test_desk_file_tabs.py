@@ -545,7 +545,7 @@ class DeskGlue(unittest.TestCase):
         self.assertNotIn("'all'", MODEL)
 
     def test_the_row_shows_whenever_drive_is_in_front(self):
-        self.assertIn("const o=owners.get(front),on=!!o&&body.classList.contains('ph-active')===!!front;row.hidden=!on;body.classList.toggle('ph-filetabs-on',on);", SHARED)
+        self.assertIn("const o=owners.get(front),on=!!o&&(!o.row||o.row())&&body.classList.contains('ph-active')===!!front;row.hidden=!on;body.classList.toggle('ph-filetabs-on',on);", SHARED)
         self.assertIn('.ph-filetabs-on #ph-frames{top:calc(var(--ph-bar) + var(--ph-tabs))}', PAGE)
         self.assertIn('<div id="ph-filetabs" role="tablist" aria-label="Open files" hidden></div>', PAGE)
 
@@ -555,7 +555,7 @@ class DeskGlue(unittest.TestCase):
         # P369: the shared row is made before the deep links show an application, and an application that registers
         # its tabs later is painted at once
         self.assertLess(SCRIPT.index('var deskTabs=null;'), SCRIPT.index('/* Deep links.'))
-        self.assertIn("deskTabs={add(id,o){owners.set(id,o);paint(false);}", SHARED)
+        self.assertIn("deskTabs={menu:openMenu,add(id,o){owners.set(id,o);paint(false);}", SHARED)
 
     def test_the_desk_shows_files_through_its_one_show(self):
         self.assertIn("else{if(!(deskTabs&&deskTabs.holds(id)))frameFor(id);", SCRIPT)
@@ -666,9 +666,9 @@ class Setting(unittest.TestCase):
 
     def test_default_and_range(self):
         tabs = load_file_tabs()
-        self.assertEqual({k: v[:3] for k, v in tabs.SETTINGS.items()}, {'files_open_max': (8, 2, 12)})
-        self.assertEqual(tabs.settings(), {'files_open_max': 8})
-        self.assertEqual(load_file_tabs(broken=True).settings(), {'files_open_max': 8})
+        self.assertEqual({k: v[:3] for k, v in tabs.SETTINGS.items()}, {'files_open_max': (8, 2, 12), 'erp_tabs_max': (8, 2, 12)})
+        self.assertEqual(tabs.settings(), {'files_open_max': 8, 'erp_tabs_max': 8})
+        self.assertEqual(load_file_tabs(broken=True).settings(), {'files_open_max': 8, 'erp_tabs_max': 8})
 
     def test_a_save_out_of_range_or_not_a_number_is_refused_with_its_code(self):
         tabs = load_file_tabs()
@@ -683,9 +683,9 @@ class Setting(unittest.TestCase):
             self.assertEqual(caught.exception.code, code, value)
 
     def test_a_stored_value_out_of_range_falls_back_to_the_default(self):
-        self.assertEqual(load_file_tabs({'files_open_max': 6}).settings(), {'files_open_max': 6})
-        self.assertEqual(load_file_tabs({'files_open_max': 40}).settings(), {'files_open_max': 8})
-        self.assertEqual(load_file_tabs({'files_open_max': 'x'}).settings(), {'files_open_max': 8})
+        self.assertEqual(load_file_tabs({'files_open_max': 6}).settings(), {'files_open_max': 6, 'erp_tabs_max': 8})
+        self.assertEqual(load_file_tabs({'files_open_max': 40}).settings(), {'files_open_max': 8, 'erp_tabs_max': 8})
+        self.assertEqual(load_file_tabs({'files_open_max': 'x'}).settings(), {'files_open_max': 8, 'erp_tabs_max': 8})
 
     def test_the_settings_screen_checks_on_save_and_logs_changes(self):
         folder = ROOT / 'erpnext_drive_integrations/cloud_integrations/doctype/desk_file_tab_settings'
@@ -703,6 +703,6 @@ class Setting(unittest.TestCase):
     def test_the_setting_and_its_refusal_codes_are_in_the_readme_and_the_guide(self):
         for path in ('erpnext_drive_integrations/portal/README.md', 'docs/guides/desk-portal.md'):
             text = (ROOT / path).read_text(encoding='utf-8')
-            for word in ('files_open_max', 'Desk File Tab Settings', 'file_tabs_setting_out_of_range',
+            for word in ('files_open_max', 'erp_tabs_max', 'Desk File Tab Settings', 'file_tabs_setting_out_of_range',
                          'file_tabs_setting_not_a_number'):
                 self.assertIn(word, text, path)

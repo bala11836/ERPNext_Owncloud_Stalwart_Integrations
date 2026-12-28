@@ -587,6 +587,10 @@ class InABrowser(unittest.TestCase):
         self.status.update(address='100.64.0.7', full_name='Asha Rao')
         self.run_on(page, 3000)
         handed = lambda: [json.loads(x[3])['statement'] for x in self.local() if x[1].endswith('/localsend/statement') and x[0] == 'POST']
+        for _ in range(10):     # the helper's answer comes in real time; a busy computer is later than the page's clock
+            if handed():
+                break
+            self.run_on(page, 1000)
         self.assertEqual(handed(), ['S%042d' % 1])
         self.assertEqual([json.loads(x[3]) for x in self.asked if '.peer_statement' in x[1]], [{'address': '100.64.0.7'}])
         page.evaluate('AWAY=true')

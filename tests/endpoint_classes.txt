@@ -18,6 +18,8 @@ admin_record.api.report
 admin_record.api.switch
 cameras.api.authorize_stream
 cameras.api.day
+chat_rooms.desk_tabs.get
+chat_rooms.desk_tabs.save_chat
 custom_hr.administrators.add_user_permissions
 custom_hr.administrators.clear_user_permissions
 custom_hr.administrators.complete_app_setup

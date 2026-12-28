@@ -133,7 +133,8 @@ class Windows(OwnerSite):
         self.addCleanup(patch.stop)
 
     def asked(self, by=A):
-        return self.done(by, full_rights.ask, WHY)['case']
+        with mock.patch.object(computer_changes, 'require_admin_computer', return_value=(by, {})):
+            return self.done(by, full_rights.ask, WHY)['case']
 
     def opened(self, by=A):
         case = self.asked(by)
@@ -166,11 +167,12 @@ class Windows(OwnerSite):
     def test_who_may_ask_and_who_may_answer(self):
         self.act(PERSON)
         self.assertEqual(self.code(full_rights.ask, WHY), 'administrator_unknown')
-        self.act(A)
-        self.assertEqual(self.code(full_rights.ask, ' '), 'reason_needed')
-        case = self.asked()
-        self.act(A)
-        self.assertEqual(self.code(full_rights.ask, WHY), 'case_waits_already')
+        with mock.patch.object(computer_changes, 'require_admin_computer', return_value=(A, {})):
+            self.act(A)
+            self.assertEqual(self.code(full_rights.ask, ' '), 'reason_needed')
+            case = self.asked()
+            self.act(A)
+            self.assertEqual(self.code(full_rights.ask, WHY), 'case_waits_already')
         for user in (A, B, PERSON):
             self.act(user)
             self.assertEqual(self.code(full_rights.decide, case, True), 'owner_only', user)
@@ -697,6 +699,72 @@ class Windows(OwnerSite):
         with mock.patch.object(full_rights, 'standing', side_effect=standing):
             self.assertEqual(self.code(full_rights.decide, case, True), 'signin_unavailable')
         self.assertEqual(([kind for kind, _id, _m in self.service.calls], self.service.state['state']), (['open', 'close'], 'closed'))
+
+    def approve_without_an_answer(self, after):
+        """The sign-in service opens it and its answer is lost; `after`: what the service does from then on."""
+        case, call = self.asked(), self.service.call
+
+        def lose(method, path, data=None):
+            answer = call(method, path, data)
+            if 'kind=open' in path:
+                after()
+                raise signin_service.Unavailable('no answer')
+            return answer
+        said = []
+        self.act(OWNER)
+        with mock.patch.object(signin_service, '_client_call', side_effect=lose), \
+                mock.patch.object(presence, 'refuse', side_effect=lambda text, code, exc: said.append((text, code)) or (_ for _ in ()).throw(exc(code))), \
+                self.assertRaises(Exception):
+            full_rights.decide(case, True)
+        self.world.rollback()
+        self.assertEqual((said[0][1], self.row(case)['state']), ('signin_unavailable', 'Waiting'))
+        return case, said[0][0]
+
+    def test_an_answer_that_was_lost_says_only_what_is_known(self):
+        case, said = self.approve_without_an_answer(lambda: None)
+        self.assertEqual((said, self.service.state['state']), ('This did not work. Nothing was opened. Try again in a few minutes.', 'closed'), 'closed again, and looked')
+        self.act(OWNER, 'qr')
+        self.assertIsNone(full_rights.waiting()['waiting'][0]['line'])
+        self.done(A, full_rights.finish, case)
+        case, said = self.approve_without_an_answer(lambda: setattr(self.service, 'down', True))
+        unknown = "We could not check that Anna's full rights have ended. Call the person who runs the server."
+        self.assertEqual((said, self.service.state['state']), (unknown, 'open'))
+        self.act(OWNER, 'qr')
+        self.assertEqual(full_rights.waiting()['waiting'][0]['line'], unknown)
+        self.act(A)
+        self.assertEqual(self.code(full_rights.finish, case), 'signin_unavailable', 'taking it back says nothing untrue either')
+        self.service.down = False
+        self.tick()
+        self.assertEqual(self.service.state['state'], 'closed')
+        self.assertNotIn('notice_full_rights_unknown', self.codes(), 'the owner did say yes to it')
+        self.act(OWNER, 'qr')
+        self.assertIsNone(full_rights.waiting()['waiting'][0]['line'])
+
+    def test_a_lost_answer_hides_no_use(self):
+        self.approve_without_an_answer(lambda: setattr(self.service, 'down', True))
+        self.service.down = False
+        self.service.use()
+        self.tick()
+        self.assertEqual((self.service.state['state'], self.codes().count('notice_full_rights_unknown')), ('closed', 1))
+
+    def test_a_question_whose_answer_was_lost_is_taken_back_with_what_it_opened(self):
+        case, _said = self.approve_without_an_answer(lambda: setattr(self.service, 'down', True))
+        self.service.down = False
+        self.assertEqual(self.done(A, full_rights.finish, case)['state'], 'Ended')
+        self.assertEqual(self.service.state['state'], 'closed')
+
+    def test_asking_needs_the_own_computer(self):
+        for code in ('computer_only', 'sign_in_again'):
+            self.act(A)
+            with mock.patch.object(computer_changes, 'require_admin_computer', side_effect=fake.PermissionError(code)) as check, self.assertRaises(fake.PermissionError):
+                full_rights.ask(WHY)
+            check.assert_called_once_with()
+        self.assertEqual(self.world.committed['Full Rights Window'], {})
+        case = self.asked()
+        with mock.patch.object(computer_changes, 'require_admin_computer', side_effect=AssertionError('only asking')):
+            self.act(A)
+            self.assertEqual(len(full_rights.mine()['cases']), 1)
+            self.assertEqual(self.done(A, full_rights.finish, case)['state'], 'Ended')
 
     def test_an_early_end_that_fails_does_not_say_that_nothing_was_opened(self):
         case = self.opened()

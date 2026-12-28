@@ -2605,6 +2605,19 @@ class Windows(OwnerSite):
                 else:
                     self.assertEqual(window.read(case)['record_name'], 'SLIP-1')
 
+    def test_what_waits_is_read_at_the_own_computer_too(self):
+        from erpnext_drive_integrations.custom_hr import personal_api
+        case = self.asked()
+        for user in (HR, OWNER):
+            self.act(user)
+            with mock.patch.object(computer_changes, 'require_admin_computer', side_effect=fake.PermissionError('computer_only')) as check, \
+                    self.assertRaises(fake.PermissionError):
+                personal_api.waiting()
+            check.assert_called_once_with(heads=True, owner=True)
+        self.act(HR)
+        with mock.patch.object(computer_changes, 'require_admin_computer', return_value=(HR, {})):
+            self.assertEqual([row['name'] for row in personal_api.waiting()['waiting']], [case])
+
     def test_the_end_has_its_zone_and_the_seconds_left_and_the_record_its_person(self):
         self.world.committed['Employee']['EMP-1'] = {'employee_name': 'Some One'}
         case = self.asked()

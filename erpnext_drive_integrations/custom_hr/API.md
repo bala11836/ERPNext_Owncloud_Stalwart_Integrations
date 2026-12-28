@@ -3649,7 +3649,7 @@ the key phone (`computer_only`, `sign_in_again`); `finish` answers from anywhere
 | `mine` (GET) | | `cases`, newest first: the administrator's own questions and windows, with the fields above but `whose`, `person_is` and `may_end`, and those below |
 | `read` (POST, 120 an hour) | `case` | `code`, `case`, `record_type`, `record_name`, `whose` (the person's name; null for several people or somebody unknown), `until`, `left_s`, `fields`: each `label` with `value`, or with `rows` for a table. No files, pictures or passwords. Every read is written down, and the first one tells the person |
 | `finish` (POST) | `case` | `code`, `case`, `state`. The question is taken back, or the record closes |
-| `waiting` (GET) | | as `owner_data_list` without `code`, for the owner or an HR Head |
+| `waiting` (GET) | | as `owner_data_list` without `code`, for the owner or an HR Head, on the own computer signed in with the key phone |
 | `question` (POST, 30 an hour) | `case` | the yes of who answers it as a QR code, as `computer_change_start`; `computer_only`, `sign_in_again` |
 
 | Field of `mine` | What it is |
@@ -4273,8 +4273,8 @@ The page `/full-rights`; [guide](../../docs/guides/full-rights.md). `texts`: the
 | Call (`custom_hr.full_rights_api.`) | Who | Answer |
 |:--|:--|:--|
 | `mine` (GET) | administrator | `cases` (newest first; `state`, `reason`, `line`: the sentence for it or null, `left_s`: seconds left once it is in use), `address`: where an approved one is opened, `texts` |
-| `ask` (POST: `reason`) | administrator | `case` |
-| `waiting` (GET) | owner | `waiting` (with `question`), `open` (with `line`, `left_s`), each with `own`: whether it is their own; `ended`, `minutes`, `texts` |
+| `ask` (POST: `reason`) | administrator, on the own computer signed in with the key phone | `case` |
+| `waiting` (GET) | owner | `waiting` (with `question`; `line`: null, or that nobody could check whether an approval without an answer opened them), `open` (with `line`, `left_s`), each with `own`: whether it is their own; `ended`, `minutes`, `texts` |
 | `question` (POST: `case`) | owner, on the own computer signed in with the key phone | the QR code, as the other changes from a computer; `computer_change_status` and `computer_change_cancel` follow it |
 | `finish` (POST: `case`) | that administrator or the owner | `state`: `Ended`, or `Refused` when the owner ended somebody else's question |
 

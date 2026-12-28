@@ -11,7 +11,7 @@ from erpnext_drive_integrations.custom_hr.owner_api import _once
 @frappe.whitelist(methods=['POST'])
 @limited(20, 'POST')
 def ask(reason):
-    """An administrator asks for full rights. Refusals: administrator_unknown, reason_needed, case_waits_already."""
+    """An administrator asks for full rights, on their own computer. Refusals: administrator_unknown, computer_only, sign_in_again, not_allowed, reason_needed, case_waits_already."""
     return full_rights.ask(reason)
 
 

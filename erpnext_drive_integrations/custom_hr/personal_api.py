@@ -40,7 +40,10 @@ def finish(case):
 
 @frappe.whitelist(methods=['GET'])
 def waiting():
-    """For the owner or an HR Head at a computer. Refusals: owner_only, administrator_no_approval."""
+    """For the owner or an HR Head on their own computer, signed in there with the key phone. Refusals: computer_only, sign_in_again, not_allowed,
+    owner_only, administrator_no_approval."""
+    from erpnext_drive_integrations.custom_hr import computer_changes
+    computer_changes.require_admin_computer(heads=True, owner=True)
     return personal_window.waiting()
 
 

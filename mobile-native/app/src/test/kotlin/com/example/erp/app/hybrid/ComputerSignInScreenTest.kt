@@ -6,14 +6,6 @@ import android.content.pm.PackageManager
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.material3.Text
-import androidx.compose.runtime.CompositionLocalProvider
-import androidx.compose.ui.geometry.Rect
-import androidx.compose.ui.hapticfeedback.HapticFeedback
-import androidx.compose.ui.hapticfeedback.HapticFeedbackType
-import androidx.compose.ui.platform.LocalHapticFeedback
-import androidx.compose.ui.platform.LocalTextToolbar
-import androidx.compose.ui.platform.TextToolbar
-import androidx.compose.ui.platform.TextToolbarStatus
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.assertHasNoClickAction
 import androidx.compose.ui.test.assertHeightIsAtLeast
@@ -39,6 +31,7 @@ import com.example.erp.core.hybrid.Hybrid
 import com.example.erp.core.hybrid.HybridWords
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
@@ -135,41 +128,29 @@ class ComputerSignInScreenTest {
     }
 
     /**
-     * A long press selects nothing: no menu with Android's own "Copy" and not the short buzz of a selection. The menu alone
-     * would prove little (Compose's newer menu does not use [LocalTextToolbar]), so a text that can be selected stands beside it as the check.
+     * A long press copies nothing, and the name is no text that can be selected: Compose builds a text inside a
+     * [SelectionContainer], however far outside it stands, from other parts than a plain one. Both kinds stand beside the
+     * name, so the test shows that it sees the difference. The selectable one is not pressed: a real selection opens
+     * Android's own magnifier and menu, which the played phone has only in part.
      */
     @Test
     fun p383TheNameIsNoButtonAndALongPressDoesNothing() {
-        val selected = mutableListOf<String>()
-        val toolbar = object : TextToolbar {
-            override val status = TextToolbarStatus.Hidden
-            override fun hide() = Unit
-            override fun showMenu(rect: Rect, onCopyRequested: (() -> Unit)?, onPasteRequested: (() -> Unit)?, onCutRequested: (() -> Unit)?, onSelectAllRequested: (() -> Unit)?) {
-                selected += "menu"
-            }
-        }
-        val buzz = object : HapticFeedback {
-            override fun performHapticFeedback(hapticFeedbackType: HapticFeedbackType) {
-                selected += "buzz"
-            }
-        }
         compose.setContent {
             ErpTheme(Palettes.LIGHT) {
-                CompositionLocalProvider(LocalTextToolbar provides toolbar, LocalHapticFeedback provides buzz) {
-                    Column {
-                        SelectionContainer { Text("Selectable") }
-                        ComputerSignInScreen(scope, name, reader(code), Pretend().parts)
-                    }
+                Column {
+                    SelectionContainer { Column { Text("Selectable") } }
+                    Text("Plain")
+                    ComputerSignInScreen(scope, name, reader(code), Pretend().parts)
                 }
             }
         }
+        fun parts(text: String) = compose.onNodeWithText(text).fetchSemanticsNode().layoutInfo.getModifierInfo().map { it.modifier.javaClass.name }
+        assertNotEquals("this check sees a text that can be selected", parts("Plain"), parts("Selectable"))
+        assertEquals("the name cannot be selected", parts("Plain"), parts(name))
         compose.onNodeWithText(name).performScrollTo().assertHasNoClickAction().performTouchInput { longClick() }
         compose.waitForIdle()
-        assertEquals(emptyList<String>(), selected)
         assertNull(clipboard.primaryClip)
-        compose.onNodeWithText("Selectable").performTouchInput { longClick() }
-        compose.waitForIdle()
-        assertTrue("this check sees a selection", selected.isNotEmpty())
+        compose.onNodeWithText(name).assertIsDisplayed()
     }
 
     /** "Copied." is said of the name that was copied: with another name on the card it is gone. */

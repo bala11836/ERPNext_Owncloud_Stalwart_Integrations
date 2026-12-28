@@ -37,7 +37,7 @@ When a phone is lost or stolen, a person is suspected of misuse, or a leaver mus
    (P198); when it **failed** because the sign-in service or chat did not answer, the system goes on asking for a day. The admin also gets a critical alert when a
    step failed. When it says "Not done: this person's phone may still send waiting work. Block the person again.", do
    just that: a send-only token is left (point 5), and the sign-in service cannot end it.
-   When the step phone key **failed** with `mark_not_kept`, the key is suspended, but the block's own mark is missing: block the person again.
+   When the step phone key **failed** with `mark_not_kept`, the key is suspended, but the block's own mark is missing: block the person again. The alert says "Block not finished. Block again."
 4. Tell the person's project manager and HR.
 5. A lost or stolen phone may still hold entries made before it was lost and a send-only token that sends them while
    the phone is locked (owner, 6 December 2026; the guide's "Sending while the phone is locked"). Ending the

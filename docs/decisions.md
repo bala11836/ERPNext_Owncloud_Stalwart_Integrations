@@ -14,6 +14,19 @@ discussion that led to a decision is not repeated here.
 - **Way back:** if an update changes ONLYOFFICE's code, the correction stays out by itself, the start log says so, and the editor works as they made it.
 - **Where:** guide `docs/guides/office-editor.md`; `integrations/onlyoffice/patch_sdkjs.py`; register OFFICE-14.
 
+### Thin clients and Windows PCs report their faults by themselves (owner, 28 December 2026, P198)
+
+- **Decided (owner):** "build a feature for tc and wc to send logs automatically when something unusual happens. also build a mechanism they're
+  analyzed and sent for admin review".
+- **What goes** (design): codes, numbers and cleaned technical lines; never a text, address, file name or person's name. From Guest only that it hung.
+- **What the ERP does** (design): one numbered problem for each kind of fault, and an alert to the administrators when it is serious: three PCs in an
+  hour, for a failed update in a day, or one PC whose screen freezes three times in a day. Logs stay 30 days (a setting, 7 to 90); number, kind, PC and time 400 days.
+- **The client asks its pages itself** whether they answer: the browser engine's own notice does not come for them.
+- **Alternative:** reading the logs on a PC when somebody complains: too late, and it needs a way into the PC.
+- **State:** server and Windows client built; the thin client's part is not. On no site yet. The administrators' words are not agreed.
+- **Where:** guide `docs/guides/fault-logs.md`; `erpnext_drive_integrations/fault_logs/`; `integrations/desktop-client/CONTRACT.md`, section 23; switch
+  `cloud_features.fault_logs`.
+
 ### Sign in with the passkey at once, without typing the mail address (owner, 28 December 2026, P28, P198)
 
 - **Decided (owner):** "A it is": the sign-in page asks for the passkey by itself, with the QR code for the phone. "Use email instead" stays for whoever
@@ -341,8 +354,11 @@ Repairs inside what the owner had already decided ("24 hour wait", "the old phon
 An administrator, never the person themselves, lets a blocked person in again from the key phone, with a reason and only with signal. Only the blocks
 that were shown end; a newer one stays. HR's suspension stays. When the sign-in service does not answer, the block stands. While a block stands, a job
 every five minutes keeps the key suspended. The command on the server stays as the last way.
+The sentences of the rare answers and of the two alerts ("Block not finished. Block again.", "Unblock not finished. Do it again.") are agreed by the
+owner, 29 December 2026.
 
-**Replaces:** letting somebody in again only by a command on the server. Guide: `docs/guides/device-and-presence.md`; steps: `docs/sop/block-a-person-now.md`.
+- **Replaces:** letting somebody in again only by a command on the server.
+- **Where:** `custom_hr/admin_tools.py`; guide `docs/guides/device-and-presence.md`; steps `docs/sop/block-a-person-now.md`.
 
 ### Tabs for ERP pages, chat projects and rooms, and mailboxes (owner, 22 and 28 December 2026, P369 steps 3 to 5)
 

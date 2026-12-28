@@ -234,7 +234,9 @@ class AdminTools(gates.Site):
             self.assertEqual('suspend' in [c[0] for c in self.calls], flag != 'suspend_error', 'the key is suspended also without a mark')
             self.assertEqual(len(fake.db.marks), flag != 'mark_error', 'and the mark is there also without the key step')
             self.assertEqual(self.alerts[-1][1], 'critical')
-            self.assertIn(step if step != 'face_phones' else 'face_phones', self.alerts[-1][2])
+            said = self.alerts[-1][2]
+            self.assertIn('Block not finished. Block again.' if flag == 'mark_error' else step, said)
+            self.assertEqual('by hand' in said, flag != 'mark_error', 'a missing mark cannot be written at the sign-in service')
 
     def test_the_sessions_end_here_even_when_the_sign_in_service_is_down(self):
         self.end_error = True
@@ -594,10 +596,10 @@ class AdminTools(gates.Site):
             self.assertIn(send(block), ('phone_only', 'signature_needed'), claim)
         self.assertEqual((self.standing(), self.open, self.told, self.records, self.log.rows), (['M-1'], False, [], [], {}))
 
-    def test_the_not_yet_agreed_texts_stand_in_one_place(self):
+    def test_the_agreed_texts_stand_in_one_place(self):
         self.assertEqual(set(admin_tools.UNBLOCK_TEXTS), {'nothing_to_do', 'newer_block', 'own_request', 'admin_paused', 'signin_service_error'})
         source = Path(admin_tools.__file__).read_text(encoding='utf-8')
-        for text in admin_tools.UNBLOCK_TEXTS.values():
+        for text in (admin_tools.MARK_MISSING, *admin_tools.UNBLOCK_TEXTS.values()):
             self.assertEqual(source.count(text), 1, text)
 
     def test_nothing_is_sent_when_the_person_is_already_unblocked(self):

@@ -689,7 +689,7 @@ so both windows show the same.
 | --- | --- |
 | Ctrl + the key above Tab, let go at once | The last two applications change places at once, no popup |
 | The same with Ctrl held | The applications' popup, above the middle of the screen |
-| Ctrl+Tab, quick or held | The same with the tabs of the application in front, the most recently used first; the popup below the middle. In the Windows client's Browser: its tabs |
+| Ctrl+Tab, quick or held | The same with the tabs of the application in front, the most recently used first; the popup below the middle, its tabs side by side as tiles like the applications (the application's picture, the name beneath in up to two lines). In the Windows client's Browser: its tabs |
 | In a popup, Ctrl held | The same key or the arrows move; Enter or a click opens; letting go of Ctrl opens the marked one; Escape or a click beside it closes it |
 | Enter or Escape held down | The page that comes in front gets nothing of it: it has the keyboard when the key is let go, however long that takes. Where the release may never be seen (the key was pressed in the small window over a thin client's Browser, or a program told it), 1.2 seconds without a repeat end it; a new press in a box or menu of the Desk ends it at once and counts. Our own pages also do nothing at an Enter that was pressed elsewhere and is still down (`deskPopped` in the shared block of keys) |
 | An arrow, Enter, Tab or Escape right after the popup's key, before the Desk has the keyboard | Never for the page behind: the arrows and Escape are for the popup, Enter and Tab do nothing. The page has them again when nothing opened (`keys-free`), or after 1.5 seconds |
@@ -707,6 +707,7 @@ so both windows show the same.
 | Rule | Who decided, why |
 | --- | --- |
 | A quick press swaps without a popup; arrows and Enter; Ctrl+Tab the same; two places on the screen | Owner, 28 December 2026: "its taking so much time and its failing its purpose" |
+| The tabs side by side, like the applications | Owner, 29 December 2026: "make it look like how ctrl+` shows"; replaces the list of 28 December |
 | No flip to the Desk over the Browser | Owner, 28 December 2026: "a bit surprising and unpolished" |
 | ~~About in three parts~~, no Close button, "Commands" goes, "Shortcuts" comes | Owner, 28 December 2026 |
 | About: ERPNext stands under "Frappe applications", the client's version beneath our own name; the part at the top is gone | Owner, 29 December 2026; replaces "1st will show erpnext ver & wc ver" of 28 December |

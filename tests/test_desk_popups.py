@@ -25,7 +25,7 @@ class Popups(shared.Browser):
             page.evaluate('n=>ON.key(n)', name)
 
     def marked(self, page, box=APPS):
-        return page.locator(box + ' [aria-selected=true]').inner_text()
+        return page.locator(box + ' [aria-selected=true]' + (' span' if box == TABS else '')).inner_text()
 
     def open_two(self, page):
         page.evaluate("document.querySelector('[data-app-id=drive]').click();document.querySelector('[data-app-id=erpnext]').click()")
@@ -119,6 +119,20 @@ class Popups(shared.Browser):
         box = page.locator(APPS).bounding_box()
         self.assertTrue(box['y'] >= 0 and box['y'] + box['height'] <= 400, 'above the middle')
 
+    def test_many_tabs_stand_in_rows_and_long_names_in_two_lines(self):
+        page = self.desk()
+        page.evaluate("document.querySelector('[data-app-id=admin]').click()")
+        self.settle(page)
+        self.tell(page, 'tab-next')
+        self.run_on(page, 300)
+        page.evaluate("(()=>{const b=document.getElementById('ph-tabswitch'),one=b.firstElementChild;for(let i=0;i<14;i++){const c=one.cloneNode(true);"
+                      "c.id='x'+i;c.setAttribute('aria-selected','false');c.querySelector('span').textContent='Quotation for the new bridge at the river, second version '+i;b.append(c);}})()")
+        tiles = [t.bounding_box() for t in page.locator(TABS + ' button').all()]
+        box, name = page.locator(TABS).bounding_box(), page.locator(TABS + ' button span').last.bounding_box()
+        self.assertGreater(len({t['y'] for t in tiles}), 1, 'a new row when one is full')
+        self.assertTrue(box['x'] >= 0 and box['x'] + box['width'] <= page.viewport_size['width'] and box['y'] + box['height'] <= page.viewport_size['height'])
+        self.assertTrue(24 <= name['height'] <= 40, 'two lines, no third')
+
     def test_a_click_opens(self):
         page = self.desk()
         self.open_two(page)
@@ -139,7 +153,10 @@ class Popups(shared.Browser):
         page.clock.run_for(1000)
         self.tell(page, 'tab-next')
         self.run_on(page, 300)
-        self.assertEqual(page.locator(TABS + ' button').all_inner_texts(), ['Admin', 'Devices', 'Alerts'])
+        self.assertEqual(page.locator(TABS + ' button span').all_inner_texts(), ['Admin', 'Devices', 'Alerts'])
+        tiles = [t.bounding_box() for t in page.locator(TABS + ' button').all()]
+        self.assertEqual((len({t['y'] for t in tiles}), sorted(t['x'] for t in tiles)), (1, [t['x'] for t in tiles]), 'side by side, like the applications')
+        self.assertEqual(page.locator(TABS + ' button>:first-child:is(svg,img,i)').count(), 3, 'each with a picture')
         self.assertEqual(self.marked(page, TABS), 'Devices')
         self.assertGreaterEqual(page.locator(TABS).bounding_box()['y'], 400, 'below the middle')
         self.tell(page, 'down')

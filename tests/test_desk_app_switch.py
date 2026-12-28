@@ -136,13 +136,12 @@ class SwitchGlue(unittest.TestCase):
 
     def test_the_strip_names_and_icons_as_text_and_copies(self):
         self.assertIn("const nameOf=id=>id==='web'?'Browser':id==='calc'?'Calculator':id==='user'?'User':(manifest.get(id)?.name||id);", SWITCH)
-        self.assertIn("name.textContent=nameOf(id);", SWITCH)
+        self.assertIn("name.textContent=kind==='tab'?(tabs.find(t=>t.key===id)||{}).label||'':nameOf(id);", SWITCH)
         self.assertIn("el.setAttribute('aria-selected',String(i===st.at));", SWITCH)
         self.assertIn('return own.cloneNode(true);', SWITCH)
         self.assertNotIn('innerHTML', SWITCH)
         self.assertIn('<div id="ph-switcher" role="listbox" aria-label="Applications" hidden></div>', PAGE)
-        self.assertIn('#ph-switcher{bottom:52%;', PAGE)
-        self.assertIn('#ph-tabswitch{top:52%;', PAGE)
+        self.assertIn('#ph-switcher{bottom:52%}#ph-tabswitch{top:52%}', PAGE)
 
     def test_the_most_recent_follows_the_desks_one_show(self):
         self.assertIn("appShown.push(id=>{current=manifest.has(id)?id:'';switcher.used(current);});", SWITCH)

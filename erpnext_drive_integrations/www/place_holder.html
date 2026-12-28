@@ -92,15 +92,15 @@ dialog.ph-dialog::backdrop{background:#10264055}dialog.ph-dialog h2{margin:0 0 1
 /* The two popups of the keys: the applications (Ctrl + the key above Tab) above the middle of the screen, the tabs of the one in
    front (Ctrl+Tab) below it (owner, 28 December 2026). Never both. */
 #ph-switcher,#ph-tabswitch{position:fixed;left:50%;transform:translateX(-50%);z-index:2147483002;display:flex;gap:8px;max-height:44dvh;padding:14px;overflow:auto;border:1px solid var(--ph-line);border-radius:14px;background:var(--ph-card);color:var(--ph-fg);box-shadow:0 18px 60px #10264055;outline:none}
-#ph-switcher{bottom:52%;flex-wrap:wrap;justify-content:center;width:max-content;max-width:min(92vw,960px)}#ph-tabswitch{top:52%;flex-direction:column;gap:4px;width:max-content;min-width:240px;max-width:min(92vw,520px)}
-#ph-tabswitch button{flex:none;padding:8px 12px;border:2px solid transparent;border-radius:8px;background:transparent;color:inherit;text-align:left}#ph-tabswitch button[aria-selected=true]{border-color:var(--ph-accent);background:var(--ph-hover)}#ph-tabswitch span{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+#ph-switcher,#ph-tabswitch{flex-wrap:wrap;justify-content:center;width:max-content;max-width:min(92vw,960px)}#ph-switcher{bottom:52%}#ph-tabswitch{top:52%}
 /* The Desk's page above an outside website (the Windows client, "over-web"): only the bar and the open box are drawn. */
 :root:has(>.ph-over){background:transparent!important}.ph-over{background:transparent!important}.ph-over>:not(#ph-top,#ph-keys,#ph-switcher,#ph-tabswitch,#ph-commands,#ph-user-menu,#ph-about,#ph-shortcuts),.ph-over~#ph-name{visibility:hidden!important}
-#ph-switcher button{display:flex;flex-direction:column;align-items:center;gap:6px;width:96px;padding:10px 6px;border:2px solid transparent;border-radius:10px;background:transparent;color:inherit}
-#ph-switcher button[aria-selected=true]{border-color:var(--ph-accent);background:var(--ph-hover)}
-#ph-switcher svg,#ph-switcher img,#ph-switcher i{width:32px;height:32px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round;object-fit:contain;filter:none}
-#ph-switcher i{display:grid;place-items:center;font:600 18px/1 system-ui,sans-serif;font-style:normal;border-radius:8px;background:var(--ph-hover)}
+#ph-switcher button,#ph-tabswitch button{display:flex;flex-direction:column;align-items:center;gap:6px;width:96px;padding:10px 6px;border:2px solid transparent;border-radius:10px;background:transparent;color:inherit}
+#ph-tabswitch button{width:140px}#ph-switcher button[aria-selected=true],#ph-tabswitch button[aria-selected=true]{border-color:var(--ph-accent);background:var(--ph-hover)}
+#ph-switcher svg,#ph-switcher img,#ph-switcher i,#ph-tabswitch svg,#ph-tabswitch img,#ph-tabswitch i{flex:none;width:32px;height:32px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round;object-fit:contain;filter:none}
+#ph-switcher i,#ph-tabswitch i{display:grid;place-items:center;font:600 18px/1 system-ui,sans-serif;font-style:normal;border-radius:8px;background:var(--ph-hover)}
 #ph-switcher span{max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:12px}
+#ph-tabswitch span{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;max-width:100%;overflow:hidden;overflow-wrap:anywhere;text-align:center;font-size:12px}
 /* P198, third build: the command box. */
 #ph-commands{width:min(520px,calc(100vw - 32px));margin-top:12vh;padding:12px}#ph-cmd-find{width:100%;padding:10px 12px;border:1px solid var(--ph-line);border-radius:8px;background:var(--ph-card);color:inherit;font:inherit}#ph-cmd-list{max-height:min(50dvh,420px);margin-top:8px;overflow:auto}#ph-cmd-list .ph-row{display:flex;justify-content:space-between;gap:12px;width:100%}#ph-cmd-list .ph-row[aria-selected=true]{background:var(--ph-hover);box-shadow:inset 3px 0 0 var(--ph-accent)}#ph-cmd-list small{color:var(--ph-muted)}#ph-cmd-list .ph-row span{min-width:0;overflow-wrap:anywhere}#ph-cmd-none:empty{display:none}#ph-commands #ph-cmd-none{padding:10px 12px;color:var(--ph-muted)}
 #ph-user-menu .ph-tc{margin:0;padding:6px 8px 0;color:var(--ph-muted);font-size:12px}
@@ -982,7 +982,7 @@ webForSwitch.shown=()=>switcher.used('web');webForSwitch.refocus=()=>focusFront(
    {source:'cloud-desk-keys',type:'key',key}) or in the Windows client itself (its event "key"). A question that waits
    for an answer keeps the keys. "none": F5 and the other reload keys, Ctrl+N and Alt+F4 do nothing. */
 const gate=keyGate(()=>Date.now()),asks=()=>[...document.querySelectorAll('dialog[open]')].some(d=>d.id!=='ph-calc'&&d.id!=='ph-commands');
-let upAt=0,told=false,kind='',tabs=[],tabPick=null;
+let upAt=0,told=false,kind='',tabs=[],tabPick=null,tabApp='';
 /* One popup at a time (owner, 28 December 2026): kind says which is open, 'app' or 'tab'. */
 const tabBox=$('ph-tabswitch'),boxNow=()=>kind==='tab'?tabBox:kind==='app'?box:null,pickNow=()=>kind==='tab'?tabPick:switcher;
 function focusFront(){if(!current||webFront())return;if(deskTabs&&deskTabs.holds(current))deskTabs.paint(true);else giveFocus(frames.get(current));}
@@ -1030,17 +1030,19 @@ deskKeys.thin=name=>{let counts=name==='app-next'&&!hostCan('over-1228');
  else if((name==='commands'||name==='home')&&!webFront())webForSwitch.seen?.();
  const took=deskKeys.host(name);fromBrowser=false;if(took&&name==='commands')deskKeys.typedDue?.();if(took&&counts)waits.push(Date.now());};
 const nameOf=id=>id==='web'?'Browser':id==='calc'?'Calculator':id==='user'?'User':(manifest.get(id)?.name||id);
-const PERSON=[['circle',{cx:'12',cy:'8',r:'4'}],['path',{d:'M4 21a8 8 0 0 1 16 0'}]];
-const iconOf=id=>{if(id==='user'){const NS='http://www.w3.org/2000/svg',svg=document.createElementNS(NS,'svg');svg.setAttribute('viewBox','0 0 24 24');svg.setAttribute('aria-hidden','true');for(const[tag,attrs]of PERSON){const el=document.createElementNS(NS,tag);for(const[k,v]of Object.entries(attrs))el.setAttribute(k,v);svg.append(el);}return svg;}
+const PERSON=[['circle',{cx:'12',cy:'8',r:'4'}],['path',{d:'M4 21a8 8 0 0 1 16 0'}]],HOUSE=[['path',{d:'M3 11l9-8 9 8'}],['path',{d:'M5 9.5V21h14V9.5'}],['path',{d:'M10 21v-6h4v6'}]];
+const iconOf=id=>{if(id==='user'||!id){const NS='http://www.w3.org/2000/svg',svg=document.createElementNS(NS,'svg');svg.setAttribute('viewBox','0 0 24 24');svg.setAttribute('aria-hidden','true');for(const[tag,attrs]of id?PERSON:HOUSE){const el=document.createElementNS(NS,tag);for(const[k,v]of Object.entries(attrs))el.setAttribute(k,v);svg.append(el);}return svg;}
  const q=CSS.escape(id),own=id==='web'?$('ph-web')?.querySelector('svg'):id==='calc'?$('ph-calc-open')?.querySelector('svg'):(strip.querySelector('[data-app-id="'+q+'"] svg, [data-app-id="'+q+'"] img')||$('ph-status').querySelector('[data-status="'+q+'"] svg'));if(own)return own.cloneNode(true);const i=document.createElement('i');i.setAttribute('aria-hidden','true');i.textContent=(nameOf(id).trim()[0]||'?').toUpperCase();return i;};
 function paintSwitch(){const b=boxNow(),st=b&&pickNow().open;for(const x of[box,tabBox])if(x!==b||!st){x.hidden=true;x.removeAttribute('aria-activedescendant');x.replaceChildren();}if(!st)return;
  b.replaceChildren(...st.list.map((id,i)=>{const el=document.createElement('button'),name=document.createElement('span');el.type='button';el.id='ph-switch-'+i;el.setAttribute('role','option');el.setAttribute('aria-selected',String(i===st.at));el.tabIndex=-1;
-  if(kind==='tab')name.textContent=(tabs.find(t=>t.key===id)||{}).label||'';else{name.textContent=nameOf(id);el.append(iconOf(id));}el.append(name);
+  name.textContent=kind==='tab'?(tabs.find(t=>t.key===id)||{}).label||'':nameOf(id);
+  /* the tabs of one application all have its picture; Home has a house */
+  el.append(iconOf(kind==='tab'?tabApp:id),name);
   el.addEventListener('pointerdown',e=>{e.preventDefault();pickNow().pick(i);finishSwitch();});return el;}));
  b.setAttribute('aria-activedescendant','ph-switch-'+st.at);b.tabIndex=-1;b.hidden=false;b.focus({preventScroll:true});b.children[st.at].scrollIntoView({block:'nearest'});}
-/* The arrows, with Ctrl still held: one on or back; up and down move by a row where the applications stand in rows. */
+/* The arrows, with Ctrl still held: one on or back; up and down move by a row where the tiles stand in rows. */
 function moveSwitch(key){const st=pickNow().open,n=st.list.length,d=key==='ArrowLeft'||key==='ArrowUp'?-1:1,all=[...boxNow().children].map(x=>x.getBoundingClientRect()),rows=[...new Set(all.map(r=>r.top))];let to=(st.at+d+n)%n;clearTimeout(later);
- if(kind==='app'&&rows.length>1&&(key==='ArrowUp'||key==='ArrowDown')){const me=all[st.at],top=rows[(rows.indexOf(me.top)+d+rows.length)%rows.length],far=i=>Math.abs(all[i].left-me.left);to=all.map((_,i)=>i).filter(i=>all[i].top===top).sort((a,b)=>far(a)-far(b))[0];}
+ if(rows.length>1&&(key==='ArrowUp'||key==='ArrowDown')){const me=all[st.at],top=rows[(rows.indexOf(me.top)+d+rows.length)%rows.length],far=i=>Math.abs(all[i].left-me.left);to=all.map((_,i)=>i).filter(i=>all[i].top===top).sort((a,b)=>far(a)-far(b))[0];}
  pickNow().pick(to);paintSwitch();}
 function inPopup(key,byHost){if(!kind)return;clearTimeout(idle);if(key==='Escape'){holdOn(key,byHost);cancelSwitch();focusFront();}else if(key==='Enter'){holdOn(key,byHost);finishSwitch();}else moveSwitch(key);}
 /* A key that reaches this page while the browser was in front: the thin client switched away from it. Where the Desk can lie over the
@@ -1048,7 +1050,7 @@ function inPopup(key,byHost){if(!kind)return;clearTimeout(idle);if(key==='Escape
 function fromWeb(){if(!webFront())return false;if(webForSwitch.lays&&webForSwitch.lays()){switcher.used('web');return true;}if(webForSwitch.leave)webForSwitch.leave();switcher.used('web');afterWeb=true;return true;}
 function stepSwitch(back,from){let came=fromWeb();if(!came&&fromBrowser){came=true;switcher.used('web');afterWeb=true;}const at=came?'web':front();known();const opening=!kind;if(!switcher.step(back,at))return;kind='app';stepped(opening,from);}
 /* Ctrl+Tab: the tabs of the application in front; the browser's come from the Windows client. */
-function stepTabs(back,from){const opening=!kind;if(opening){const l=webFront()?webForSwitch.tabs&&webForSwitch.tabs():deskTabs&&deskTabs.now();if(!l)return;tabs=l.tabs;tabPick=l.pick;}if(!tabPick.step(back,(tabs.find(t=>t.current)||{}).key))return;kind='tab';stepped(opening,from);}
+function stepTabs(back,from){const opening=!kind;if(opening){const web=webFront(),l=web?webForSwitch.tabs&&webForSwitch.tabs():deskTabs&&deskTabs.now();if(!l)return;tabs=l.tabs;tabPick=l.pick;tabApp=web?'web':current;}if(!tabPick.step(back,(tabs.find(t=>t.current)||{}).key))return;kind='tab';stepped(opening,from);}
 function stepped(opening,from){clearTimeout(later);clearTimeout(idle);
  /* a quick press swaps without the popup flashing up */
  if(opening){endHold();closePops();takeKeys();later=setTimeout(paintSwitch,150);}else paintSwitch();

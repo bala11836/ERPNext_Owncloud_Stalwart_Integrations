@@ -82,9 +82,23 @@ sealed interface Enrolled {
 
 /**
  * `face_people` for the person's sites: the workers, or null when not readable; [off]: an older server's `face_off`;
- * [retry]: not read for the connection or a server failure, so read again by itself (b42, Recovery R13), never a refusal.
+ * [unread]: why there is no list (null: it was read, or its answer could not be understood).
  */
-data class People(val list: List<FacePerson>?, val off: Boolean = false, val retry: Boolean = false)
+data class People(val list: List<FacePerson>?, val off: Boolean = false, val unread: Unread? = null)
+
+/**
+ * A reading of the faces page that failed: [why], and [retry]: for the connection or a server failure, so read again by
+ * itself (b42, Recovery R13), never a refusal.
+ */
+data class Unread(val why: Why, val retry: Boolean) {
+    /** What the page says: [what] could not be loaded, and why. Only no connection asks for signal. */
+    fun sentence(what: String): String = "$what ${if (why == Why.NO_CONNECTION) FaceRegistration.NEEDS_SERVER else why.sentence}"
+
+    companion object {
+        /** An answer came that could not be understood. */
+        val ANSWER = Unread(Why.UNREADABLE, retry = false)
+    }
+}
 
 /** A face save that got no final answer: sent again exactly, under its own request ID, only by "Send again" (R4). */
 data class Unanswered(val method: String, val employee: String, val args: Map<String, String?>)
@@ -125,7 +139,8 @@ object FaceRegistration {
     const val REGISTERED = "Registered."
     const val OWN_FACE = "You cannot register your own face. HR registers it."
     const val AFTER_DELETION = "This worker's face was deleted. Only HR or the admin can register it again."
-    const val NO_AGREEMENT = "The face agreement could not be loaded. Try again with signal."
+    const val NO_AGREEMENT = "The face agreement could not be loaded."
+    const val NO_WORKERS = "The workers could not be loaded."
     const val NO_AGREEMENT_TEXT = "The face agreement's text is not in the company system yet. Ask your admin."
     const val TOO_FEW = "Not enough straight-on photos were taken. Take it again."
     /** R13: `face_off` is retired (no face switch since #218 c27242c1); an older server's answer still reads plainly. */

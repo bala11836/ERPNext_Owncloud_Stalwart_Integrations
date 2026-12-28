@@ -21,6 +21,8 @@ import com.example.erp.core.FacePerson
 import com.example.erp.core.FaceRegistration
 import com.example.erp.core.People
 import com.example.erp.core.Unanswered
+import com.example.erp.core.Unread
+import com.example.erp.core.Why
 import com.example.erp.core.WorkerFace
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotEquals
@@ -57,7 +59,7 @@ class ServerFaceRegisterTest {
     private var agreementLoads = 0
     private var currentAgreement = Agreement("v1", "The agreement for the test.")
     private val registrar = FaceRegistrar(
-        agreement = { done -> agreementLoads++; done(currentAgreement, false) },
+        agreement = { done -> agreementLoads++; done(currentAgreement, null) },
         people = { done -> done(people) },
         save = { method, args, done -> saved += Saved(method, args); done(answers.removeFirst()) },
     )
@@ -232,7 +234,7 @@ class ServerFaceRegisterTest {
         val clock = com.example.erp.app.Recover.clock
         com.example.erp.app.Recover.reset()
         try {
-            people = People(null, retry = true)
+            people = People(null, unread = Unread(Why.NO_CONNECTION, retry = true))
             show()
             shown("The workers could not be loaded.")
             // b42: no tap; the quiet "Try again" shows only after the automatic tries gave up.
@@ -288,6 +290,7 @@ class ServerFaceRegisterTest {
 
     private val calls = java.util.concurrent.CopyOnWriteArrayList<String>()
     private val written = java.util.concurrent.CopyOnWriteArrayList<String>()
+    @Volatile private var agreementRead: com.example.erp.core.Reply = com.example.erp.core.Reply.NoConnection("test")
     private val start = java.util.concurrent.atomic.AtomicReference<com.example.erp.core.Reply>()
 
     /** Faces of the team with the real reading of the team and the real page, only without the face files; `face_sites` and `face_people` always answer. */
@@ -298,6 +301,7 @@ class ServerFaceRegisterTest {
             calls += method
             when (method) {
                 com.example.erp.app.ServerAttendance.BOOTSTRAP -> start.get()
+                FaceRegistration.AGREEMENT -> agreementRead
                 FaceRegistration.SITES -> com.example.erp.core.Reply.Answer(200, fields = mapOf("sites" to """[{"name": "S1"}, {"name": "S2"}]"""))
                 FaceRegistration.PEOPLE -> com.example.erp.core.Reply.Answer(200, fields = mapOf("workers" to
                     """[{"employee": "EMP-1", "employee_name": "Worker One", "face_state": "none", "may_enrol": true}, {"employee": "EMP-HR", "employee_name": "Own Row", "face_state": "none", "may_enrol": true}]"""))
@@ -342,6 +346,62 @@ class ServerFaceRegisterTest {
             waitFor("Send again")
             gone("Own Row")
             assertEquals("one site, asked once", listOf(0, 1), listOf(asked(FaceRegistration.SITES), asked(FaceRegistration.PEOPLE)))
+        }
+    }
+
+    /** The sentences of the page, one below the other. */
+    private fun page(): String = compose.onAllNodes(androidx.compose.ui.test.SemanticsMatcher.keyIsDefined(androidx.compose.ui.semantics.SemanticsProperties.Text)).fetchSemanticsNodes()
+        .joinToString("\n") { node -> node.config[androidx.compose.ui.semantics.SemanticsProperties.Text].joinToString(" ") { it.text } }
+    private fun times(text: String) = page().split(text).size - 1
+
+    /** The owner's agent, 28 Dec 2026: without a connection the reason and "read again by itself" stand once, for the workers and the agreement together. */
+    @Test
+    fun withoutAConnectionTheReasonStandsOnce() {
+        start.set(com.example.erp.core.Reply.NoConnection("no signal"))
+        faces {
+            waitFor("${FaceRegistration.NO_WORKERS} ${FaceRegistration.NO_AGREEMENT} ${FaceRegistration.NEEDS_SERVER}")
+            for (text in listOf(FaceRegistration.NO_WORKERS, FaceRegistration.NO_AGREEMENT, "needs a connection", "with signal", com.example.erp.core.Recovery.BY_ITSELF))
+                assertEquals(text, 1, times(text))
+            assertEquals("the app reads it again by itself", 0, compose.onAllNodes(hasText("Try again") and hasClickAction()).fetchSemanticsNodes().size)
+            val agreements = asked(FaceRegistration.AGREEMENT)
+            com.example.erp.app.passNow()
+            compose.waitUntil(30_000) { asked(FaceRegistration.AGREEMENT) == agreements + 1 }
+        }
+    }
+
+    /** The same day: a refusal and a fault of the server say their own reason, never that a connection is needed; only the fault is read again by itself. */
+    @Test
+    fun aRefusedOrFailedTeamSaysItsOwnReason() {
+        agreementRead = com.example.erp.core.Reply.Answer(200, fields = mapOf("version" to "v1", "texts" to """{"English": "The agreement."}"""))
+        start.set(com.example.erp.core.Reply.Answer(403, fields = mapOf("code" to "not_allowed")))
+        faces {
+            waitFor("${FaceRegistration.NO_WORKERS} ${Why.NOT_ALLOWED.sentence}")
+            for (text in listOf("needs a connection", "with signal", com.example.erp.core.Recovery.BY_ITSELF)) assertEquals(text, 0, times(text))
+            repeat(2) { com.example.erp.app.passNow(); compose.waitForIdle(); Thread.sleep(200); compose.waitForIdle() }
+            assertEquals("a refusal is not read by itself", 1, asked(com.example.erp.app.ServerAttendance.BOOTSTRAP))
+            start.set(com.example.erp.core.Reply.Answer(500))
+            tap("Try again")
+            waitFor("${FaceRegistration.NO_WORKERS} ${Why.SERVER_FAILED.sentence}")
+            assertEquals(0, times("needs a connection"))
+            assertEquals(1, times(com.example.erp.core.Recovery.BY_ITSELF))
+            start.set(teamRead)
+            com.example.erp.app.passNow()
+            waitFor("Register Worker One")
+        }
+    }
+
+    /** A refused agreement beside workers that were read: its own reason, without the advice about signal. */
+    @Test
+    fun aRefusedAgreementSaysItsOwnReason() {
+        agreementRead = com.example.erp.core.Reply.Answer(403, fields = mapOf("code" to "face_part_not_granted"))
+        start.set(teamRead)
+        faces {
+            waitFor("Register Worker One")
+            waitFor("${FaceRegistration.NO_AGREEMENT} ${Why.NOT_ALLOWED.sentence}")
+            for (text in listOf("needs a connection", "with signal", com.example.erp.core.Recovery.BY_ITSELF)) assertEquals(text, 0, times(text))
+            agreementRead = com.example.erp.core.Reply.Answer(200, fields = mapOf("version" to "v1", "texts" to """{"English": "The agreement."}"""))
+            tap("Try again")
+            compose.waitUntil(30_000) { times(FaceRegistration.NO_AGREEMENT) == 0 }
         }
     }
 

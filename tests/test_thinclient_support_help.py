@@ -837,7 +837,7 @@ class GateFlow(unittest.TestCase):
         desk.send({'type': 'support-close'})
         thread.join(3)
         self.assertFalse(thread.is_alive())
-        self.assertIn('withdrawn', desk.types())
+        self.assertTrue(desk.wait_for('withdrawn'))
         self.assertEqual(desk.wait_for('support-ended')[0]['reason'], 'ended_person')
         self.assertEqual(erp.answers, [])
 

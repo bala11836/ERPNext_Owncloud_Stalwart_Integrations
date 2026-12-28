@@ -229,7 +229,7 @@ def _read(p):
     asked = [r for r in asked if r not in stay]
     for r in asked:
         if r['policy'] in text and 'http_request' in text[r['policy']].expression:
-            problems.append(f"{text[r['policy']].name} on the passkey step reads the request: name it in answer_rules when it reads the key's answer")
+            problems.append(f"{text[r['policy']].name} on the passkey step reads the request: name it in answer_rules only when it reads the key's answer and does not ask who the person is")
     if [r for r in asked if r['expiring']]:
         problems.append('a rule on the passkey step has an end date: turned round it would let in after that day')
     before = [_step(r) for r in rows if second[0].order < r.order < login[0].order]

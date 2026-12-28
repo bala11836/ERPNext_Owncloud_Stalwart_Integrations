@@ -23,7 +23,7 @@ on 28 December 2026 ("A it is"), and took two lines off every page of the sign-i
   `prompt=login`, anybody's key is asked for. Another person's proven key ends the held login, with its sessions in the applications, and starts a new one; the same
   person's goes on. Closed or refused: all stays as it was. Asked again on purpose (`max_age` alone), only the same person's keys count.
 - **Outside readers:** the business system marks their browser at the first sign-in (`way=email`), and "sign in" there opens the page with the name. In a browser without the mark
-  they see the QR; the rules behind it are the same as behind the name.
+  (a new one, or its cookies gone) they see the QR; their key is refused there, and "Use email instead" leads them to their own way.
 - **A page that stood open:** authentik keeps it for a day. After that the first scan brings a new question, the second one signs in. The business system
   starts a sign-in once more by itself when its own ten minutes are over; Guest on a thin client stays Guest then, and is asked for the passkey once more.
 
@@ -40,7 +40,7 @@ on 28 December 2026 ("A it is"), and took two lines off every page of the sign-i
 | `signin_flow` | none | the slug of today's sign-in flow |
 | `name` | `cloud-signin` | small letters, digits, `-`, `_` |
 | `refusal` | `cloud-recovery-deny` | the deny stage that refuses in today's flow |
-| `answer_rules` | `["app-keys-handle"]` | names of the rules on the old passkey step that read the key's answer; one that reads the request and is not named here stops the tool |
+| `answer_rules` | `["app-keys-handle"]` | names of the rules on the old passkey step that read the key's answer and do not ask who the person is (nobody is known yet at that moment); one that reads the request and is not named here stops the tool |
 
 Only an operator with a shell on the sign-in service changes them.
 
@@ -59,11 +59,11 @@ The business system's part (`portal/sso.py`) goes first or together: without it 
 
 | Step | Do | It is right when | The way back |
 | --- | --- | --- | --- |
-| 1. The rules for the phones' keys (`app-keys`) | nothing new to install; run its `check` | no way in without its rules, each policy current | its own `rollback` with its own receipt |
+| 1. The rules for the phones' keys (`app-keys`) | nothing new to install; run its `check` | no way in without its rules, each policy current | its own `rollback` with the receipt of its first `apply` (one of step 5 holds the state with the rules already in) |
 | 2. The claim (`login-claim`) | `apply` with today's flow in `login_flows` | its `check` is `[]`; a sign-in has the claim | its `rollback` |
 | 3. This page, nobody sent there yet | `plan`, `apply` | `check` names at most other tools ("run its own tool with both") | `rollback` |
 | 4. The claim again | `apply` with **both** flows, `["cloud-passkey-login", "cloud-signin"]`: only now does the new one exist. Without it Guest on a thin client keeps nothing | its `check` is `[]` | `apply` with today's flow only |
-| 5. The other tools again | `app-keys`, `browser-block`, `thinclient-only`, `outside-reader`, the fingerprint of `full-rights` | each one's `check`; `app-keys` names `cloud-signin` as gated; then `check(profile)` here is `[]` | each its own |
+| 5. The other tools again | `app-keys`, `browser-block`, `thinclient-only`, `outside-reader`, the fingerprint of `full-rights` | each one's `check`; `app-keys` names `cloud-signin` as gated; then `check(profile)` here is `[]`; when it names the steps, `apply` here again, so that no refusal stands behind the end of somebody's login | each its own |
 | 6. Try it alone | `https://<sign-in service>/if/flow/cloud-signin/` in a private window, with a phone | signed in | close it |
 | 7. Everybody | `switch_on(profile)`; it refuses while step 4 or 5 is open | `check(profile)` is `[]` | `switch_off(profile)`: the old page at once |
 

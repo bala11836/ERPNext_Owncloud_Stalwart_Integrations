@@ -197,6 +197,7 @@
         "tests/test_migrate_steps.py",
         "tests/test_hook_asset_paths.py",
         "tests/test_js_call_methods.py",
+        "tests/test_scheduler_tick.py",
         "tests/test_frappe_mcp_off.py"
       ],
       "depends_on": [],
@@ -206,6 +207,7 @@
         "tests/test_migrate_steps.py",
         "tests/test_hook_asset_paths.py",
         "tests/test_js_call_methods.py",
+        "tests/test_scheduler_tick.py",
         "tests/test_frappe_mcp_off.py"
       ],
       "upstream": [

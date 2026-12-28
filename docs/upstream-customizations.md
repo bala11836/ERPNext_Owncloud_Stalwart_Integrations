@@ -209,6 +209,14 @@ Made against: frappe_docker `0ad1a11`, bench 5.31.1, Node 24.22.1, Yarn 1.22.22
   Frappe's private `frappe.installer._new_site(...)`.
 - **Upgrade:** **re-check**. **Loud** (TypeError), but only when a fresh site is created.
 
+### BUILD-12 The scheduler wakes every minute
+
+- **What and why:** Frappe wakes its scheduler every 240 seconds unless the bench says otherwise, so our jobs for every minute ran every four.
+- **How:** the configurator in `deployment/stacks/erp.compose.json` writes `scheduler_tick_interval` 60 into the common site settings. Frappe reads
+  it once, when the scheduler starts. Frappe's own jobs of the kind "All" keep their four minutes (`scheduler_interval`, another setting).
+- **Made against:** Frappe v16.63.1 (`frappe/utils/scheduler.py`). **Upgrade:** **re-check** the name. **Silent.**
+- **Tests:** `tests/test_scheduler_tick.py`.
+
 ### BUILD-10 Two apps pinned to commits on `develop`
 
 - **What:** payment_integration_utils and razorpayx_integration publish no release
@@ -1298,6 +1306,15 @@ Made against: v16.60.0 (`886ab6a`). See also FRAPPE-5, -7, -8, -18.
   `admin_record/service.py` takes rows without a record type out of Log Settings before the save (Frappe itself drops them only in its daily clean-up).
 - **Made against:** Frappe v16.63.1. **Upgrade:** **re-check** these arguments. **Loud**: the "New site" check holds such rows (`tools/new_site/old_rows.py`).
 - **Upstream:** nothing posted.
+
+### FRAPPE-49 ERPNext's line "Sent via ERPNext" is off in every mail
+
+- **What and why:** ERPNext adds the line and a link to its maker at the end of every mail; no agreed text has it, and outsiders got it.
+- **How:** `bootstrap.py`, after install and after every migrate: Frappe's own switch, System Settings > "Disable Standard Email Footer". Frappe
+  reads it from the defaults (`email_body.get_footer`), which only a save of the form fills, so both places are written. The footer of a mail
+  account, the sender's address and the line to unsubscribe stay. An administrator who takes the tick out loses that at the next migrate.
+- **Made against:** Frappe v16.63.1, ERPNext v16. **Upgrade:** **re-check**. **Loud**: the "New site" check writes a footer on a real site.
+- **Tests:** `tests/test_frappe_mcp_off.py`, `tools/new_site/trial.py`.
 
 ## HRMS (Frappe HR)
 
@@ -3813,7 +3830,7 @@ Made against: commit `c843a4a` (1.22.1, re-applied 2 December 2026, P163), `inte
   `place_holder.html`).
   **Upgrade: re-apply**; **re-check**: open the Desk, wait 5 s, reload, wait 20 s, open Mail: signed in by itself.
 - **How:** `integrations/mail/overlay/`, applied by `tools/prepare_mail.py`, which also
-  packs the matching source for the AGPL.
+  packs the matching source for the AGPL (readable for the web server whatever the umask of the build).
 - **Upgrade:** **re-apply** by a three-way merge of each file against the new commit:
   `tools/refresh_webmail_overlay_base.py --checkout <clone>` lists the files upstream
   changed, then `--write` records the new base. **Loud** since P91:

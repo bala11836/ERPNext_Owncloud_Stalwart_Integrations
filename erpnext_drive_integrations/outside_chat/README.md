@@ -94,7 +94,9 @@ How a message travels:
    text in an outsider's thread is saved in the log and sent to the outsider as `<department's name>: <text>`.
    The business system only ever calls the chat server (the bot has no call-back address), so a member's answer
    leaves within about a minute.
-4. Every minute `service.heal` tries again what could not be passed on; after `delivery_tries` tries it is
+4. Every minute `service.heal` tries again what could not be passed on. However many jobs try in one minute, it counts
+   as one try. Two rooms, or two people on Telegram, without any answer: the rest of that service is not asked in this
+   run, and counts as not reached. After `delivery_tries` tries a message is
    marked "Not delivered", the thread is told (a message to an outsider) or the admin inbox (a message from an
    outsider that reached no room).
 5. Every hour, and right after the admin changes a room or its list, `rooms.sync` makes the rooms match the

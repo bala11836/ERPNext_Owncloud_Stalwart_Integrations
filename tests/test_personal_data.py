@@ -256,9 +256,17 @@ class NobodyActsAsAnother(OwnerSite):
         self.assertEqual(self.code(self.world.event, 'User Permission', 'validate', Row(user=PERSON, allow='Branch')), 'owner_only')
 
 
+def readable_types(test):
+    """Every record type can be read and has no fields: one that cannot be read is refused (`administrators._feeds`)."""
+    patch = mock.patch.object(fake, 'get_meta', lambda *a, **k: types.SimpleNamespace(fields=[], get_field=lambda field: None), create=True)
+    patch.start()
+    test.addCleanup(patch.stop)
+
+
 class RightsAndLevels(OwnerSite):
     def setUp(self):
         super().setUp()
+        readable_types(self)
         self.make_owner()
 
     def refused(self, doctype, event, doc, **more):
@@ -2755,6 +2763,7 @@ class TheOtherApps(OwnerSite):
 
     def setUp(self):
         super().setUp()
+        readable_types(self)
         self.make_owner()
 
     def test_the_tax_papers_are_pay(self):
@@ -2866,7 +2875,7 @@ class TheOtherApps(OwnerSite):
         module = types.SimpleNamespace(docfield_properties={'label': 'Data', 'in_global_search': 'Check', 'fetch_from': 'Small Text', 'permlevel': 'Int'})
         with mock.patch.dict('sys.modules', {'frappe.custom.doctype.customize_form.customize_form': module}), \
                 mock.patch.object(fake.db, 'exists', lambda kind, name=None: 'Employee-pan_number'), \
-                mock.patch.object(fake, 'get_meta', lambda *a, **k: types.SimpleNamespace(get_field=lambda field: self.field()), create=True), \
+                mock.patch.object(fake, 'get_meta', lambda *a, **k: types.SimpleNamespace(fields=[], get_field=lambda field: self.field()), create=True), \
                 mock.patch.object(fake, 'get_doc', lambda *a, **k: self.field(stored, name='Employee-pan_number', permlevel=0)):
             for df in ({'in_global_search': 1}, {'permlevel': 0}, {'fetch_from': 'user.birth_date'}):
                 self.act(A, 'qr')

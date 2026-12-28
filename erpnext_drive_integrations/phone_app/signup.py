@@ -2084,6 +2084,28 @@ def _signin_administrator(existing, account):
 SIGNIN_ADMIN = "An administrator's phone key is issued by a sign-in administrator, not here."
 
 
+def _may_have_key(existing, account):
+    """Refuses a re-key for who has no active account there, or administers the sign-in service."""
+    if not existing or existing.get('is_active') is False:
+        refuse('This person has no active account in the sign-in service. Ask the admin to check it.',
+               'no_signin_account')
+    if _signin_administrator(existing, account):
+        refuse(SIGNIN_ADMIN, 'signin_admin_account', frappe.PermissionError)
+
+
+def before_rekey(account):
+    """What `_approve_rekey` asks about the account, long before it. Without an answer of the sign-in service only what is known here counts."""
+    from erpnext_drive_integrations.custom_hr import full_rights
+    if full_rights.administers(account):
+        refuse(SIGNIN_ADMIN, 'signin_admin_account', frappe.PermissionError)
+    try:
+        existing = client(config()).user(account.lower())
+    except (authentik.SigninServiceError, frappe.ValidationError):
+        quiet()
+        return
+    _may_have_key(existing, account)
+
+
 def signin_administrator(account):
     """The same question long before an approval: True, False, or None when the sign-in service cannot be asked."""
     from erpnext_drive_integrations.custom_hr import full_rights, signin_service
@@ -2123,11 +2145,7 @@ def _approve_rekey(doc, user, role):
     try:
         service.flow_pk(rules.invitation_flow(cfg['flow'], True))
         existing = service.user(doc.account.lower())
-        if not existing or existing.get('is_active') is False:
-            refuse('This person has no active account in the sign-in service. Ask the admin to check it.',
-                   'no_signin_account')
-        if _signin_administrator(existing, doc.account):
-            refuse(SIGNIN_ADMIN, 'signin_admin_account', frappe.PermissionError)
+        _may_have_key(existing, doc.account)
         before = rules.mobile_keys(service.keys(existing['pk']), cfg['aaguid'])
     except authentik.SigninServiceError as error:
         refuse(f'The sign-in service could not be used: {error}', 'signin_service_error')

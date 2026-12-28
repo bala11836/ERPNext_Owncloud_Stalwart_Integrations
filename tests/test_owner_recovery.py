@@ -471,10 +471,22 @@ class RecoveryMail(Site):
         SERVICE[0].users[OWNER]['is_superuser'] = False
         self.assertEqual(self.new(owner_api.owner_recover_password, PASSWORD)['state'], 'waiting')
 
+    def test_without_an_active_account_there_no_way_begins(self):
+        self.phone()
+        there = SERVICE[0].users.pop(OWNER)
+        for users in ({}, {OWNER: dict(there, is_active=False)}):
+            SERVICE[0].users.update(users)
+            for call, more in ((owner_api.owner_recover_password, [PASSWORD]), (owner_api.owner_recover_code_send, []),
+                               (owner_api.owner_recover_vote_ask, [])):
+                self.assertEqual(self.refused(call, *more), 'no_signin_account', call.__name__)
+        self.assertEqual((self.mails, self.notices('asked'), self.notices('vote')), ([], [], []))
+        self.assertIsNone(ownership.current()['recovery'])
+
     def test_a_sign_in_service_that_is_away_delays_no_first_step(self):
         self.phone()
         from erpnext_drive_integrations.custom_hr import signin_service
-        with mock.patch.object(signin_service, 'client', side_effect=signup.authentik.SigninServiceError('away')):
+        away = signup.authentik.SigninServiceError('away')
+        with mock.patch.object(signin_service, 'client', side_effect=away), mock.patch.object(signup, 'client', side_effect=away):
             self.assertIsNone(signup.signin_administrator(OWNER))
             self.assertEqual(self.new(owner_api.owner_recover_password, PASSWORD)['state'], 'waiting')
 
@@ -533,6 +545,36 @@ class NothingSecretInALog(Site):
         fake.local.form_dict = {'master_password': PASSWORD, 'code': '1', 'address': 'Street 1'}
         ownership.hide_secrets(response=None, request=types.SimpleNamespace(path='/api/method/other'))
         self.assertEqual(fake.local.form_dict, {'master_password': '********', 'code': '1', 'address': 'Street 1'}, 'other calls keep theirs')
+
+    def test_what_names_a_request_of_a_new_phone_goes_too(self):
+        self.assertIn('erpnext_drive_integrations.custom_hr.ownership.hide_secrets', owner_hooks.after_request)
+        for call, hidden in (('custom_hr.owner_api.owner_recover_state', True), ('phone_app.mobile_signup.rekey_face', True),
+                             ('phone_app.mobile_signup.status', True), ('other.call', False)):
+            fake.local.form_dict = {'signup_id': 's', 'install_id': 'i', 'code': 'c'}
+            ownership.hide_secrets(response=None, request=types.SimpleNamespace(path='/api/method/erpnext_drive_integrations.' + call))
+            self.assertEqual([fake.local.form_dict[each] for each in ('signup_id', 'install_id')], ['********'] * 2 if hidden else ['s', 'i'], call)
+            self.assertEqual(fake.local.form_dict['code'], '********' if 'owner_api' in call else 'c')
+
+    def test_an_error_before_the_call_begins_writes_none_of_it(self):
+        import copy
+        logger = types.ModuleType('frappe.utils.logger')
+        logger.sanitized_dict = lambda form: copy.deepcopy(form)
+        with mock.patch.dict(sys.modules, {'frappe.utils.logger': logger}), mock.patch.object(base.utils, 'logger', logger, create=True):
+            ownership.quiet_logs()
+            once = logger.sanitized_dict
+            ownership.quiet_logs()
+            self.assertIs(logger.sanitized_dict, once)
+            sent = {'signup_id': 's', 'install_id': 'i', 'code': 'c', 'address': MAIL, 'master_password': PASSWORD, 'user': 'x'}
+            for path, more, clear in (('/api/method/' + ownership.CALLS + 'owner_mail_set', {}, {'user'}),
+                                      ('/api/v2/method/erpnext_drive_integrations.phone_app.mobile_signup.status', {}, {'user', 'code', 'address'}),
+                                      ('/', {'cmd': ownership.CALLS + 'owner_recover_code'}, {'user', 'cmd'}),
+                                      ('/api/method/other', {}, set(sent) - {'master_password'})):
+                form = dict(sent, **more)
+                with mock.patch.object(fake.local, 'request', types.SimpleNamespace(path=path), create=True):
+                    shown = logger.sanitized_dict(form)
+                self.assertEqual({each for each in shown if shown[each] != '********'}, clear, path)
+                self.assertEqual(form, dict(sent, **more), 'the call itself still has them')
+            self.assertIsNone(logger.sanitized_dict(None))
 
     def test_the_recorders_copy_of_the_signature_goes_too(self):
         def after(path, **form):

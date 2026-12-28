@@ -238,11 +238,10 @@ def _request(signup_id, install_id, limit_key='status'):
 
 
 def _first_step(doc):
-    """Before the 24 hours of any way begin: somebody who administers the sign-in service is refused now, not at their end (`_grant` asks again).
-    When that service does not answer, the way goes on."""
+    """Before the 24 hours of any way begin: somebody without an active account in the sign-in service, or who administers it, is refused
+    now, not at their end (`_grant` asks the same again). When that service does not answer, the way goes on."""
     from erpnext_drive_integrations.phone_app import signup
-    if signup.signin_administrator(doc.account):
-        signup.refuse(signup.SIGNIN_ADMIN, 'signin_admin_account', frappe.PermissionError)
+    signup.before_rekey(doc.account)
 
 
 def signin_administrator(user, ask=True):

@@ -12,6 +12,7 @@ class CompositionTests(unittest.TestCase):
         self.assertIn('erpnext_drive_integrations.portal.combined.new_central_user',values)
         self.assertIn('erpnext_drive_integrations.custom_hr.guards.validate_user',values)
     def test_jobs_and_request_guards_are_retained(self):
+        self.assertEqual(hooks.before_request[0],'erpnext_drive_integrations.custom_hr.ownership.quiet_logs')
         self.assertIn('erpnext_drive_integrations.onboarding.respond.gate',hooks.before_request)
         self.assertIn('erpnext_drive_integrations.portal.guard.refuse_rpc_cmd',hooks.before_request)
         self.assertIn('erpnext_drive_integrations.custom_hr.checkout.close_due_entries',hooks.scheduler_events['cron']['* * * * *'])

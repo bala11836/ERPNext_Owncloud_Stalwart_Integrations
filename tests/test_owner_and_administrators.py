@@ -450,14 +450,17 @@ class BecomingTheOwner(OwnerSite):
         self.assertEqual(self.code(ownership.withdraw_name), 'not_allowed')
         self.act(B)
         from erpnext_drive_integrations.custom_hr import owner_api
-        for form in ({'user': PERSON}, {'user': ''}, {}):   # somebody else was meant, or an app that does not say whom
+        for form in ({'user': PERSON}, {'user': ''}):   # somebody else was meant
             with mock.patch.object(fake.local, 'form_dict', form, create=True):
                 self.assertEqual(self.code(owner_api.owner_name_withdraw, 'r' * 20), 'request_too_old')
                 self.act(B)
         self.assertEqual(self.state()['next']['user'], OWNER)
-        with mock.patch.object(fake.local, 'form_dict', {'user': OWNER.upper()}, create=True):
-            self.done(B, owner_api.owner_name_withdraw, 'r' * 20)
-        self.assertIsNone(self.state()['next'])
+        for rid, form in (('r' * 20, {'user': OWNER.upper()}), ('s' * 20, {})):   # an app made for the call as it is declared sends no person
+            if not self.state()['next']:
+                self.done(A, ownership.name_owner, OWNER)
+            with mock.patch.object(fake.local, 'form_dict', form, create=True):
+                self.done(B, owner_api.owner_name_withdraw, rid)
+            self.assertIsNone(self.state()['next'])
         self.act(OWNER)
         self.assertEqual(self.code(ownership.confirm, PASSWORD), 'not_named')
         self.done(A, ownership.name_owner, OWNER)

@@ -1068,6 +1068,8 @@ class TheOwnersPhoneIsLost(Site):
         started = self.request(updates.start_phones, 'windows', WHY, remove=self.code(self.THIRD))
         self.slow = datetime.timedelta(seconds=90)
         self.too_early(started)
+        with mock.patch.object(rules, '_near', return_value=False):     # as if the step before were dated far ahead
+            self.too_early(started)
         self.later(minutes=1)
         self.approve(started)       # the same clock, a minute later, and the same request on the computer
         self.assertEqual(rules.phones_of(self.out()[1]), {'owner': key(ADMIN), 'admin': key(ADMIN2)})

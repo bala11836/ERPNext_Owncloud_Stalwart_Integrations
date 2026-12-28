@@ -255,6 +255,12 @@ def made():
     case('the two sign over the list that is known already, brought by the phone before', 'ok',
          file(phone=STRANGE, chain=[*start, new, link(handed, FRESH, at=NOW - minute), new_owner(handed, at=NOW - minute), link(by_him, STRANGE, at=NOW - DAY)]),
          known=handed, phones=by_him)
+    # Known limit: with that step first, or alone, the file says that the two brought the phone. No reader can tell; a newer setup file helps.
+    two, his = new_owner(handed, at=NOW - minute), link(by_him, STRANGE, at=NOW - DAY)
+    case('the same with the step of the two first: a file alone cannot tell', 'chain_broken',
+         file(phone=STRANGE, chain=[*start, new, two, link(handed, FRESH, at=NOW - minute), his]), known=handed)
+    case('the same with the step of the two alone: a file alone cannot tell', 'chain_broken',
+         file(phone=STRANGE, chain=[*start, new, two, his]), known=handed)
     last = rules.phones_list('stand-in', SERIAL - 10, FRESH.spki, STRANGE.spki, C.spki, later)
     case('the two sign over a list of the same owner in the place of the owner', 'ok',
          file(phone=FRESH, chain=[*start, new, follows, new_owner(later, at=NOW - minute), link(last, FRESH, at=NOW - minute / 2)]), known=later, phones=last)

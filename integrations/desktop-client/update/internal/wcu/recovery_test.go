@@ -604,6 +604,12 @@ func TestTheMomentIsLearnedLater(t *testing.T) {
 	if held.newer(learned, w.c) {
 		t.Error("what holds the early step counts as newer")
 	}
+	// Another list with the same serial hands its moment to nobody.
+	other := w.new
+	other.Prev = w.first.Sum()
+	if (Trust{Phones: other, Since: learned.Since}).newer(held, w.c) {
+		t.Error("the moment of another list was taken over")
+	}
 	// What was signed in time stays held.
 	later := now.Add(-2 * time.Hour)
 	p = w.new.Next(later.Unix(), second, w.admin, w.helper)

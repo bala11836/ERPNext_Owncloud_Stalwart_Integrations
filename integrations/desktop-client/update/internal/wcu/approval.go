@@ -651,7 +651,7 @@ func (t Trust) newer(o Trust, c Config) bool {
 		return t.Phones.Serial, p.Serial, t.Recovery.Stop != nil
 	}
 	taught := false
-	if t.Phones.Serial == o.Phones.Serial { // what one holds beside its phones counts only as far as it fits the moment that the other has learned
+	if t.Phones.Sum() == o.Phones.Sum() { // what one holds beside its phones counts only as far as it fits the moment that the other has learned
 		taught = o.Since.IsZero() && !t.Since.IsZero()
 		if taught {
 			o.Since = t.Since

@@ -282,7 +282,7 @@ def chain_moment(chain, now, first=None):
     """(since when the owner's phone at the end of the chain counts, whether a step was signed too early), as the PCs' `follow` judges.
     chain: [(list, approval, second approval or None, stop or None)], oldest first; first: the list before them. The moment begins with
     an owner's new phone that the two put in, and stays while the same phone is the owner's; None: it always counted, or the step names a
-    time that no PC takes."""
+    time that no PC takes now. now: None while a signature is taken in, so that a step dated ahead counts already, not only on its day."""
     since, owner, early, last = None, first and first[OWNER], False, 0
     lists = {digest(written(first)): first} if first else {}
     for data, said, second, stop in chain:
@@ -295,7 +295,7 @@ def chain_moment(chain, now, first=None):
             counts = counts_from(said['signed'], second['signed'])
             early |= bool(since) and counts - datetime.timedelta(hours=RECOVERY_HOURS) < since
             if not stop:
-                near = all(_near(data, each['signed'], now) for each in (said, second))
+                near = now is None or all(_near(data, each['signed'], now) for each in (said, second))
                 since, owner = counts if near else None, data[OWNER]
             continue
         early |= not second and bool(since) and moments(said['signed'])[1] < since

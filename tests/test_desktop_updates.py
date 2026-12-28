@@ -253,8 +253,20 @@ class TheExampleFile(unittest.TestCase):
                                  'a second new phone, signed by the two before the first one counted',
                                  'a second new phone that the reader holds, signed before the first one counted',
                                  'the same, and the reader holds its stop too',
-                                 'the reader knows a later list of the new phone, and one more signed before it counted'])
+                                 'the reader knows a later list of the new phone, and one more signed before it counted',
+                                 'the same with the step of the two first: a file alone cannot tell',
+                                 'the same with the step of the two alone: a file alone cannot tell'])
         self.assertGreater(looked, 30)
+
+    def test_a_step_dated_ahead_counts_already_while_a_signature_is_taken_in(self):
+        """Else a step signed too early passed now, and the list disappeared once the far day had come."""
+        import desktop_update_vectors as vectors
+        [case] = [each for each in json.loads(vectors.OUT.read_text('utf-8'))['cases'] if 'dated a month ahead' in each['name']]
+        steps = [(json.loads(base64.b64decode(link['list'])), link['approval'], link.get('second'), link.get('stop'))
+                 for link in json.loads(base64.b64decode(case['file']).split(b'\n')[1])['chain']]
+        now = datetime.datetime.fromisoformat(case['now'].replace('Z', '+00:00'))
+        month = datetime.timedelta(days=31)
+        self.assertEqual([rules.chain_moment(steps, each)[1] for each in (now, now + month, None)], [False, True, True])
 
     def test_the_look_at_a_published_file(self):
         """tools/check_update_list.py: reads one file, says it in its exit code, and prints no key and no name."""

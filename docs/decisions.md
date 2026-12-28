@@ -174,6 +174,19 @@ AI-assisted by Claude Code.
 - **Known limit:** whoever has full rights can run their own rules inside the sign-in service and so, in theory, use its key. New and changed rules are listed for the owner; that is told, not prevented.
 - **Where:** guide [full rights](guides/full-rights.md); `custom_hr/full_rights.py`, `full_rights_api.py`.
 
+### An old record of somebody else does not end an update half done (28 December 2026, P398, P371, P403)
+
+Found on the test site: the update stopped in the middle, because a list that our step saves again still named record types that
+were removed long ago; and a second step failed without anybody seeing it.
+
+- **Rows of removed record types leave Frappe's "Log Settings"**, with one line in the error log; other people's log days stay.
+- **Our own fields and rights are put back** also beside an old one that Frappe refuses today; what was found is in the error log.
+- **Steps of comfort** (menu links) are undone, reported and passed over. **Steps that keep something closed stop the update.**
+- **Empty settings boxes are filled again** with the value that already applies (Frappe changed the values we handed it).
+- **The "New site" check** holds such old rows, and fails on a failure that was only logged.
+- Before production: the same update first on a fresh copy of production's data, and the error log read right after it.
+- **Where:** `migrate_steps.py`, `admin_record/service.py`, `settings_fill.py`, `tools/new_site/old_rows.py`; register FRAPPE-48.
+
 ### An owner's stop and pause hold, also while the sign-in service is away (28 December 2026, P398)
 
 Repairs inside what the owner had already decided; nobody sees a new text.

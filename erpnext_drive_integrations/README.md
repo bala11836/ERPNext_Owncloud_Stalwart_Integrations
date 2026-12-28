@@ -14,6 +14,7 @@ Installs one Frappe app, `erpnext_drive_integrations`, that composes independent
 - `erpnext_drive_integrations/hooks.py`
 - `erpnext_drive_integrations/bootstrap.py`
 - `erpnext_drive_integrations/settings_fill.py`
+- `erpnext_drive_integrations/migrate_steps.py`
 - `erpnext_drive_integrations/migration.py`
 - `erpnext_drive_integrations/modules.txt`
 - `erpnext_drive_integrations/patches.txt`
@@ -24,6 +25,7 @@ Installs one Frappe app, `erpnext_drive_integrations`, that composes independent
 - `erpnext_drive_integrations/public/company-favicon*` (neutral placeholders; the tenant supplies its own through the private profile)
 - `tests/test_hook_composition.py`
 - `tests/test_settings_fill.py`
+- `tests/test_migrate_steps.py`
 
 ## Requirements
 
@@ -44,10 +46,15 @@ box as 0, for which the page refuses the save. After every install and migrate, 
 now in every empty box whose setting has a default, and says so in the page's version history. A new settings
 page (Single) is added to its `PAGES`.
 
+**Old records of others at an update:** Frappe refuses to save a list or a form that holds one row it does not accept any more, for example of
+a removed app. `migrate_steps.own_fields` makes our fields all the same; `migrate_steps.go_on` runs a step of comfort (a menu link), reports its
+failure in the error log and goes on. A step that keeps something closed is never run by `go_on`: it stops the update.
+
 ## Tests
 
 - `tests/test_hook_composition.py`
 - `tests/test_settings_fill.py`
+- `tests/test_migrate_steps.py`
 
 Run all suites offline with `python tools/run_unit_tests.py` in the matching ERP Python environment.
 

@@ -381,6 +381,19 @@ class Doc(dict):
         return self.before
 
 
+class LogSettings(Doc):
+    """Frappe's list. It refuses to be saved with a row whose record type is gone, before any rule of ours is asked."""
+    GONE = ('Old Message Log', 'Old Call Log')
+
+    def remove(self, row):
+        self['logs_to_clear'].remove(row)
+
+    def save(self, **_):
+        if any(not row.ref_doctype or row.ref_doctype in self.GONE for row in self['logs_to_clear']):
+            raise fake.ValidationError('Could not find Log DocType')
+        guards.log_settings(self)
+
+
 class Site(OwnerSite):
     """The owner's site with the two tables of the record in SQLite, one transaction like the stand-in's."""
 
@@ -406,7 +419,7 @@ class Site(OwnerSite):
                 self.sqlite.execute('BEGIN')
                 return stored()
             return ended
-        self.logs_kept = Doc('Log Settings', logs_to_clear=[])
+        self.logs_kept = LogSettings('Log Settings', logs_to_clear=[])
         self.windows, stored = {}, fake.get_doc
         numbers, sets = self.numbers, self.sets = {}, {}
         cache = {'incrby': lambda key, by: numbers.__setitem__(key, numbers.get(key, 0) + by) or numbers[key], 'expire': lambda *_: None,
@@ -427,7 +440,7 @@ class Site(OwnerSite):
                 mock.patch.dict(sys.modules, {'rq': types.SimpleNamespace(Queue=Queue)}),
                 mock.patch.object(fake.db, 'sql', sql), mock.patch.object(fake.db, 'commit', end('COMMIT', world.commit)),
                 mock.patch.object(fake.db, 'rollback', end('ROLLBACK', world.rollback)),
-                mock.patch.object(fake, 'get_doc', lambda *a, **k: types.SimpleNamespace(save=lambda **_: guards.log_settings(self.logs_kept))
+                mock.patch.object(fake, 'get_doc', lambda *a, **k: self.logs_kept
                                   if a == ('Log Settings',) else stored(*a, **k)),
                 mock.patch.object(fake, 'get_hooks', create=True, side_effect=lambda name: ['window'] if name == 'admin_record_window' else []),
                 mock.patch.object(fake, 'get_attr', create=True, side_effect=lambda path: self.windows.get),
@@ -1144,6 +1157,24 @@ class TheGuards(Site):
         self.refused(guards.log_settings, settings('', fresh))
         self.allowed(guards.log_settings, settings(400, fresh))
         self.allowed(guards.log_settings, settings(200, settings(400)))
+
+    def test_rows_of_record_types_that_are_gone_do_not_end_an_update(self):
+        rows = [Row(ref_doctype='Old Message Log', days=30), Row(ref_doctype='Activity Log', days=90), Row(ref_doctype='Old Call Log', days=30),
+                Row(ref_doctype='Error Log', days=14), Row(ref_doctype=None, days=30)]
+        self.logs_kept['logs_to_clear'] = list(rows)
+        logged = []
+        with self.on_server(), mock.patch.object(fake.db, 'exists', lambda doctype, name: name not in LogSettings.GONE), \
+                mock.patch.object(fake, 'log_error', lambda title=None, message=None: logged.append(message)):
+            service._least_days()
+            self.assertEqual(self.logs_kept['logs_to_clear'], [rows[1], rows[3]])
+            self.assertEqual([row.days for row in self.logs_kept['logs_to_clear']], [180, 14], 'ours is lifted, the other stays')
+            service._least_days()
+        self.assertEqual(logged, ['Old Message Log, Old Call Log, (empty)'], 'one line, once')
+
+    def test_a_list_that_cannot_be_kept_long_enough_stops_the_update(self):
+        with self.on_server(), mock.patch.object(self.logs_kept.__class__, 'save', side_effect=fake.ValidationError):
+            with self.assertRaises(fake.ValidationError):
+                service.setup()
 
     def test_every_guard_is_registered_and_exists(self):
         for log in rules.LOGS - {'Log Settings'}:

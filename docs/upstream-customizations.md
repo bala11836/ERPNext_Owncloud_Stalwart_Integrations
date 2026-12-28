@@ -1290,6 +1290,15 @@ Made against: v16.60.0 (`886ab6a`). See also FRAPPE-5, -7, -8, -18.
   colour. Test: `tests/test_desk_colours.py` (values and names; no upstream page).
 - **Upstream:** none.
 
+### FRAPPE-48 Our steps after an update pass by old rows Frappe refuses
+
+- **What and why:** Frappe checks a whole form, list of rights or account when one row is saved; one old row of somebody else ended the update.
+- **How:** `migrate_steps.own_fields` (`create_custom_fields`, a second time with `ignore_validate`), `make_property_setter(validate_fields_for_doctype=False)`,
+  `update_permission_property(validate=False)`, `flags.ignore_links` where a role is taken off an account or our sign-in client is written, and
+  `admin_record/service.py` takes rows without a record type out of Log Settings before the save (Frappe itself drops them only in its daily clean-up).
+- **Made against:** Frappe v16.63.1. **Upgrade:** **re-check** these arguments. **Loud**: the "New site" check holds such rows (`tools/new_site/old_rows.py`).
+- **Upstream:** nothing posted.
+
 ## HRMS (Frappe HR)
 
 Made against: v16.60.0 (`1b2d7e0`). See also FRAPPE-5, -7, -8.

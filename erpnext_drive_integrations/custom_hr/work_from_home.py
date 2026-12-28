@@ -60,13 +60,14 @@ def install():
     """Make the Leave Application fields (on install and every migrate); nothing when Frappe HR is not installed."""
     if not frappe.db.exists('DocType', LEAVE):
         return
-    from frappe.custom.doctype.custom_field.custom_field import create_custom_fields
-    create_custom_fields({LEAVE: FIELDS}, update=True)
+    from erpnext_drive_integrations.migrate_steps import own_fields
+    own_fields({LEAVE: FIELDS})
     # #391 (Opus recheck of 11e3552b): Department keeps its version history, so who added or removed the approver rows
     # that decide a request is traced like the Employee's field (`who_shaped`). ERPNext v16 ships it off.
     from frappe.custom.doctype.property_setter.property_setter import make_property_setter
     for doctype in HISTORY:  # owner's agent's review of c15f519b, 5: Employee and User too
-        make_property_setter(doctype, None, 'track_changes', 1, 'Check', for_doctype=True)
+        # without Frappe's check of every field of the form: an old one of somebody else would end the update
+        make_property_setter(doctype, None, 'track_changes', 1, 'Check', for_doctype=True, validate_fields_for_doctype=False)
 
 
 # The version histories who approves is read from (`who_shaped`, `approvers_with_source`).

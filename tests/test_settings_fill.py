@@ -121,6 +121,7 @@ class Fill(unittest.TestCase):
             self.assertNotIsInstance(value, bool)
         self.writes.append((doctype, dict(values)))
         self.singles.setdefault(doctype, {}).update({k: str(v) for k, v in values.items()})
+        values.update(modified='2026-12-28 09:00:00', modified_by='Administrator')   # Frappe 16 does this to the caller's own dictionary
 
     def get_all(self, doctype, **k):
         if doctype == PHONE + ' Version':

@@ -505,5 +505,6 @@ def sync_owner():
         doc.set('roles', rows)
         if user in due:
             doc.append('roles', {'role': rules.OWNER_ROLE})
+        doc.flags.ignore_links = True   # as in personal_roles.take
         with administrators._authority():
             doc.save(ignore_permissions=True)

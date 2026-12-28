@@ -119,9 +119,22 @@ def setup():
         now = _utc().strftime(STAMP)
         frappe.db.sql(f'INSERT INTO `tab{rules.STATE}` (name, creation, modified, owner, modified_by, `sealed`) '
                       'VALUES (%s, %s, %s, %s, %s, %s)', (ROW, now, now, 'Administrator', 'Administrator', _seal(_state())))
-    frappe.get_doc('Log Settings').save(ignore_permissions=True)   # guards.log_settings lifts what is too short
+    _least_days()
     if frappe.get_meta('System Settings').has_field('enable_mcp'):
         frappe.db.set_single_value('System Settings', 'enable_mcp', 0)
+
+
+def _least_days():
+    """The days of our logs, by a save of Frappe's own list (guards.log_settings lifts what is too short). A row of a record type that is gone,
+    left by a removed app, would refuse that save and end the update half done: it goes, with one line in the error log. The others stay."""
+    settings = frappe.get_doc('Log Settings')
+    gone = [row for row in settings.get('logs_to_clear') or [] if not (row.get('ref_doctype') and frappe.db.exists('DocType', row.get('ref_doctype')))]
+    for row in gone:
+        settings.remove(row)
+    settings.save(ignore_permissions=True)
+    if gone:
+        frappe.log_error(title='Log Settings: rows of record types that are gone were removed',
+                         message=', '.join(str(row.get('ref_doctype') or '(empty)') for row in gone))
 
 
 def start_again():

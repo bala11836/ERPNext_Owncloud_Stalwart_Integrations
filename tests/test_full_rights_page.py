@@ -214,6 +214,23 @@ class TheScript(unittest.TestCase):
         seen = self.last(typed + [('wait', 12)], mine=[mine(), 'down', mine()])
         self.assertEqual((seen['say'], seen['fields']), ('', [WHY]), 'the connection came back by itself')
 
+    def test_an_owner_with_an_old_sign_in_can_still_end_their_own(self):
+        both, text = 'administrator owner', 'You signed in a long time ago. Sign in again to go on.'
+        old, runs = {'code': 'sign_in_again', 'says': text}, mine(case('Open', None, left_s=600, used_at='x'))
+        for waiting, steps in (([old], [('wait', 1)]), ([lists(), old], [('wait', 12)])):
+            seen = self.last(steps, both, mine=[runs], waiting=waiting)
+            self.assertEqual((seen['buttons'], seen['say']), (['End full rights now', 'Sign in'], text))
+        self.last([('press', 'End full rights now')], both, mine=[runs], waiting=[old])
+        self.assertIn('finish', self.methods())
+        seen = self.last([('wait', 12)], both, mine=[runs], waiting=[old, lists()])
+        self.assertEqual((seen['buttons'], seen['say']), (['End full rights now'], ''))
+        seen = self.last([('wait', 1)], both, mine=[runs], waiting=['down'])
+        self.assertEqual(seen['buttons'], ['Read again'], 'no connection: nothing of before stays')
+
+    def test_the_limits_words_are_not_ours(self):
+        seen = self.last([('press', 'Ask the owner'), ('type', 0, WHY), ('send',)], ask=[{'code': 'limit_reached', 'says': 'You hit the rate limit because of too many requests.'}])
+        self.assertEqual(seen['say'], 'The company system could not answer just now. Try again later.')
+
     def test_asking_without_the_key_phones_sign_in(self):
         ask = [('press', 'Ask the owner'), ('type', 0, WHY), ('send',)]
         seen = self.last(ask, ask=[{'code': 'sign_in_again', 'says': 'You signed in a long time ago. Sign in again to go on.'}])

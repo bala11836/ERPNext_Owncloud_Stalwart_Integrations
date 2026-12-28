@@ -140,6 +140,8 @@ class TheScript(unittest.TestCase):
     def test_words_that_are_not_ours_are_never_shown(self):
         seen = self.last(SHOWN, question=[{'frappe': 'Login to access <b>custom_hr.personal_api.question</b>'}])
         self.assertEqual(seen['say'], 'No answer. Nothing was changed. Try again.')
+        seen = self.last(SHOWN, question=[{'code': 'limit_reached', 'says': 'You hit the rate limit because of too many requests.'}])
+        self.assertEqual(seen['say'], 'No answer. Nothing was changed. Try again.')
 
     def test_cancel(self):
         seen = self.last(SHOWN + [('press', 'Cancel')])

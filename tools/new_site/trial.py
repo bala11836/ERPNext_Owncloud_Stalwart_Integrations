@@ -249,7 +249,7 @@ def over_the_web(stamp):
     owner_record.tried(check)
 
     print('HR suspends a key while a pause is lifted, with real connections')
-    frappe_command('--site', SITE, 'set-config', '-p', 'cloud_test_copy', 'true')   # this site is thrown away after the last step
+    frappe_command('--site', SITE, 'set-config', '-p', 'cloud_test_copy', 'True')   # this site is thrown away after the last step
     os.environ['CLOUD_DEPLOYMENT_TIER'] = 'test'
     done = frappe_command('--site', SITE, 'execute', 'erpnext_drive_integrations.custom_hr.real_database_integration_tests.run',
                           '--kwargs', json.dumps({'site': SITE, 'only': 'held_by_hr'}), fine=False)

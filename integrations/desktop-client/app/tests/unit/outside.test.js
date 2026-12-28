@@ -8,7 +8,7 @@ let clears = () => Promise.resolve(), way = () => Promise.resolve();
 const nothing = () => {}, wait = ms => new Promise(d => setTimeout(d, ms));
 const makeSession = name => Object.assign(new EventEmitter(), {
   name, cleared: 0, webRequest: { onBeforeRequest: nothing, onBeforeSendHeaders: nothing, onHeadersReceived: nothing },
-  setProxy() { return way(); }, setSpellCheckerEnabled: nothing, setDownloadPath: nothing, registerPreloadScript: nothing, setPermissionRequestHandler: nothing, setPermissionCheckHandler: nothing, setDisplayMediaRequestHandler: nothing,
+  setProxy() { return way(); }, setSpellCheckerEnabled: nothing, setDownloadPath: nothing, registerPreloadScript: nothing, setPermissionRequestHandler(h) { this.asks = h; }, setPermissionCheckHandler: nothing, setDisplayMediaRequestHandler: nothing,
   clearData() { this.cleared++; return clears(this); }, clearStorageData: async () => {}, clearCache: async () => {}, clearAuthCache: async () => {}, clearHostResolverCache: async () => {}, closeAllConnections: async () => {},
 });
 class View {
@@ -469,4 +469,21 @@ test('the Desk hears what stands on each tab, and shows one by its id', async t 
   assert.deepEqual([o.shown, o.state.active], [false, second.id]);
   assert.equal(o.tab('bank'), true);
   assert.deepEqual([o.shown, last()[0].current], [true, true]);
+});
+
+test('a page that got the microphone or the camera may be in a call, until it is left', async t => {
+  const { o, opens } = await make(t);
+  let asks;
+  const { webContents: wc, session } = await opens(), may = (permission, mediaTypes) => { asks(wc, permission, () => {}, { requestingUrl: bank.url, mediaTypes }); return o.captures; };
+  asks = session.asks;
+  assert.equal(may('media', ['audio']), false, 'not for this site');
+  o.setSites([{ ...bank, media: true }]);
+  assert.deepEqual([may('fullscreen'), may('media', []), may('media', ['audio'])], [false, false, true]);
+  o.newTab();
+  assert.equal(o.captures, true, 'in a tab behind too');
+  wc.emit('did-navigate', {}, bank.url);
+  assert.equal(o.captures, false);
+  may('media', ['video']);
+  o.close('bank');
+  assert.equal(o.captures, false);
 });

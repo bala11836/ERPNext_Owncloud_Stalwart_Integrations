@@ -2077,6 +2077,10 @@ def popups(wc):
     win.hold("ctrl", False)
     time.sleep(0.4)
     check("Ctrl alone says nothing", words() == [], words())
+    main.run("(() => { it.switching.begins('app-next') })()")      # as if nobody had heard that Ctrl was let go
+    bank_js("keys.length = 0; 0")
+    win.press("ctrl+left")
+    check("a release nobody heard: the next Ctrl ends it, and its arrow is the website's", until(lambda: words() == ["ctrl-up"], 5) and "ctrl+arrowleft" in bank_js("keys"), (words(), bank_js("keys")))
 
     check("Ctrl+Esc is not asked of Windows before", asked() is False)
     held()
@@ -2125,6 +2129,11 @@ def popups(wc):
     check("once more", up_() == {"ok": True})
     win.press("escape")
     check("an Esc that nothing used ends it", until(lambda: over() is False and events("over"), 5), events("over"))
+    clear()
+    check("once more, and the Desk goes to an address that is a file", up_() == {"ok": True})
+    desk("setTimeout(() => { location.href = '/x.csv' }, 100); 0")
+    check("it stays, and hears that it is no longer above", until(lambda: over() is False and events("over"), 5), events("over"))
+    time.sleep(2)
     check("before the Desk hangs", up_() == {"ok": True})
     at = time.monotonic()
     desk("setTimeout(() => { const end = Date.now() + 12000; while (Date.now() < end); }, 100); 0")

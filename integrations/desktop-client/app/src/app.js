@@ -1039,7 +1039,7 @@ class App {
     wc.on('will-redirect', e => this.goes(wc, e, true));
     wc.setWindowOpenHandler(d => { const click = this.takeClick(wc), from = wc.focusedFrame; setImmediate(() => this.newWindow(wc, from, d.url, click)); return { action: 'deny' }; });
     wc.on('will-attach-webview', e => e.preventDefault());
-    wc.on('did-start-navigation', d => { if (d.isMainFrame && !d.isSameDocument) { this.navAt = up(); clearTimeout(this.settling); this.lower(true); this.watch.goes(); this.coverAgain(); } });
+    wc.on('did-start-navigation', d => { if (d.isMainFrame && !d.isSameDocument) { this.navAt = up(); clearTimeout(this.settling); this.lower(); this.watch.goes(); this.coverAgain(); } });
     const stays = () => { this.watch.stays(); this.coverAgain(); };
     wc.on('did-stop-loading', () => { this.settle(); if (!wc.isLoadingMainFrame()) stays(); });
     wc.on('input-event', (e, input) => { if (/^(?:rawKeyDown|keyDown|mouseDown|touchStart|pointerDown)$/.test(input.type)) this.touched = true; if (/^(?:mouseDown|mouseWheel|touchStart|pointerDown)$/.test(input.type)) this.escapes.clear(); });
@@ -1220,7 +1220,7 @@ class App {
     }
     if (input.type !== 'keyDown') return;
     this.escape(wc, input);
-    if (!k.ctrl && !core.KeyHold.passes(input.key)) this.switched('ctrl-up');      // it was let go where nobody heard it
+    if (input.key === 'Control' ? !input.isAutoRepeat : !k.ctrl && !core.KeyHold.passes(input.key)) this.switched('ctrl-up');      // it was let go where nobody heard it
     const word = this.switching.word(input.key);
     if (word && !k.alt) {
       e.preventDefault();
@@ -1289,7 +1289,7 @@ class App {
   // The page in front that the key goes to; null when Esc means something there or more than one thing could be meant.
   escapeWaits(wc) {
     const s = this.state, slot = Object.entries(this.slots).find(([, x]) => lives(x.view) && x.view.webContents === wc);
-    if (this.over || s.finding || s.picking || s.asking || s.on || this.question.open || this.full || this.passkeys || up() - this.callAt < IN_CALL || this.switching.on || this.hold.holds(up())) return null;
+    if (this.over || s.finding || s.picking || s.asking || s.on || this.question.open || this.full || this.passkeys || up() - this.callAt < IN_CALL || (this.outside && this.outside.captures) || this.switching.on || this.hold.holds(up())) return null;
     if (slot) return (slot[0] === 'page' && core.COVERS.includes(slot[1].page)) || (slot[0] === 'web' && !(this.outside.state.page || {}).url) ? [] : null;
     if (this.outside && this.outside.has(wc)) return ['page'];
     const f = this.desk && wc === this.desk.webContents ? wc.focusedFrame : null;

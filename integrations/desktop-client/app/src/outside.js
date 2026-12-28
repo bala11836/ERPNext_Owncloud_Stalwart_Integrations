@@ -88,7 +88,11 @@ class Outside {
       if (permission === 'media') return site.media && media.length > 0 && media.every(m => m === 'audio' || m === 'video');
       return permission === 'speaker-selection' ? site.media : permission === 'fullscreen' || permission === 'clipboard-sanitized-write';
     };
-    s.setPermissionRequestHandler((wc, permission, answer, d) => answer(may(permission, d.requestingUrl || '', d.mediaTypes || [])));
+    s.setPermissionRequestHandler((wc, permission, answer, d) => {
+      const yes = may(permission, d.requestingUrl || '', d.mediaTypes || []);
+      if (yes && permission === 'media' && wc) wc.captures = true;
+      answer(yes);
+    });
     s.setPermissionCheckHandler((wc, permission, origin, d) => may(permission, (d && d.requestingUrl) || origin || '', d && d.mediaType ? [d.mediaType] : []));
     s.setDisplayMediaRequestHandler((q, answer) => { this.app.log('web: the screen was refused'); answer(null); });
     s.on('will-download', (e, item, wc) => {
@@ -327,7 +331,7 @@ class Outside {
     wc.on('leave-html-full-screen', () => this.app.fit());
     wc.on('page-title-updated', () => this.#changed());
     // The answer to a form is not loaded again: that would send the form once more, and this engine has no question for it.
-    wc.on('did-navigate', () => { wc.formed = wc.asked === 'POST'; wc.asked = ''; if (tab.views.includes(view)) { this.#follow(tab); this.#changed(); } });
+    wc.on('did-navigate', () => { wc.captures = false; wc.formed = wc.asked === 'POST'; wc.asked = ''; if (tab.views.includes(view)) { this.#follow(tab); this.#changed(); } });
     for (const what of ['did-start-loading', 'did-stop-loading', 'did-navigate-in-page']) wc.on(what, () => { if (tab.views.includes(view)) this.#changed(); });
     wc.on('content-bounds-updated', e => e.preventDefault());
     return view;
@@ -364,6 +368,8 @@ class Outside {
   }
 
   activate(id) { if (id && !this.#tabs.some(t => t.key === id)) return; this.#active = id; this.#wants = null; this.#changed(); }
+  // Whether a page got the microphone or the camera, in any tab: it may be in a call. The engine does not say when a page lets go of them, so it counts until the page is left.
+  get captures() { return this.#tabs.some(t => t.views.some(v => v.webContents && !v.webContents.isDestroyed() && v.webContents.captures)); }
   // The Desk asks for a tab by its id. false: there is none.
   tab(id) { if (!this.#tabs.some(t => t.key === id)) return false; this.shown = true; this.activate(id); return true; }
   // Back, forward and reload of a tab. null: our own page is in it.

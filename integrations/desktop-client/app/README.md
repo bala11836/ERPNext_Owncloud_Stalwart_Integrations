@@ -80,7 +80,7 @@ even a site's name (only "desk", "own site 2", "outside"), a password, a key, a 
   Windows' own ways (the taskbar's menu).
 - **Esc twice** (`EscapeTwice`, `escapeWaits`). Both within 2 seconds, not held down, with no other key or click between. Neither counts when anything used it: the page with the keyboard says so after each press (it refused the key,
   stopped it, changed something, or a dialog, a menu or a full screen was open: `src/preload-common.js`), the Desk says it for its own (`escaped`). While one of them has not answered, the press counts as used. Never while
-  a call runs, a support view or a question of ours is there, the find bar is open or a page fills the screen. On our pages in the Desk's place (`COVERS`) it works too. The taskbar, the icon, a notification or a second start bring it back. It ends by Quit, by an update or with Windows.
+  a call runs (also while an outside page has got the microphone or camera, until that page is left), a support view or a question of ours is there, the find bar is open or a page fills the screen. On our pages in the Desk's place (`COVERS`) it works too. The taskbar, the icon, a notification or a second start bring it back. It ends by Quit, by an update or with Windows.
 - **Keys** (`route`). The window sees a key only when Windows gives it to our window: no keyboard hook, and a test looks for one. One key is asked of Windows by name (`takeEsc`): Ctrl+Esc, from a key of the Desk's popups until Ctrl is let go, and only while our window is in front.
 
   | Key | Goes to |

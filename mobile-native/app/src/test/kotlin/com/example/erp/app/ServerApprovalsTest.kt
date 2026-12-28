@@ -683,6 +683,20 @@ class ServerApprovalsTest {
         waitFor("Supplier: Supplier A")
     }
 
+    /** A server that failed says so itself, never "no connection", and is read again by itself. */
+    @Test
+    fun aFailingServersWholeDocumentSaysItsOwnReason() {
+        documentReply = Reply.Answer(500)
+        showDocument()
+        waitFor(com.example.erp.core.Why.SERVER_FAILED.sentence)
+        shown(com.example.erp.core.Recovery.BY_ITSELF)
+        absent("no connection")
+        assertEquals(0, compose.onAllNodes(hasText("Try again") and hasClickAction()).fetchSemanticsNodes().size)
+        documentReply = null
+        passNow()
+        waitFor("Supplier: Supplier A")
+    }
+
     /** P2 D5: a refusal is not asked again by itself, also one that keeps its "Try again". */
     @Test
     fun aRefusedWholeDocumentIsNotReadByItself() {

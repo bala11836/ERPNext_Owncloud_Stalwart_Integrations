@@ -396,7 +396,7 @@ internal fun ServerFaceRegister(
                 val a = agreement
                 Text("Registering $shown", fontSize = 18.sp, fontWeight = FontWeight.Bold, color = Look.Ink)
                 when {
-                    a == null -> Text(FaceRegistration.NO_AGREEMENT, fontSize = 16.sp, color = Look.Bad)
+                    a == null -> Unit // still read, or the card above says why not: nothing to tick, nothing to take
                     a.text.isEmpty() -> Text(FaceRegistration.NO_AGREEMENT_TEXT, fontSize = 16.sp, color = Look.Bad)
                     else -> {
                         Text("The face agreement (version ${a.version})", fontSize = 16.sp, fontWeight = FontWeight.Bold, color = Look.Ink)

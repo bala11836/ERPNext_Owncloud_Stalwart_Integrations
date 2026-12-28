@@ -291,6 +291,8 @@ class ServerFaceRegisterTest {
     private val calls = java.util.concurrent.CopyOnWriteArrayList<String>()
     private val written = java.util.concurrent.CopyOnWriteArrayList<String>()
     @Volatile private var agreementRead: com.example.erp.core.Reply = com.example.erp.core.Reply.NoConnection("test")
+    /** Set: the agreement's answer waits until the test lets it go. */
+    @Volatile private var agreementHang: java.util.concurrent.CountDownLatch? = null
     private val start = java.util.concurrent.atomic.AtomicReference<com.example.erp.core.Reply>()
 
     /** Faces of the team with the real reading of the team and the real page, only without the face files; `face_sites` and `face_people` always answer. */
@@ -301,7 +303,7 @@ class ServerFaceRegisterTest {
             calls += method
             when (method) {
                 com.example.erp.app.ServerAttendance.BOOTSTRAP -> start.get()
-                FaceRegistration.AGREEMENT -> agreementRead
+                FaceRegistration.AGREEMENT -> { agreementHang?.await(30, java.util.concurrent.TimeUnit.SECONDS); agreementRead }
                 FaceRegistration.SITES -> com.example.erp.core.Reply.Answer(200, fields = mapOf("sites" to """[{"name": "S1"}, {"name": "S2"}]"""))
                 FaceRegistration.PEOPLE -> com.example.erp.core.Reply.Answer(200, fields = mapOf("workers" to
                     """[{"employee": "EMP-1", "employee_name": "Worker One", "face_state": "none", "may_enrol": true}, {"employee": "EMP-HR", "employee_name": "Own Row", "face_state": "none", "may_enrol": true}]"""))
@@ -363,9 +365,12 @@ class ServerFaceRegisterTest {
             for (text in listOf(FaceRegistration.NO_WORKERS, FaceRegistration.NO_AGREEMENT, "needs a connection", "with signal", com.example.erp.core.Recovery.BY_ITSELF))
                 assertEquals(text, 1, times(text))
             assertEquals("the app reads it again by itself", 0, compose.onAllNodes(hasText("Try again") and hasClickAction()).fetchSemanticsNodes().size)
-            val agreements = asked(FaceRegistration.AGREEMENT)
+            fun reads() = listOf(asked(com.example.erp.app.ServerAttendance.BOOTSTRAP), asked(FaceRegistration.AGREEMENT))
+            assertEquals(listOf(1, 1), reads())
             com.example.erp.app.passNow()
-            compose.waitUntil(30_000) { asked(FaceRegistration.AGREEMENT) == agreements + 1 }
+            compose.waitUntil(30_000) { reads().all { it >= 2 } }
+            repeat(3) { compose.waitForIdle(); Thread.sleep(100) } // time for a reading too many
+            assertEquals("each once for one pass", listOf(2, 2), reads())
         }
     }
 
@@ -400,8 +405,54 @@ class ServerFaceRegisterTest {
             waitFor("${FaceRegistration.NO_AGREEMENT} ${Why.NOT_ALLOWED.sentence}")
             for (text in listOf("needs a connection", "with signal", com.example.erp.core.Recovery.BY_ITSELF)) assertEquals(text, 0, times(text))
             agreementRead = com.example.erp.core.Reply.Answer(200, fields = mapOf("version" to "v1", "texts" to """{"English": "The agreement."}"""))
+            assertEquals(1, asked(FaceRegistration.AGREEMENT))
             tap("Try again")
-            compose.waitUntil(30_000) { times(FaceRegistration.NO_AGREEMENT) == 0 }
+            compose.waitUntil(30_000) { asked(FaceRegistration.AGREEMENT) == 2 && times(FaceRegistration.NO_AGREEMENT) == 0 }
+            tap("Register Worker One")
+            waitFor("The agreement.") // what the second reading brought
+            assertEquals(2, asked(FaceRegistration.AGREEMENT))
+        }
+    }
+
+    /** The workers refused, the agreement without a connection: two cards, each with its own reason once. */
+    @Test
+    fun twoDifferentReasonsStandInTwoCards() {
+        start.set(com.example.erp.core.Reply.Answer(403, fields = mapOf("code" to "not_allowed")))
+        faces {
+            waitFor("${FaceRegistration.NO_WORKERS} ${Why.NOT_ALLOWED.sentence}")
+            waitFor("${FaceRegistration.NO_AGREEMENT} ${FaceRegistration.NEEDS_SERVER}")
+            for (text in listOf(FaceRegistration.NO_WORKERS, FaceRegistration.NO_AGREEMENT, Why.NOT_ALLOWED.sentence, FaceRegistration.NEEDS_SERVER, com.example.erp.core.Recovery.BY_ITSELF))
+                assertEquals(text, 1, times(text))
+            assertEquals("the refusal's button only", 1, compose.onAllNodes(hasText("Try again") and hasClickAction()).fetchSemanticsNodes().size)
+        }
+    }
+
+    /** A worker's open "Register" row without the agreement: nothing said while it is read, the card alone after a failure; never a tick or a photo. */
+    @Test
+    fun anOpenRegisterRowWithoutTheAgreementSaysNothingItself() {
+        val hang = java.util.concurrent.CountDownLatch(1)
+        agreementHang = hang
+        agreementRead = com.example.erp.core.Reply.Answer(403, fields = mapOf("code" to "not_allowed"))
+        start.set(teamRead)
+        fun nothingToTake() {
+            waitFor("Registering Worker One")
+            assertEquals(0, ticks().size)
+            gone("Take the face")
+        }
+        try {
+            faces {
+                waitFor("Register Worker One")
+                tap("Register Worker One")
+                nothingToTake()
+                assertEquals("still being read: not a failure", 0, times(FaceRegistration.NO_AGREEMENT))
+                hang.countDown()
+                waitFor("${FaceRegistration.NO_AGREEMENT} ${Why.NOT_ALLOWED.sentence}")
+                nothingToTake()
+                assertEquals("the card alone", 1, times(FaceRegistration.NO_AGREEMENT))
+                assertTrue(written.isEmpty())
+            }
+        } finally {
+            hang.countDown()
         }
     }
 

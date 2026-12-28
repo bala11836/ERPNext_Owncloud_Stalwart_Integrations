@@ -348,6 +348,7 @@ function render() {
     if (shown && shown.isSpaceRoom()) location.hash = '#/home';
 }
 const schedule = () => {
+    tabsChanged();     // not only in render(): while the Desk hides this frame the browser draws nothing, and the icon's number must go on
     if (!queued) {
         queued = true;
         requestAnimationFrame(render);

@@ -553,7 +553,7 @@ class DeskGlue(unittest.TestCase):
         self.assertNotIn("'all'", MODEL)
 
     def test_the_row_shows_whenever_drive_is_in_front(self):
-        self.assertIn("const o=owners.get(front),on=!!o&&body.classList.contains('ph-active');row.hidden=!on;body.classList.toggle('ph-filetabs-on',on);", SHARED)
+        self.assertIn("const o=owners.get(front),on=!!o&&body.classList.contains('ph-active')===!!front;row.hidden=!on;body.classList.toggle('ph-filetabs-on',on);", SHARED)
         self.assertIn('.ph-filetabs-on #ph-frames{top:calc(var(--ph-bar) + var(--ph-tabs))}', PAGE)
         self.assertIn('<div id="ph-filetabs" role="tablist" aria-label="Open files" hidden></div>', PAGE)
 

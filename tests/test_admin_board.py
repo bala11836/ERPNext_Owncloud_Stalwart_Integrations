@@ -202,6 +202,24 @@ class Page(unittest.TestCase):
         with mock.patch.object(desk, 'sections', lambda: []):
             self.assertEqual([t['id'] for t in desk.entries()[0]['tabs']], ['admin', 'alerts', 'devices'])
 
+    def test_websites_is_a_tab_for_the_people_of_that_page(self):
+        # Owner, 28 December 2026: no icon of its own; Admin shows for a System Manager also without another tab
+        from unittest import mock
+        import importlib
+        self.run_site(roles=('HR Manager',))
+        desk = importlib.import_module('erpnext_drive_integrations.admin_board.desk')
+        package = importlib.import_module('erpnext_drive_integrations.thinclient_sessions')
+        tab = {'id': 'thin-client-web-sites', 'name': 'Websites', 'url': '/thin-client-web-sites'}
+
+        def broken():
+            raise RuntimeError('before migrate')
+        for may, shown in ((lambda: True, [tab]), (lambda: False, []), (broken, [])):
+            sites = types.SimpleNamespace(may_manage=may)
+            with mock.patch.object(desk, 'sections', lambda: []), mock.patch.object(package, 'web_sites_api', sites, create=True), \
+                    mock.patch.dict(sys.modules, {'erpnext_drive_integrations.thinclient_sessions.web_sites_api': sites}):
+                self.assertEqual([e['tabs'] for e in desk.entries()], [shown] * bool(shown))
+                self.assertEqual([e['url'] for e in desk.entries()], [t['url'] for t in shown])
+
     def data_window(self, access):
         """The page's own rule, with this test's `is_owner`."""
         import importlib.util

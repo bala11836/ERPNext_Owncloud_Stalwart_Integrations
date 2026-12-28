@@ -451,7 +451,7 @@ class InABrowser(shared.Browser):
         page = self.desk(commands=own)
         page.keyboard.press('Alt+Space')
         names = page.locator('#ph-cmd-list [role=option] span').all_inner_texts()
-        self.assertEqual(names, ['ERP', 'Drive', 'Mail', 'Chat', 'Admin', 'Alerts', 'Devices', 'Leave calendar', 'Lock', 'Sign out', 'Light mode', 'Dark mode'])
+        self.assertEqual(names, ['ERP', 'Drive', 'Mail', 'Chat', 'Admin', 'Approvals', 'Tasks', 'Alerts', 'Devices', 'Leave calendar', 'Lock', 'Sign out', 'Light mode', 'Dark mode'])
         find = page.locator('#ph-cmd-find')
         self.assertEqual((find.get_attribute('placeholder'), find.get_attribute('role'), find.get_attribute('aria-controls')), ('Type a command', 'combobox', 'ph-cmd-list'))
         page.keyboard.press('ArrowUp')

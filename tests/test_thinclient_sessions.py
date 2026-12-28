@@ -184,7 +184,7 @@ def make_frappe():
 
 FRAPPE = make_frappe()
 from erpnext_drive_integrations.thinclient_sessions import api, rules, setup  # noqa: E402
-from erpnext_drive_integrations.thinclient_sessions import desk, localsend, localsend_api, ticket_proof  # noqa: E402
+from erpnext_drive_integrations.thinclient_sessions import localsend, localsend_api, ticket_proof  # noqa: E402
 from erpnext_drive_integrations.private_network import client_renewal, once, thinclient_keys  # noqa: E402
 
 SID = 'a' * 32
@@ -1815,14 +1815,11 @@ class LocalSendRecord(CallsBase):
         self.enterContext(mock.patch.object(FRAPPE, 'conf', {}, create=True))   # no approval service on this site
         FRAPPE.session.user = 'boss@example.com'
         self.assertEqual(admin_desk.sections(), ['sessions', 'localsend'])
-        self.assertNotIn('/app/localsend-transfer', [e['url'] for e in desk.entries()])
         FRAPPE.session.user = 'reader@example.com'
         FRAPPE.single['log_reader_roles'] = 'HR Manager'
         self.assertEqual(admin_desk.sections(), ['sessions'])
-        self.assertEqual(desk.entries(), [])
         FRAPPE.session.user = 'ann@example.com'
         self.assertEqual(admin_desk.sections(), [])
-        self.assertEqual(desk.entries(), [])
 
     def test_every_refusal_code_and_the_setting_are_in_the_readme(self):
         readme = (ROOT / 'erpnext_drive_integrations/thinclient_sessions/README.md').read_text(encoding='utf-8')
@@ -1941,7 +1938,6 @@ class DeskPage(unittest.TestCase):
         self.assertNotIn('Your time here is recorded', BLOCK.split('*/', 1)[1])
         self.assertIn("'Personal is starting. Nothing is saved.'", BLOCK)
         self.assertIn("credentials:'omit'", BLOCK)                   # no cookies to the thin client's helper
-        self.assertIn('sessions_desk.entries()', CODE)
 
     @unittest.skipUnless(shutil.which('node'), 'needs node')
     def test_the_calls_in_order(self):

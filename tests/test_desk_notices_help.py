@@ -39,7 +39,7 @@ class InABrowser(shared.Browser):
         whole = [[0, 44, 1280, 756]]
         self.viewed(page)
         covers = lambda: page.evaluate('COVERS')
-        self.assertEqual([c['boxes'] for c in covers()], [whole], 'Home has mail and chat: covered, without asking')
+        self.assertEqual([c['boxes'] for c in covers()], [whole + [[0, 44, 1280, 34]]], 'Home has mail and chat: covered with its row of tabs, without asking')
         self.assertEqual(self.called('may_show'), [])
         page.evaluate("COVERS.length=0;document.querySelector('[data-app-id=erpnext]').click()")
         self.covers(page, 3000, want=[])

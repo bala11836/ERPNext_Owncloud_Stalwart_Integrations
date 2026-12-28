@@ -406,7 +406,8 @@ def everything():
     tab.on(key=key)
     check(tab.who() == ann.username and tab.code and tab.state == 's' and tab.keys == 1, f'signed in without a name, back at the application {tab.told()}')
     events = [(e.context.get('auth_method'), e.context.get('http_request', {}).get('path')) for e in Event.objects.filter(action='login', created__gte=START)]
-    kinds = [e.context.get('auth_method_args', {}).get('page_device') for e in Event.objects.filter(action='login', created__gte=START)]
+    kinds = [e.context.get('auth_method_args', {}).get('page_device') for e in Event.objects.filter(action='login', created__gte=START)
+             if e.context.get('http_request', {}).get('path')]             # the full-rights test made one by hand, its clock ahead
     check(kinds and set(kinds) == {'qr'}, f'what a rule writes into the login stands in the login event {kinds}')
     check(('auth_webauthn_pwl', f'/api/v3/flows/executor/{NEW}/') in events, f'the login event says: by passkey, in this flow {events}')
     tab = Tab().open(state='mine').email()

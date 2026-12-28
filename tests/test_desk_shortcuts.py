@@ -198,17 +198,24 @@ class InABrowser(shared.Browser):
         page.wait_for_function("document.querySelectorAll('#ph-about-others li').length>0")
         return lambda id_: page.locator('#' + id_ + ' li span:first-child').all_inner_texts()
 
-    def test_about_in_three_parts(self):
+    def test_about(self):
         page = self.desk()
         names = self.about(page)
-        self.assertEqual(page.locator('#ph-about-main li').all_inner_texts(), ['ERPNext\n16.2', 'Windows client\nv0.1'])
-        self.assertEqual((names('ph-about-frappe'), names('ph-about-others')), (['Frappe Framework'], MAIN))
+        self.assertEqual(page.locator('#ph-about-frappe li').all_inner_texts(), ['ERPNext\n16.2', 'Frappe Framework\n16.1'])
+        self.assertEqual((names('ph-about-others'), page.locator('#ph-about h3').count()), (MAIN, 2), 'no part above them')
         self.assertEqual(page.locator('#ph-about button:visible').all_inner_texts(), ['More'], 'no Close button')
         self.assertTrue(page.locator('#ph-about-repo').is_visible())
         self.assertEqual(page.inner_text('#ph-about-name'), 'erpnext_drive_integrations')
-        for other in (self.desk(client=False), self.thin()):
-            self.about(other)
-            self.assertEqual(other.locator('#ph-about-main li').all_inner_texts(), ['ERPNext\n16.2'])
+        name, client = page.locator('#ph-about-name').bounding_box(), page.locator('#ph-about-client').bounding_box()
+        self.assertEqual((page.inner_text('#ph-about-client'), client['x']), ('Windows client v0.1', name['x']))
+        self.assertGreaterEqual(client['y'], name['y'] + name['height'] - 2, 'beneath our name')
+        plain = self.desk(client=False)
+        self.about(plain)
+        self.assertFalse(plain.locator('#ph-about-client').is_visible(), 'an ordinary browser is no program of ours')
+        thin = self.thin()
+        thin.evaluate("window.thinclientInfo={tc_desk:'',tc_version:'v1.14'}")
+        self.about(thin)
+        self.assertEqual(thin.inner_text('#ph-about-client'), 'Thin client v1.14')
 
     def test_more_opens_to_the_right_and_never_grows_down(self):
         for width in (1280, 800, 420):

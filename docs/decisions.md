@@ -266,7 +266,7 @@ The owner tried the Windows client on the test site and decided, for the Windows
 - **Home** is Alt + the key above Tab. *Replaces* Alt+Home of 24 December 2026, which goes on working without a line in the list.
 - **Outside websites** are called "Browser", with Back, Forward and Reload in each tab.
 - **The window:** no x on the bar; Esc twice or "Minimise" in the menu under the name puts it away. Not on the thin client.
-- **About** has three parts and "More"; a click anywhere closes it. "Commands" is no longer in the menu; "Shortcuts" is, one list for all programs, and a test fails when a key has no line there.
+- **About** has ~~three~~ two parts and "More" (29 December 2026, owner: ERPNext first under "Frappe applications", the thin or Windows client's version beneath our own name); a click anywhere closes it. "Commands" is no longer in the menu; "Shortcuts" is, one list for all programs, and a test fails when a key has no line there.
 - **The name on the screen** is fainter and stands less often (strength 1 where nobody had chosen a value); at least one whole name is visible in a small window too.
 
 - **Where:** guides `docs/guides/desk-portal.md` and `docs/guides/desktop-client.md`; code `www/place_holder.html`, `portal/shortcuts.json`, `portal/patches/name_strength.py`, `integrations/desktop-client/app/src/`; the words between them: `integrations/desktop-client/CONTRACT.md` sections 9 and 16.

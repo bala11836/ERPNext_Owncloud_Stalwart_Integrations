@@ -698,8 +698,9 @@ so both windows show the same.
 - Never both popups at once. "Web" is called **"Browser"** wherever a person reads it.
 - **The menu under the name:** "About", "Shortcuts", "Minimise" (only a Windows client that names `put-away`), "Lock", "Sign out", on a thin client "Switch off". ~~"Commands"~~ is gone
   (owner); the command box stays on Alt+Space. **In a plain browser nothing opens the command box any more:** that key belongs to the computer there.
-- **About** in three parts: "ERPNext" and, in the Windows client, "Windows client"; "Frappe applications"; "Other applications" with six of them, and the rest behind "More", in a column to the
-  right that never makes the box higher. Below stand our own name, version and the link to the source, which the licences ask for. No Close button: a click anywhere or Escape closes it.
+- **About** in two parts: "Frappe applications" with ERPNext first; "Other applications" with six of them, and the rest behind "More", in a column to the
+  right that never makes the box higher. Below stand our own name, version and the link to the source, which the licences ask for. Beneath our name: "Thin client v1.14" or "Windows client 0.9.3",
+  whichever the Desk runs in; in an ordinary browser nothing. No Close button: a click anywhere or Escape closes it.
 - **Shortcuts** lists the keys by application, only those that work on this computer. **One list:** `portal/shortcuts.json` (its form: `portal/shortcuts.py`). A key is added there with the code that
   handles it: `tests/test_desk_shortcuts.py` reads the sources it names and fails for a key in neither part of the list. Not read by it: ONLYOFFICE's own keys and those of Mail, Chat and Drive.
 
@@ -707,7 +708,8 @@ so both windows show the same.
 | --- | --- |
 | A quick press swaps without a popup; arrows and Enter; Ctrl+Tab the same; two places on the screen | Owner, 28 December 2026: "its taking so much time and its failing its purpose" |
 | No flip to the Desk over the Browser | Owner, 28 December 2026: "a bit surprising and unpolished" |
-| About in three parts, no Close button, "Commands" goes, "Shortcuts" comes | Owner, 28 December 2026 |
+| ~~About in three parts~~, no Close button, "Commands" goes, "Shortcuts" comes | Owner, 28 December 2026 |
+| About: ERPNext stands under "Frappe applications", the client's version beneath our own name; the part at the top is gone | Owner, 29 December 2026; replaces "1st will show erpnext ver & wc ver" of 28 December |
 | A release is told by the program ("ctrl-up"); once told, none is guessed by the time. Without it for 5 seconds the marked one opens | Design |
 
 **Code:** `www/place_holder.html`: `deskKeys.press`, `up`, `host` (the Windows client's words) and `thin` (the thin client's), `takeKeys`, `holdOn`, `stepSwitch`, `stepTabs`, `lay`, `shortcutsHere`.

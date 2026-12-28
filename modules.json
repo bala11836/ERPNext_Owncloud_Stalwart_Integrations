@@ -246,6 +246,7 @@
         "tests/test_same_person.py",
         "tests/test_browser_block.py",
         "tests/desk_keys_page.py",
+        "tests/test_desk_home_tabs.py",
         "tests/test_desk_help_server.py",
         "tests/test_desk_outside_links.py",
         "tests/test_desk_report_notice.py",

@@ -197,7 +197,7 @@ with node); `tests/test_desk_app_access.py` (Web in the list);
 
 ### Workflow
 
-One list for the thin client and the Windows client, on the page **Websites** (`/thin-client-web-sites`; until 26 December 2026 "Web sites on
+One list for the thin client and the Windows client, on the page **Websites** (a tab of Admin from 28 December 2026; `/thin-client-web-sites`; until 26 December 2026 "Web sites on
 thin clients").
 
 1. **A person** types or pastes an address into a new tab (the `+` of the outside window), or follows a link to a site that is not on the list. The tab

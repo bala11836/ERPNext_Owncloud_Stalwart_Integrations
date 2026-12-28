@@ -278,7 +278,7 @@ Since 26 December 2026 this is one list for the thin client and the Windows clie
 "Download files", the never list (`web_never.json`), the log, all settings and codes are in the guide
 [The Web app](../../docs/guides/thin-client-web.md), section 6.
 
-The page **Websites** (`/thin-client-web-sites`, System Manager; on the Desk's menu) keeps the thin
+The page **Websites** (`/thin-client-web-sites`, System Manager; a tab of Admin) keeps the thin
 clients' Web window sites: each site (name, address), its other addresses (indented beneath it), the "Camera and
 microphone" tick, and the addresses a listed site's own page asked for and the thin client refused ("blocked", with
 Add and Ignore). Guide: [Thin clients](../../docs/guides/thin-clients.md), section 23a.

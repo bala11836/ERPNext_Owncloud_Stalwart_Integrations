@@ -295,6 +295,9 @@ Desk menu; their pages stay where they are, so links and bookmarks still open th
 - Each Admin tab keeps its page's own access rule; the server lists only the tabs the person may open
   (`admin_board/desk.py`), and every call behind a page checks the person again. Desk App Access (P189, application
   "Admin") still applies to the icon. The icon shows when the person may open at least one tab.
+- **Websites** is the tab after Thin clients (owner, 28 December 2026: "websites will into admin as a tab"; until then an
+  application of its own), for a System Manager as before. `#thin-client-web-sites`, a command to that page and a link in
+  another Admin tab open it.
 - An application with only its own page shows no row. Admin with one tab still shows its row, as Drive does.
 - Nothing about the tabs is kept for the next sign-in or a reload.
 - A file in its own window no longer counts against the limit of open files in the Desk; it is a separate page.
@@ -302,8 +305,7 @@ Desk menu; their pages stay where they are, so links and bookmarks still open th
   not the shared session script (`session.js`), which passes them on.
 - Sign-out waits only for pages that answer (another application's page, or one of ours with `session.js`).
 
-**Not decided by the screens, done this way** (to be confirmed by the owner): "Websites" (P374; "Web sites on thin clients" until 26 December 2026) stays
-an application of its own (table C does not list it); the column heading "Status" in the Thin clients section; when
+**Not decided by the screens, done this way** (to be confirmed by the owner): the column heading "Status" in the Thin clients section; when
 the ticks hide every row the list is empty without a text, and "No thin client is waiting." shows only when there is
 no thin client at all; an unknown time shows "Offline, last seen —"; when the control server does not answer, the
 waiting ones are still listed and the line under the list says "The list did not load. Nothing was changed. Press
@@ -1066,8 +1068,16 @@ requried", "only admin", then "go, add it to this build".
 |:--|:--|:--|
 | Mail | unread in the inbox | opens Mail |
 | Chat | unread messages and invitations | opens Chat |
-| Approvals | decisions waiting, as in the Inbox | the Inbox's decisions |
-| Tasks | open tasks; red with the overdue number when any is late | the Inbox's work list |
+| The logo | approvals and open tasks together; grey, red as soon as a task is overdue | the page under it |
+
+**From 28 December 2026** (owner: "approvals & tasks will go under cockpit (logo) as tabs"; replaces their two icons of
+4 December) the page under the logo has three tabs: **Home**, the page as it was; **Approvals**, only "Needs my decision",
+with the number of decisions; **Tasks**, only "My work" (Mine | Team), with the number of open tasks, or in red the overdue
+ones. It is one page: a tab hides the other parts (`homeTabs` in `www/place_holder.html`, `data-tab` in
+`public/team_tasks/inbox.css`). The same in a phone's browser, on the thin client and in the Windows client, whose notices
+about an approval or a task open the tab. The logo comes back to the tab that was left. The numbers are read every
+minute, when the page under the logo comes to the front, with its list, and after a document was saved or decided in the Desk
+(at most every 5 seconds); without an answer in 15 seconds they go. Test: `tests/test_desk_home_tabs.py`.
 
 No number means not known yet (Mail or Chat not signed in) or nothing waiting. Counts refresh every minute
 (`portal.desk.counts` for approvals and tasks). Inside the Desk on a computer the Frappe left pane stays on every
@@ -1075,7 +1085,7 @@ page, and one foldable menu section is open at a time. No settings, and no step 
 
 ### Added the same day (owner, 4 December 2026)
 
-- **Top bar:** Mail, Chat, Approvals and Tasks stand beside the brand icon in place of the coloured Mail and Chat; the
+- **Top bar:** Mail and Chat (until 28 December 2026 Approvals and Tasks too) stand beside the brand icon in place of the coloured Mail and Chat; the
   other applications have plain single-colour outlines; the person's button is the initial in a thin ring.
 - **Phone menu:** on phones one list: the app's modules, the one on screen unfolded, screens indented, a module's own
   headers one step further; unfolding changes no page, one at a time; a page without the framework's header gets a slim

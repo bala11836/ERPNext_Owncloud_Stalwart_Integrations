@@ -8,6 +8,9 @@ import java.security.SecureRandom
 typealias ConcurrentHashMap<K, V> = java.util.concurrent.ConcurrentHashMap<K, V>
 typealias Semaphore = java.util.concurrent.Semaphore
 
+/** Waits for a place at most [ms]; false: none came free in that time, and none was taken. */
+fun Semaphore.acquiredWithin(ms: Long): Boolean = tryAcquire(ms, java.util.concurrent.TimeUnit.MILLISECONDS)
+
 /** Where random numbers come from; the app passes the phone's secure source. */
 typealias RandomSource = java.util.Random
 

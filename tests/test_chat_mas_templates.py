@@ -67,7 +67,7 @@ class Templates(unittest.TestCase):
         # P392: the phone app answers this page itself (core AuthFlow.consentCsrf). Its test's sample page carries the
         # template's own lines, so a changed template fails here before it stops the phones' chat sign-in.
         page = (COPY / 'pages/consent.html').read_text(encoding='utf-8')
-        sample = (ROOT / 'mobile-native/core/src/test/resources/consent-page.html').read_text(encoding='utf-8')
+        sample = (ROOT / 'shared-rules/src/test/resources/consent-page.html').read_text(encoding='utf-8')
         opening = '<form method="POST" class="cpd-form-root" id="cloud-continue">'
         field = '<input type="hidden" name="csrf" value="%s" />'
         value = 'Zm9ybS12YWx1ZS1vZi10aGUtY29uc2VudC1wYWdlLTE'

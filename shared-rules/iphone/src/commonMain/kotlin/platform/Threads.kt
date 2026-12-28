@@ -20,7 +20,12 @@ internal expect class ReentrantLock() {
 expect class Semaphore(permits: Int, fair: Boolean) {
     fun acquireUninterruptibly()
     fun release()
+    fun availablePermits(): Int
+    fun hasQueuedThreads(): Boolean
 }
+
+/** Waits for a place at most [ms]; false: none came free in that time, and none was taken. */
+expect fun Semaphore.acquiredWithin(ms: Long): Boolean
 
 expect fun sleepMs(ms: Long)
 

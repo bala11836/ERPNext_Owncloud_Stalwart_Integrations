@@ -1780,7 +1780,7 @@ clean upload 200, the EICAR test file 400).
   same change in `pages/consent.html`, update the base record. **Re-check the consent page for the phone app too:** the
   form, its `csrf` field, the chat name and the cancel link's state, which the app reads.
   `tests/test_chat_mas_templates.py` (`test_the_app_reads_the_pinned_consent_form`) is the check: it fails when
-  these parts of the template and of the app's sample page (`mobile-native/core/src/test/resources/consent-page.html`)
+  these parts of the template and of the app's sample page (`shared-rules/src/test/resources/consent-page.html`)
   differ. A changed page then needs a new app build on the phones before the new MAS, and
   that build must read both pages, the old one and the new one: phones and server do not change at the same moment.
   **Silent** if MAS changes the

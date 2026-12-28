@@ -4,6 +4,7 @@ package com.example.erp.core.platform
 
 internal actual typealias ReentrantLock = java.util.concurrent.locks.ReentrantLock
 actual typealias Semaphore = java.util.concurrent.Semaphore
+actual fun Semaphore.acquiredWithin(ms: Long): Boolean = tryAcquire(ms, java.util.concurrent.TimeUnit.MILLISECONDS)
 
 actual fun sleepMs(ms: Long) = Thread.sleep(ms)
 

@@ -117,8 +117,8 @@ class Lanes(private val slowDown: SlowDown, private val clock: () -> Long = { st
     val bigWanted: Boolean get() = big.hasQueuedThreads()
 
     /** L12: as [big], but waiting only while [go]; null: it was not wanted any more. [send] ends early on [bigWanted]. */
-    fun <T : Any> bigWhile(go: () -> Boolean, marks: () -> Boolean, pause: (Long) -> Unit = { Thread.sleep(it) }, send: () -> T): T? {
-        while (!big.tryAcquire(STEP_MS, java.util.concurrent.TimeUnit.MILLISECONDS)) if (!go()) return null
+    fun <T : Any> bigWhile(go: () -> Boolean, marks: () -> Boolean, pause: (Long) -> Unit = ::sleepMs, send: () -> T): T? {
+        while (!big.acquiredWithin(STEP_MS)) if (!go()) return null
         try {
             rest(marks, pause, go)
             return if (go()) send() else null

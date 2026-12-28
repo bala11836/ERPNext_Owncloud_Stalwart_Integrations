@@ -1,5 +1,8 @@
 package com.example.erp.core
 
+import com.example.erp.core.platform.Semaphore
+import com.example.erp.core.platform.acquiredWithin
+import com.example.erp.core.platform.steadyNanos
 import java.time.Instant
 import java.time.ZoneOffset
 import java.time.format.DateTimeFormatter
@@ -253,5 +256,31 @@ class LanesTest {
         // Stopped while unsent marks pause it: not sent either.
         assertEquals(null, lanes.bigWhile<String>({ false }, { true }, { error("paused although stopped") }) { error("sent although stopped") })
         assertEquals(false, lanes.bigTaken)
+    }
+
+    /** What L12 waits with, the same on both phones (`platform`): it gets the place, gives up in time, or gets it when it is given back. */
+    @Test
+    fun aWaitWithAnEndGetsThePlaceGivesUpOrIsReleased() {
+        val place = Semaphore(1, true)
+        assertEquals(1, place.availablePermits())
+        assertTrue("a free place at once", place.acquiredWithin(10_000))
+        assertEquals(0, place.availablePermits())
+        val from = steadyNanos()
+        assertFalse("taken: it gives up", place.acquiredWithin(100))
+        assertTrue("not before its time", steadyNanos() - from >= 90_000_000)
+        assertFalse("nobody waits any more", place.hasQueuedThreads())
+        val got = AtomicInteger()
+        val other = Thread { if (place.acquiredWithin(10_000)) got.incrementAndGet() }.apply { start() }
+        val until = System.currentTimeMillis() + 10_000
+        while (!place.hasQueuedThreads() && System.currentTimeMillis() < until) Thread.sleep(10)
+        assertTrue("it is seen waiting", place.hasQueuedThreads())
+        assertEquals("and has nothing yet", 0, got.get())
+        place.release()
+        other.join(10_000)
+        assertEquals("given back: the one that waited has it", 1, got.get())
+        assertFalse(place.hasQueuedThreads())
+        assertEquals("giving up took none, so it is the only one out", 0, place.availablePermits())
+        place.release()
+        assertEquals(1, place.availablePermits())
     }
 }

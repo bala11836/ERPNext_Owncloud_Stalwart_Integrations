@@ -1,6 +1,7 @@
 package com.example.erp.core
 
 import com.example.erp.core.PrivateNetwork.Want
+import com.example.erp.core.platform.URI
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
@@ -245,7 +246,7 @@ class PrivateNetworkTest {
     fun pn25OnlyGetOfExactlyTheUpdateFileIsPublic() {
         val server = "https" + "://erp.example.com"
         val file = "/app-download/app.apk"
-        fun open(verb: String?, address: String) = PrivateNetwork.publicFile(verb, java.net.URI(address))
+        fun open(verb: String?, address: String) = PrivateNetwork.publicFile(verb, URI(address))
         assertTrue(open("GET", server + file))
         for (verb in listOf(null, "", "get", "GET ", "HEAD", "POST", "PUT", "PATCH", "DELETE", "OPTIONS")) assertFalse("$verb", open(verb, server + file))
         for (near in listOf(

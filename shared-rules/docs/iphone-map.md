@@ -16,7 +16,7 @@ own half in. A name that is missing or takes something else is a compile error t
 | Exact decimals | whole numbers of any length with a scale; never floating point | `JavaBesideTest`, digit for digit |
 | Texts, Base64 | Kotlin's own, refusing the same damaged texts | `JavaBesideTest` |
 | Web addresses | a small strict reader; an address with an IPv6 host in brackets is refused, and so is `%+a` in a form's text, where Java takes both | `JavaBesideTest` |
-| Bytes, locks, random numbers | Kotlin byte arrays; one lock per object; the phone's own random source | the rules' tests |
+| Bytes, locks, random numbers | Kotlin byte arrays; one lock per object; the system's own semaphore, with its free places and who waits counted beside it; the phone's own random source | the rules' tests |
 | SHA-256, HMAC | Apple's CommonCrypto | the rules' tests with their fixed answers |
 | Whether a key is a point on P-256 | the curve's own sum, worked out in Kotlin over public numbers; anything else is refused | `JavaBesideTest` with Java's keys, `PointTest` with fixed points; it still needs the security review |
 | Opening a face file (AES-GCM), a phone's certificate and its signature | **not built.** The call stops with an error, so nothing is taken for checked or opened | needs Apple's CryptoKit or Security, and a security review |
@@ -40,6 +40,7 @@ Each is the same call from another place, except where it says otherwise:
 | `SignIn`, `Signup`, `AuthFlow`, `PrivateNetwork`, `ChatConnect`, `FacePhone`, `HeldFaces`, `Attendance`, `SignedDecision`, `BackgroundSend`, `BoundaryWalk`, `DrawnFence`, `NumberReceiver`, `Spread` | digests, Base64, web addresses, signed times and random numbers go through `platform` |
 | `AuthFlow.executorRedirect` | an address without a path is refused; before, Java's missing path would have stopped the app with an error |
 | `Attendance`, `Trace`, `AccessWatch` | `synchronized(this) { }` instead of the annotation: the same lock |
+| `Lanes` | the update's wait for the one place for big files goes through `platform` (`acquiredWithin`) |
 | `ReadBack` | counts minutes with `Duration` instead of `ChronoUnit`; its times have whole seconds, where both agree |
 | `FenceTimes` | writes its time through `OffsetDateTime` instead of `ZonedDateTime` |
 | Lower and upper case | Kotlin's own (Java's `Locale.ROOT`) where some calls said `Locale.ENGLISH` |

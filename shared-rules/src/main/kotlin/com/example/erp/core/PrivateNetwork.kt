@@ -109,7 +109,7 @@ object PrivateNetwork {
      * undecoded, with no query, so nothing that only looks like it passes. The file is public, the request carries no
      * sign-in token, and every check of the file stays. Null [verb]: the caller named none, held.
      */
-    fun publicFile(verb: String?, address: java.net.URI): Boolean =
+    fun publicFile(verb: String?, address: URI): Boolean =
         verb == "GET" && address.rawPath == SelfUpdate.PATH && address.rawQuery == null && address.rawFragment == null && address.rawUserInfo == null
 
     /** PN22: the four states of This phone's row. */

@@ -47,7 +47,7 @@ class Fingerprint(unittest.TestCase):
         calls, server = atlas.app_calls()[0], atlas.server_calls()
         covered = {f'{atlas.SERVER}.{what[:-len(".py")].replace("/", ".")}' for what in contract.MODULES}
         self.assertEqual([], sorted(name for name in calls if name in server and name.rpartition('.')[0] not in covered))
-        app = '\n'.join(p.read_text(encoding='utf-8') for p in (ROOT / 'mobile-native').glob('*/src/main/**/*.kt'))
+        app = '\n'.join(p.read_text(encoding='utf-8') for p in [*(ROOT / 'mobile-native').glob('*/src/main/**/*.kt'), *(ROOT / 'shared-rules').glob('src/main/**/*.kt')])
         named = [p.relative_to(APP).as_posix() for p in APP.glob('*/doctype/*/*.json') if p.stem == p.parent.name
                  and f'"{json.loads(p.read_text(encoding="utf-8"))["name"]}"' in app]
         self.assertGreater(len(named), 5)

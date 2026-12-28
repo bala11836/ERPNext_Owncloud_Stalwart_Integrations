@@ -46,25 +46,39 @@ internal actual class ReentrantLock {
 actual class Semaphore actual constructor(permits: Int, @Suppress("UNUSED_PARAMETER") fair: Boolean) {
     private val lock = ReentrantLock()
     private var free = permits
+    private var waiting = 0
 
-    actual fun acquireUninterruptibly() {
-        while (!taken()) usleep(1_000u)
-    }
+    actual fun acquireUninterruptibly() { takenBy(Long.MAX_VALUE) }
+    actual fun release() = held { free++; Unit }
+    actual fun availablePermits(): Int = held { free }
+    actual fun hasQueuedThreads(): Boolean = held { waiting > 0 }
 
-    actual fun release() {
-        lock.lock()
-        free++
-        lock.unlock()
-    }
-
-    private fun taken(): Boolean {
-        lock.lock()
-        val got = free > 0
-        if (got) free--
-        lock.unlock()
+    /** Whether a place was got before [end] on the steady clock; only who finds none free is counted as waiting. */
+    internal fun takenBy(end: Long): Boolean {
+        if (taken()) return true
+        held { waiting++ }
+        var got = false
+        while (!got && steadyNanos() < end) {
+            usleep(1_000u)
+            got = taken()
+        }
+        held { waiting-- }
         return got
     }
+
+    private fun taken(): Boolean = held { (free > 0).also { if (it) free-- } }
+
+    private inline fun <R> held(block: () -> R): R {
+        lock.lock()
+        try {
+            return block()
+        } finally {
+            lock.unlock()
+        }
+    }
 }
+
+actual fun Semaphore.acquiredWithin(ms: Long): Boolean = takenBy(steadyNanos() + ms * 1_000_000)
 
 actual fun sleepMs(ms: Long) { usleep((ms * 1000).toUInt()) }
 

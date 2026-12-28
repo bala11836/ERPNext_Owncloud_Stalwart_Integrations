@@ -36,7 +36,7 @@ class RoundWalkTest {
     private val code = "marker-code"
     private val chatStart = "$chat/authorize?client_id=app&state=$state"
     private val mailStart = "$sso/application/o/authorize/?client_id=mail&state=$state"
-    private val sample = java.io.File("../core/src/test/resources/consent-page.html").readText(Charsets.UTF_8)
+    private val sample = java.io.File("../../shared-rules/src/test/resources/consent-page.html").readText(Charsets.UTF_8)
     private val csrf = "Zm9ybS12YWx1ZS1vZi10aGUtY29uc2VudC1wYWdlLTE"
     private val consentPath = "/consent/01KBCONSENT0000000000000AA"
 

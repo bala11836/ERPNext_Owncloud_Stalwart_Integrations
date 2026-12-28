@@ -124,6 +124,7 @@ class PhoneModulesTests(unittest.TestCase):
         settings = read((ROOT / 'mobile-native/settings.gradle.kts').read_text(encoding='utf-8'), '.kts')[0]
         self.assertEqual(re.findall(r'include\w*\(([^)]*)\)', settings), ['":core", ":app"'])
         self.assertEqual(re.findall(r'file\("([^"]*)"\)', settings), ['../shared-rules'])
+        self.assertEqual(subprocess.run(['git', 'ls-files', 'mobile-native/core'], cwd=ROOT, capture_output=True, text=True, check=True).stdout, '')  # nothing builds or tests that folder
 
     def test_the_module_list_says_the_same(self):
         depends = {m['id']: m['depends_on'] for m in json.loads((ROOT / 'modules.json').read_text(encoding='utf-8'))['modules']}

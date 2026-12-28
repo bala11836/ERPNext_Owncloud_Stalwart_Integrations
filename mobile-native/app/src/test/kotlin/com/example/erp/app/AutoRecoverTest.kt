@@ -236,6 +236,48 @@ class AutoRecoverTest {
         assertEquals(before, manager.networkCallbacks.size)
     }
 
+    /** P406: the watcher tells a network the phone does not call good from none at all; both are "not online" for the recovery. */
+    @Test
+    fun p406TheWatchTellsAnyNetworkFromNone() {
+        val app = RuntimeEnvironment.getApplication()
+        val system = app.getSystemService(android.net.ConnectivityManager::class.java)
+        val manager = shadowOf(system)
+        val network = system.activeNetwork!!
+        fun can(validated: Boolean) = org.robolectric.shadows.ShadowNetworkCapabilities.newInstance().also {
+            if (validated) shadowOf(it).addCapability(android.net.NetworkCapabilities.NET_CAPABILITY_VALIDATED)
+        }
+        fun says(what: String, online: Boolean, any: Boolean) {
+            shadowOf(android.os.Looper.getMainLooper()).idle()
+            assertEquals(what, listOf(online, any), listOf(Recover.online, Recover.anyNetwork))
+        }
+        val before = manager.networkCallbacks.toSet()
+        val watch = ConnectionWatch(app) { true }
+        try {
+            // What the phone has at the start: set by hand, the test phone's own network says nothing of itself.
+            manager.setDefaultNetworkActive(false)
+            watch.start()
+            says("started without a network", online = false, any = false)
+            watch.stop()
+            manager.setDefaultNetworkActive(true)
+            manager.setNetworkCapabilities(network, can(validated = false))
+            watch.start()
+            says("started on one not called good", online = false, any = true)
+            // Then what it is told.
+            val told = (manager.networkCallbacks - before).single()
+            told.onLost(network)
+            says("lost", online = false, any = false)
+            told.onCapabilitiesChanged(network, can(validated = false))
+            says("one not called good", online = false, any = true)
+            told.onCapabilitiesChanged(network, can(validated = true))
+            says("a good one", online = true, any = true)
+            told.onLost(network)
+            says("lost again", online = false, any = false)
+        } finally {
+            watch.stop()
+            manager.setDefaultNetworkActive(true)
+        }
+    }
+
     @Test
     fun aLostAnswerIsSettledByRequestStatusWithoutATapAndNothingIsSentAgain() {
         lost()
@@ -351,7 +393,7 @@ class AutoRecoverTest {
                 } else Reply.Answer(404)
             }
         }
-        val server = ServerAttendance(reader, Transport { _, _, _ -> Reply.NoConnection("test") }, com.example.erp.core.Tracer(), withdrawFace = { withdrawn.incrementAndGet() })
+        val server = ServerAttendance(reader, Transport { _, _, _ -> Reply.NoConnection("test") }, com.example.erp.core.Tracer(), withdrawFace = { { withdrawn.incrementAndGet() } })
         val faces = TeamFaces(face = { com.example.erp.core.WorkerFace.REGISTERED })
         compose.setContent { ErpTheme(Palettes.LIGHT) { ServerTeamScreen(server, { _, done -> done(true, null) }, onLeave = {}, faces = faces) } }
         // The withdrawal follows the refused answer on the reading thread: waited for, never assumed done with the read.

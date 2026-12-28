@@ -50,6 +50,7 @@ refresh worker) do not change; this index groups them by module.
 - `build_erp_core.py` — Build the prepared public ERP core with the pinned official apps_json input.
 - `check_erp_mail.py` — After-release check (P261): every ERP role that sends mail reaches the outgoing mail server (`release_checks.outgoing_mail`, no message sent); exit 1 when a role fails or is missing.
 - `check_repository.py` — Offline syntax, schema, import (P68: imports of our own modules and names must exist) and publication checks; refuses the private work list's numbers in every text file and file name (the phone app's own row labels excepted). Never reads a live site.
+- `check_update_list.py` — One published update list of the Windows client (`updates.list`): whether a step of its chain was signed before the owner's phone counted, which every PC refuses (P198). Reads that file only; prints no key and no name.
 - `check_decisions_documented.py` — Every decision written down (P161; the owner's working agreements, 1 December 2026). In CI on every push and pull request, forks included. A pull request fails when:
   - a decision-log entry it adds or changes has no Where line naming an SOP (`docs/sop/`) or a guide (`docs/guides/`), and does not say "no manual step: <reason>";
   - a named SOP or guide does not exist;

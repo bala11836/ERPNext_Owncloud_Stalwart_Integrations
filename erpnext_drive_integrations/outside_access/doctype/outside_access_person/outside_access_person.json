@@ -1,0 +1,38 @@
+{
+ "doctype": "DocType",
+ "name": "Outside Access Person",
+ "module": "Outside Access",
+ "engine": "InnoDB",
+ "creation": "2026-12-28 12:00:00.000000",
+ "modified": "2026-12-28 12:00:00.000000",
+ "modified_by": "Administrator",
+ "owner": "Administrator",
+ "states": [],
+ "autoname": "hash",
+ "sort_field": "creation",
+ "sort_order": "DESC",
+ "permissions": [],
+ "description": "One person of an outside team (P409): the mail address is also the account.",
+ "field_order": [
+  "user",
+  "invited"
+ ],
+ "fields": [
+  {
+   "fieldname": "user",
+   "fieldtype": "Data",
+   "label": "Mail address",
+   "read_only": 1,
+   "reqd": 1,
+   "search_index": 1,
+   "in_list_view": 1
+  },
+  {
+   "fieldname": "invited",
+   "fieldtype": "Check",
+   "label": "Link sent",
+   "read_only": 1
+  }
+ ],
+ "istable": 1
+}

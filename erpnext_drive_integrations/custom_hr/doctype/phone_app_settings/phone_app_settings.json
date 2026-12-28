@@ -110,6 +110,11 @@
   "browser_signin_block",
   "browser_apple_phone",
   "browser_apple_mac",
+  "outside_days",
+  "outside_days_most",
+  "outside_session_hours",
+  "outside_report_rows",
+  "outside_takes_per_day",
   "screen_copies_blocked",
   "phone_key_only",
   "signin_person_check",
@@ -929,6 +934,46 @@
    "default": "yes",
    "permlevel": 1,
    "description": "Default yes; allowed yes or no. Until the Apple client is out; with their Apple passkey; no: it ends at once. The owner."
+  },
+  {
+   "fieldname": "outside_days",
+   "label": "Days an outside reader may read, when nothing else is chosen",
+   "fieldtype": "Int",
+   "default": "30",
+   "permlevel": 1,
+   "description": "Default 30; allowed 1 to 90. An auditor or inspector who reads chosen projects; longer than the most needs a new request. The owner."
+  },
+  {
+   "fieldname": "outside_days_most",
+   "label": "Most days one access for outside readers may last",
+   "fieldtype": "Int",
+   "default": "90",
+   "permlevel": 1,
+   "description": "Default 90; allowed 1 to 90. A request for more is refused; a longer time needs a new yes. The owner."
+  },
+  {
+   "fieldname": "outside_session_hours",
+   "label": "Hours until an outside reader must sign in again",
+   "fieldtype": "Int",
+   "default": "8",
+   "permlevel": 1,
+   "description": "Default 8; allowed 1 to 12. Counted from the sign-in, also while they work. The owner."
+  },
+  {
+   "fieldname": "outside_report_rows",
+   "label": "Most rows an outside reader sees, prints or exports in one report",
+   "fieldtype": "Int",
+   "default": "1000",
+   "permlevel": 1,
+   "description": "Default 1000; allowed 50 to 5000. A longer report is refused as a whole, never cut off. The owner."
+  },
+  {
+   "fieldname": "outside_takes_per_day",
+   "label": "Prints and exports of one outside reader in a day",
+   "fieldtype": "Int",
+   "default": "20",
+   "permlevel": 1,
+   "description": "Default 20; allowed 1 to 100. Both together, by the day of the site. The owner."
   },
   {
    "fieldname": "screen_copies_blocked",

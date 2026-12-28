@@ -1,0 +1,206 @@
+{
+ "doctype": "DocType",
+ "name": "Outside Access",
+ "module": "Outside Access",
+ "engine": "InnoDB",
+ "creation": "2026-12-28 12:00:00.000000",
+ "modified": "2026-12-28 12:00:00.000000",
+ "modified_by": "Administrator",
+ "owner": "Administrator",
+ "states": [],
+ "autoname": "hash",
+ "sort_field": "creation",
+ "sort_order": "DESC",
+ "permissions": [
+  {
+   "role": "System Manager",
+   "read": 1,
+   "report": 1
+  }
+ ],
+ "description": "Reading for people from outside, for a time and for chosen projects (P409). Written by outside_access/service.py only.",
+ "field_order": [
+  "firm",
+  "department",
+  "state",
+  "people",
+  "projects",
+  "kinds",
+  "first_day",
+  "last_day",
+  "starts",
+  "ends",
+  "reason",
+  "asked_by",
+  "asked_at",
+  "confirmed_by",
+  "confirmed_at",
+  "approved_by",
+  "approved_at",
+  "closed_by",
+  "closed_at",
+  "closed_seconds",
+  "close_waits",
+  "warned"
+ ],
+ "fields": [
+  {
+   "fieldname": "firm",
+   "fieldtype": "Data",
+   "label": "Firm",
+   "read_only": 1,
+   "reqd": 1,
+   "in_list_view": 1
+  },
+  {
+   "fieldname": "department",
+   "fieldtype": "Link",
+   "label": "Department",
+   "read_only": 1,
+   "options": "Department",
+   "reqd": 1
+  },
+  {
+   "fieldname": "state",
+   "fieldtype": "Select",
+   "label": "State",
+   "read_only": 1,
+   "options": "Asked\nConfirmed\nApproved\nRefused\nWithdrawn\nStopped\nEnded",
+   "reqd": 1,
+   "search_index": 1,
+   "in_list_view": 1
+  },
+  {
+   "fieldname": "people",
+   "fieldtype": "Table",
+   "label": "People",
+   "read_only": 1,
+   "options": "Outside Access Person",
+   "reqd": 1
+  },
+  {
+   "fieldname": "projects",
+   "fieldtype": "Table",
+   "label": "Projects",
+   "read_only": 1,
+   "options": "Outside Access Project",
+   "reqd": 1
+  },
+  {
+   "fieldname": "kinds",
+   "fieldtype": "Small Text",
+   "label": "Kinds of records",
+   "read_only": 1,
+   "reqd": 1
+  },
+  {
+   "fieldname": "first_day",
+   "fieldtype": "Date",
+   "label": "From",
+   "read_only": 1,
+   "reqd": 1,
+   "in_list_view": 1
+  },
+  {
+   "fieldname": "last_day",
+   "fieldtype": "Date",
+   "label": "To",
+   "read_only": 1,
+   "reqd": 1,
+   "in_list_view": 1
+  },
+  {
+   "fieldname": "starts",
+   "fieldtype": "Int",
+   "label": "Starts (seconds)",
+   "read_only": 1
+  },
+  {
+   "fieldname": "ends",
+   "fieldtype": "Int",
+   "label": "Ends (seconds)",
+   "read_only": 1
+  },
+  {
+   "fieldname": "reason",
+   "fieldtype": "Small Text",
+   "label": "Why",
+   "read_only": 1,
+   "reqd": 1
+  },
+  {
+   "fieldname": "asked_by",
+   "fieldtype": "Link",
+   "label": "Asked by",
+   "read_only": 1,
+   "options": "User",
+   "reqd": 1
+  },
+  {
+   "fieldname": "asked_at",
+   "fieldtype": "Datetime",
+   "label": "Asked at",
+   "read_only": 1
+  },
+  {
+   "fieldname": "confirmed_by",
+   "fieldtype": "Link",
+   "label": "Confirmed by",
+   "read_only": 1,
+   "options": "User"
+  },
+  {
+   "fieldname": "confirmed_at",
+   "fieldtype": "Datetime",
+   "label": "Confirmed at",
+   "read_only": 1
+  },
+  {
+   "fieldname": "approved_by",
+   "fieldtype": "Link",
+   "label": "Approved by",
+   "read_only": 1,
+   "options": "User"
+  },
+  {
+   "fieldname": "approved_at",
+   "fieldtype": "Datetime",
+   "label": "Approved at",
+   "read_only": 1
+  },
+  {
+   "fieldname": "closed_by",
+   "fieldtype": "Link",
+   "label": "Closed by",
+   "read_only": 1,
+   "options": "User"
+  },
+  {
+   "fieldname": "closed_at",
+   "fieldtype": "Datetime",
+   "label": "Closed at",
+   "read_only": 1
+  },
+  {
+   "fieldname": "closed_seconds",
+   "fieldtype": "Int",
+   "label": "Closed (seconds)",
+   "read_only": 1
+  },
+  {
+   "fieldname": "close_waits",
+   "fieldtype": "Check",
+   "label": "Sign-in service not told yet",
+   "read_only": 1,
+   "search_index": 1
+  },
+  {
+   "fieldname": "warned",
+   "fieldtype": "Check",
+   "label": "Head told before the end",
+   "read_only": 1
+  }
+ ],
+ "track_changes": 1,
+ "in_create": 1
+}

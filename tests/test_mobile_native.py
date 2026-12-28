@@ -3188,7 +3188,7 @@ class MobileNativeTests(unittest.TestCase):
         rules = (NATIVE / 'core/src/main/kotlin/com/example/erp/core/BackgroundSend.kt').read_text(encoding='utf-8')
         self.assertIn('private val OWN_STEPS = setOf("start", "wait", "done")', rules)
         # The open app asks for the token only on its own sign-in, and ends it at sign-out with its header alone.
-        self.assertIn('if (door is Door.In && Session.isOpen) SendJob.issue(app, me, transport)', account)
+        self.assertIn('if (door is Door.In && Session.isOpen) SendJob.issue(app, me, transportFor(mine), person = { user })', account)
         self.assertIn('http.callWithSendToken(it.token, com.example.erp.core.BackgroundSend.REVOKE, emptyMap(), id())', account)
         self.assertIn('private val UNSIGNED = setOf("signed", "signature", LATE_SIGNED, LATE_SIGNATURE, "photo")', rules)
 

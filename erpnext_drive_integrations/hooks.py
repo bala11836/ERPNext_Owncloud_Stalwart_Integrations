@@ -48,8 +48,10 @@ _ALWAYS = {"personal": "erpnext_drive_integrations.custom_hr.personal_hooks",
            "admin_record": "erpnext_drive_integrations.admin_record.hooks",
            # P398: the owner and the administrators. Last of these: its check of the caller runs after every hook that signs
            # one in (the phone app's token, the send-only token of presence_hooks).
-           "owner": "erpnext_drive_integrations.custom_hr.owner_hooks"}
-for _feature in ("portal", "custom_hr", "onboarding", "drive_store", "chat_rooms", "mobile_push", "notifications", "team_tasks", "admin_alerts", "thinclient_sessions", "phone_app", "file_links", "file_archive", "outside_chat", "support_help", "personal", "pay", "presence", "api_keys", "admin_record", "owner"):
+           "owner": "erpnext_drive_integrations.custom_hr.owner_hooks",
+           # P409: after it, for the same reason: an outside reader is known however they were signed in, and opens only our few calls.
+           "outside_access": "erpnext_drive_integrations.outside_access.hooks"}
+for _feature in ("portal", "custom_hr", "onboarding", "drive_store", "chat_rooms", "mobile_push", "notifications", "team_tasks", "admin_alerts", "thinclient_sessions", "phone_app", "file_links", "file_archive", "outside_chat", "support_help", "personal", "pay", "presence", "api_keys", "admin_record", "owner", "outside_access"):
     if _feature not in _ALWAYS and not _feature_enabled(_feature, _configured):
         continue
     _fragment = import_module(_ALWAYS.get(_feature) or f"erpnext_drive_integrations.{_feature}.hooks")
@@ -69,6 +71,11 @@ for _feature in ("portal", "custom_hr", "onboarding", "drive_store", "chat_rooms
             scheduler_events.setdefault(_frequency, []).extend(_values(_handlers))
     website_route_rules.extend(getattr(_fragment, "website_route_rules", []))
     fixtures.extend(getattr(_fragment, "fixtures", []))
+
+# The name of an account is HR's name for an employee and the mail address for everybody else (P409), whoever saves it: last of the checks.
+_names = "erpnext_drive_integrations.custom_hr.account_names."
+doc_events["User"]["validate"].append(_names + "guard")
+doc_events.setdefault("Employee", {}).setdefault("on_update", []).append(_names + "follow")
 
 # Who made a record is put back before any other check of a save looks at it (custom_hr/record_maker.py).
 _maker = "erpnext_drive_integrations.custom_hr.record_maker.keep"
@@ -132,6 +139,7 @@ after_migrate.append("erpnext_drive_integrations.bootstrap.configure")
 # The site's locale (owner, 22 December 2026): once at install; the patch portal.patches.locale_defaults does it
 # once at the update that brings it. Never at every migrate, so a format an admin chose is not written again.
 after_install.append("erpnext_drive_integrations.portal.site_locale.install_defaults")
+after_migrate.append(_names + "settle")
 # Last: a setting that came with this update is stored empty, and the Desk would send its box as 0. Each gets the value
 # that applies now, whatever features are switched off.
 after_install.append("erpnext_drive_integrations.settings_fill.fill")

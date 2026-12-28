@@ -1135,6 +1135,25 @@ Made against: v16.60.2 (`2df0425`).
 - **Tests:** `tests/test_site_locale.py`.
 - **Workaround to retire:** no.
 
+### FRAPPE-OUTSIDE-READERS An account that opens six calls and nothing else; the name of an account (P409)
+
+- **What:** the last check of who is calling refuses every address but ours for an outside reader; `has_permission` and `permission_query_conditions` for
+  `*` give such an account no record and no row; `doc_events` for `*` and `before_job` refuse saving and jobs. `User.validate` sets the one role and
+  `Website User` after Frappe chose the kind of account, and writes the name of every account; `Employee.on_update` writes HR's name into the account.
+- **How:** `outside_access/hooks.py`, `outside_access/guards.py`, `custom_hr/account_names.py`, root `hooks.py`.
+- **Relies on:** `auth_hooks` running on every request after keys and tokens; hooks named `*` being asked for every kind of record; `on_trash`,
+  `before_rename` and `before_change` (also for `db_set`) running for `*`. Read in Frappe 16.63.1.
+- **Upgrade:** **re-check** (silent). Run `outside_access.check.every_kind` on the test site, and `tests/test_outside_access.py` with `OUTSIDE_APPS`
+  set to the sources of the new versions.
+- **Tests:** `tests/test_outside_access.py`, `tests/test_account_names.py`.
+
+### ERPNEXT-OUTSIDE-READERS Fields and project of ten kinds of records are read directly (P409)
+
+- **What:** Sales Order, Purchase Order, Sales Invoice, Purchase Invoice, Payment Entry, Purchase Receipt, Delivery Note, their lines, Payment Entry Reference and
+  GL Entry are read by SQL with the field names of `outside_access/rules.py`; whose project a line has: its own, else that of the record.
+- **Upgrade:** **re-check** (a renamed field is loud, a new way to hold pay in one of these is silent). Read what is new in these kinds before adding a field.
+- **Tests:** `tests/test_outside_access.py` with `OUTSIDE_APPS` compares every field with the sources (ERPNext 16.62.0).
+
 ## ERPNext
 
 Made against: v16.60.0 (`886ab6a`). See also FRAPPE-5, -7, -8, -18.

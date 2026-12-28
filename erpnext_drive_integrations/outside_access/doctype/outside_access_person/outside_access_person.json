@@ -15,7 +15,9 @@
  "description": "One person of an outside team (P409): the mail address is also the account.",
  "field_order": [
   "user",
-  "invited"
+  "invited",
+  "released",
+  "released_by"
  ],
  "fields": [
   {
@@ -32,6 +34,19 @@
    "fieldtype": "Check",
    "label": "Link sent",
    "read_only": 1
+  },
+  {
+   "fieldname": "released",
+   "fieldtype": "Check",
+   "label": "Hired: an ordinary account now",
+   "read_only": 1
+  },
+  {
+   "fieldname": "released_by",
+   "fieldtype": "Link",
+   "label": "Released by",
+   "read_only": 1,
+   "options": "User"
   }
  ],
  "istable": 1

@@ -1485,7 +1485,7 @@ class TheReport(Site):
         from erpnext_drive_integrations import hooks as root
         from erpnext_drive_integrations.custom_hr import content_guard, owner_hooks
         from erpnext_drive_integrations.team_tasks import hooks as team_hooks
-        self.assertEqual(sorted(root.admin_record_told), sorted(hooks.admin_record_told + owner_hooks.admin_record_told + team_hooks.admin_record_told))
+        self.assertEqual(sorted(root.admin_record_told), sorted(hooks.admin_record_told + owner_hooks.admin_record_told + team_hooks.admin_record_told + ['erpnext_drive_integrations.outside_access.service.report_lines']))
         for path in hooks.admin_record_told:
             self.assertTrue(callable(getattr(service.sources, path.rpartition('.')[2])))
         folder = ROOT / 'erpnext_drive_integrations/custom_hr'

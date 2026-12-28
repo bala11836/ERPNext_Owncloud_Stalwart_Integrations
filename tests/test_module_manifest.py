@@ -116,6 +116,7 @@ CROSSED = {
     ('erp-addon-shell', 'notifications'): (FILL, 'settings_fill.py'),
     ('erp-addon-shell', 'onboarding'): (f'{SHELL}; {FILL}', 'bootstrap.py settings_fill.py'),
     ('erp-addon-shell', 'outside-chat'): (FILL, 'settings_fill.py'),
+    ('erp-addon-shell', 'outside-access'): (SHELL, 'hooks.py'),
     ('erp-addon-shell', 'phone-app-server'): (f'{SHELL}; {FILL}', 'hooks.py settings_fill.py'),
     ('erp-addon-shell', 'portal-sso'): (f'{SHELL}; {FILL}', 'hooks.py settings_fill.py'),
     ('erp-addon-shell', 'thinclient-sessions'): (FILL, 'settings_fill.py'),

@@ -34,7 +34,7 @@ def request():
         mine = readers.reader(user)
     except readers.NotKnown:
         # The record cannot be read. The people of the company go on working; whoever may be an outside reader does not.
-        if frappe.db.get_value('User', user, 'user_type') == 'System User' and rules.ROLE not in frappe.get_roles(user):
+        if readers.of_the_company(user):
             return
         refuse('outside_not_known')
     if mine is None:

@@ -1,6 +1,6 @@
 """Who is an outside reader, and until when (P409). The one answer for the ERP and for the sign-in (portal/sso.py, portal/browser_block.py).
 
-An account that was once made for this stays an outside reader for good: after the end it still answers here, with `runs` False. So an
+An account that was once made for this stays an outside reader until an administrator releases it (service.release): after the end it still answers here, with `runs` False. So an
 account whose period is over never turns into an ordinary one. The end counts by the real clock at each request, whether or not a job ran.
 """
 import time
@@ -37,7 +37,7 @@ def everybody():
     cases = {row['name']: row for row in frappe.get_all(rules.CASE, filters={'state': ['in', [rules.APPROVED, rules.STOPPED, rules.ENDED]]},
                                                          fields=['name', 'state', 'starts', 'ends'])}
     found = {}
-    for row in frappe.get_all(rules.PERSON, filters={'parenttype': rules.CASE}, fields=['parent', 'user']):
+    for row in frappe.get_all(rules.PERSON, filters={'parenttype': rules.CASE, 'released': 0}, fields=['parent', 'user']):
         case = cases.get(row['parent'])
         if case:
             found.setdefault(str(row['user']).lower(), []).append(
@@ -77,11 +77,19 @@ def _roles(user):
 
 
 def is_outside(user):
-    """For a guard that must say no when in doubt."""
+    """For a guard. When the record cannot be read, a fault here must not stop the whole company: an account of the company goes on, and
+    whatever else signs in is taken for an outside reader. Such an account can never be a `System User` (guards.account)."""
     try:
         return reader(user) is not None
     except NotKnown:
-        return True
+        return not of_the_company(user)
+
+
+def of_the_company(user):
+    try:
+        return frappe.db.get_value('User', user, 'user_type') == 'System User' and rules.ROLE not in _roles(user)
+    except Exception:  # noqa: BLE001
+        return False
 
 
 def setting(key):
@@ -100,4 +108,5 @@ def check_signin(email, claims):
     if mine is None and not said:
         return
     if mine is None or not isinstance(said, dict) or said.get('case') != mine['case'] or not mine['runs']:
-        raise frappe.AuthenticationError('outside_ended' if mine and not mine['runs'] else 'outside_not_known')
+        code = 'outside_not_known' if mine is None or mine['runs'] else 'outside_not_yet' if clock() < mine['starts'] else 'outside_ended'
+        raise frappe.AuthenticationError(code)

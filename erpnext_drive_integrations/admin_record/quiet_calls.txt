@@ -570,6 +570,7 @@ erpnext_drive_integrations.onboarding.respond.rule_status
 erpnext_drive_integrations.onboarding.schedule.get_schedule
 erpnext_drive_integrations.onboarding.vendor.lookup_gstin
 erpnext_drive_integrations.onboarding.vendor.lookup_ifsc
+erpnext_drive_integrations.outside_access.api.cases
 erpnext_drive_integrations.phone_app.api.admin_number_check_receivers
 erpnext_drive_integrations.phone_app.api.app_home
 erpnext_drive_integrations.phone_app.api.cockpit_cards

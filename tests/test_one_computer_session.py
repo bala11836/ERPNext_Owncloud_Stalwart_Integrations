@@ -526,7 +526,7 @@ class TheDeskAndTheThinClient(unittest.TestCase):
                                     ({}, {}, '/place_holder'), ({'cloud_thinclient': '0'}, {}, '/place_holder'),
                                     ({'cloud_thinclient': '1'}, {'thinclient': '0'}, '/place_holder?thinclient=0'), ({}, {'thinclient': '0'}, '/place_holder?thinclient=0')):
             asked = []
-            fake = ns(request=ns(cookies=cookies), form_dict=form, cache=ns(set_value=lambda *a, **k: None))
+            fake = ns(session=ns(user='Guest'), request=ns(cookies=cookies), form_dict=form, cache=ns(set_value=lambda *a, **k: None))
             with mock.patch.object(sso, 'frappe', fake), mock.patch.object(sso, 'redirect', lambda url: None), mock.patch.object(
                     sso, 'get_oauth2_authorize_url', lambda provider, back: asked.append(back) or 'https://sso.example.com/authorize/?state=abc'):
                 sso.start_signin()

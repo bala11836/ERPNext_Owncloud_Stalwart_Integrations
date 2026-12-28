@@ -51,9 +51,12 @@ def going():
     return to, parse_qs(urlsplit(to).query)
 '''
 
-# Not a browser (the phone app walks the sign-in itself), or a browser the ERP knows as an outside reader's: the old flow, as before.
+# The new page is only for what shows that it is a browser with authentik's own page open in it: a browser writes Sec-Fetch-Site itself, on every
+# request of a page (all of them since 2023). Everything else gets the old flow, as before: the phone app, which walks the sign-in itself, an old
+# browser, anything unknown, and an error here. So does a browser the ERP knows as an outside reader's.
 WAY = COMMON + '''
-return not str(http.META.get("HTTP_USER_AGENT", "")).startswith("Mozilla/") or going()[1].get("way") == ["email"]
+page = str(http.META.get("HTTP_USER_AGENT", "")).startswith("Mozilla/") and http.META.get("HTTP_SEC_FETCH_SITE") == "same-origin"
+return not page or going()[1].get("way") == ["email"]
 '''
 
 BEGIN = COMMON + '''
@@ -79,6 +82,10 @@ if mark not in seen:
 if again and SESSION_KEY_LAST_LOGIN_UID not in http.session:
     http.session[SESSION_KEY_LAST_LOGIN_UID] = ""          # else authentik (2026.8.7) asks for the passkey a second time
 http.session[KEPT] = to
+if http.method == "POST" and not request.context["flow_plan"].context.get("goauthentik.io/stages/authenticator_validate/device_challenges"):
+    # A page that stood open until authentik had forgotten it (a day, or a restart). authentik would answer with no question at all, a page
+    # where nothing works any more: this answer of the key counts for nothing, and the page gets a new question.
+    getattr(http, "_request", http).method = "GET"
 return True
 '''
 

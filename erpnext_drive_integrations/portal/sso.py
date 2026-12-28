@@ -24,6 +24,9 @@ LANDING = "https://www.example.com/"
 # A sign-in started from the ERP must be recent, but one passkey prompt is enough:
 # authentik may reuse a login from the last FRESH_WINDOW seconds.
 FRESH_WINDOW = 600
+START = "/api/method/erpnext_drive_integrations.portal.sso.start_signin"
+AGAIN_COOKIE = "cloud_signin_again"      # the sign-in was started once more by itself: not twice within a minute
+BY_NAME_COOKIE = "cloud_signin_by_name"  # an outside reader signed in with this browser; it names nobody
 EVENT = "http://schemas.openid.net/event/backchannel-logout"
 # P284: the ERP's own OAuth authorize (Frappe), the only address `/login` sends straight on to the sign-in service,
 # and only for the phone app's client (portal/native_app.py, `cloud_native_app`).
@@ -175,6 +178,11 @@ def callback(code, state):
         raise frappe.AuthenticationError("Only Authentik sign-in is permitted")
     redirect_to = consume_oauth_state(state)
     if redirect_to is None:
+        # Frappe keeps a started sign-in for 10 minutes; the passkey page may stand open for hours (P198). Once more from the start, with
+        # the login that was just made at the sign-in service: nothing of this answer is used.
+        if frappe.session.user == "Guest" and not frappe.request.cookies.get(AGAIN_COOKIE):
+            cookie(AGAIN_COOKIE, "1", max_age=60)
+            redirect(START)
         raise frappe.AuthenticationError("Your sign-in attempt is invalid or expired")
     flow = get_oauth2_flow("authentik")
     session = flow.get_auth_session(data={"code": code, "redirect_uri": get_redirect_uri("authentik"), "grant_type": "authorization_code"}, decoder=lambda b: json.loads(b.decode()))
@@ -199,6 +207,11 @@ def callback(code, state):
     app = bool(native_app_authorize_target(redirect_to, native_client_id(), frappe.conf.get("host_name")))
     way = browser_block.way(claims, app)
     outside_signin.check(email, claims, way)
+    # The passkey page takes no key of an outside reader: their browser starts at the name the next time.
+    if outside_signin.claimed(claims):
+        cookie(BY_NAME_COOKIE, "1", max_age=90 * 86400)
+    elif frappe.request.cookies.get(BY_NAME_COOKIE):
+        cookie(BY_NAME_COOKIE, "", max_age=0)
     bid = browser_id()
     if bid:
         with registry() as db:
@@ -1207,6 +1220,23 @@ def after_request(response, request):
         response.headers["Pragma"] = "no-cache"
 
 
+def signin_way():
+    """What the sign-in page is told in the address (integrations/authentik/signin-page): `anybody`: nobody is signed in here, so a login
+    still held there is not asked again but ended; `way`: an outside reader's browser goes straight to the page that asks for the name.
+    Neither lets anybody in: both ways have the same guards."""
+    way = {}
+    if frappe.session.user == "Guest":
+        way["anybody"] = "1"
+    if frappe.request.cookies.get(BY_NAME_COOKIE) == "1":
+        way["way"] = "email"
+    return way
+
+
+def with_way(url):
+    parts = urlsplit(url)
+    return urlunsplit((parts.scheme, parts.netloc, parts.path, urlencode({**dict(parse_qsl(parts.query)), **signin_way()}), parts.fragment))
+
+
 @frappe.whitelist(allow_guest=True, methods=["GET"])
 def start_signin():
     """A deliberate sign-in requires a recent IdP authentication (FRESH_WINDOW).
@@ -1219,6 +1249,7 @@ def start_signin():
     query = dict(parse_qsl(parts.query))
     query.pop("prompt", None)
     query.update({"max_age": str(FRESH_WINDOW)})
+    query.update(signin_way())
     state = query.get("state")
     if not state:
         raise frappe.AuthenticationError("Unable to start secure sign-in")

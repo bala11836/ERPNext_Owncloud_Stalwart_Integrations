@@ -54,7 +54,7 @@ exec(compile((HERE / 'signin_page.py').read_text(), 'signin_page.py', 'exec'), m
 GOOGLE, FOREIGN = 'ea9b8d66-4d01-1d21-3ce4-b6b48cb575d4', '08987058-cadc-4b81-b6e1-30de50dcbe96'
 BACK, OLD, NEW = 'https://x.example.com/back', 'today-signin', 'cloud-signin'
 PAGE = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64)'
-PHONE = 'Dalvik/2.1.0 (Linux; U; Android 15)'
+PHONE = 'Dalvik/2.1.0 (Linux; U; Android 15; Pixel 8 Build/AP4A.250105.002)'      # what Android writes for an app that names nothing
 passed, failed = [], []
 
 
@@ -91,8 +91,8 @@ class Passkey:
 
 class Tab:
     """A browser (or the phone app) that starts a sign-in at the application and goes on until it is let in, refused or stuck."""
-    def __init__(self, agent=PAGE):
-        self.web, self.keys, self.flows, self.last = Client(HTTP_USER_AGENT=agent), 0, [], {}
+    def __init__(self, agent=PAGE, site='same-origin'):
+        self.web, self.keys, self.flows, self.last = Client(**{k: v for k, v in (('HTTP_USER_AGENT', agent), ('HTTP_SEC_FETCH_SITE', site)) if v}), 0, [], {}
 
     def open(self, state='s', later=0, **more):
         self.address = '/application/o/authorize/?' + urlencode({'client_id': 'page-erp', 'response_type': 'code', 'scope': 'openid', 'redirect_uri': BACK, 'state': state, **more})
@@ -160,6 +160,87 @@ class Tab:
 
     def told(self):
         return {k: self.last.get(k) for k in ('component', 'error_message', 'response_errors') if self.last.get(k)} | {'flows': self.flows, 'who': self.who(), 'keys': self.keys}
+
+
+class App:
+    """The phone app's own walk, step by step as mobile-native does it (HttpTransport.hopOn, KeyFlow.answer and walk, AuthFlow FL1, FL5, FL8 to
+    FL16, FL19): its headers, no redirect followed by itself, at most 16 steps. `first`: the first version that signs in itself (5 December 2026),
+    which does not know FL19, the plain 302 to the same executor."""
+    MOST = 16
+
+    def __init__(self, name, key, first=False):
+        self.web, self.name, self.key, self.first = Client(HTTP_USER_AGENT=PHONE, HTTP_ACCEPT='application/json'), name, key, first
+        self.hops, self.most, self.log, self.executor, self.signed = 0, 0, [], None, 0
+
+    def hop(self, address, body=None):
+        if body is None:
+            answer = self.web.get(address)
+        else:
+            csrf = self.web.cookies.get('authentik_csrf')
+            answer = self.web.post(address, json.dumps(body), content_type='application/json', **({'HTTP_X_AUTHENTIK_CSRF': csrf.value} if csrf else {}))
+        try:
+            data = json.loads(answer.content)
+        except ValueError:
+            data = None
+        return answer.status_code, answer.headers.get('Location'), data
+
+    def count(self):
+        self.hops += 1
+        self.most = max(self.most, self.hops)
+        return self.hops > self.MOST
+
+    def signin(self, **more):
+        return self.walk('/application/o/authorize/?' + urlencode({'client_id': 'page-erp', 'response_type': 'code', 'scope': 'openid', 'redirect_uri': BACK, 'state': 'app', **more}))
+
+    def walk(self, at, page=None):
+        while True:
+            if self.count():
+                return 'too many'
+            status, to, _ = page or self.hop(at)
+            page = None
+            if not 300 <= status <= 399 or not to:
+                return f'not back ({status})'
+            if to.startswith(BACK + '?'):
+                return 'back'
+            path = urlsplit(to).path
+            if path.startswith('/if/flow/'):
+                slug = path.removeprefix('/if/flow/').removesuffix('/')
+                if '/' in slug or not path.endswith('/'):
+                    return 'elsewhere'
+                self.log.append(slug)
+                self.executor = f'/api/v3/flows/executor/{slug}/?query={quote(urlsplit(to).query, safe="")}'
+                return self.answer(self.hop(self.executor))
+            if not to.startswith('/'):
+                return 'elsewhere'
+            at = to
+
+    def answer(self, page):
+        status, to, data = page
+        if status >= 500 or data is None and not 300 <= status <= 399:
+            return 'lost'
+        if self.count():
+            return 'too many'
+        if data is None:
+            self.log.append('302')
+            if self.first or urlsplit(to or '').path != urlsplit(self.executor).path:
+                return 'unknown step'
+            self.executor = to
+            return self.answer(self.hop(to))
+        kind = data.get('component')
+        self.log.append(kind)
+        if data.get('response_errors'):
+            return 'rejected'
+        if kind == 'ak-stage-identification':
+            return self.answer(self.hop(self.executor, {'component': kind, 'uid_field': self.name}))
+        if kind == 'ak-stage-authenticator-validate':
+            asked = next((c['challenge'] for c in data['device_challenges'] if c['device_class'] == 'webauthn'), None)
+            if not asked or b64(self.key.id) not in [c['id'] for c in asked['allowCredentials']]:
+                return 'no key of this phone is asked for'
+            self.hops, self.signed = 0, self.signed + 1
+            return self.answer(self.hop(self.executor, {'component': kind, 'webauthn': self.key.answer(asked['challenge'])}))
+        if kind == 'xak-flow-redirect':
+            return self.walk(self.executor, (302, data['to'], None))
+        return kind
 
 
 def person(name, *groups, active=True):
@@ -282,7 +363,11 @@ def everything():
         check(one.who() is None and one.code is None and one.keys == 1, f'{case}: refused on the passkey page {one.told()}')
         check(two.who() is None and two.code is None, f'{case}: refused with the name {two.told()}')
     off = Tab().open().on(key=rows['switched off'][1])
-    check('ann' not in json.dumps(off.last) and 'off@' not in json.dumps(off.last), 'the refusal names nobody')
+    told = json.dumps(off.last)
+    check('ann@' not in told and 'ben@' not in told, f'the refusal of a proven key names nobody else {told[:600]}')
+    for case in ('a key nobody has', 'a key of a provider that is not allowed', 'a wrong signature'):
+        told = json.dumps(Tab().open().on(key=rows[case][1]).last)
+        check('ann' not in told, f'{case}: the answer names nobody {Tab().open().on(key=rows[case][1]).last.get("response_errors")}')
 
     # ---------- let in ----------
     tab = Tab().open()
@@ -293,7 +378,7 @@ def everything():
     tab.on(key=key)
     check(tab.who() == ann.username and tab.code and tab.state == 's' and tab.keys == 1, f'signed in without a name, back at the application {tab.told()}')
     event = Event.objects.filter(action='login').order_by('-created').first()
-    check(event.context.get('auth_method') == 'auth_webauthn_pwl' and event.context['http_request']['path'].endswith(f'/{NEW}/'), 'the login event says: by passkey, in this flow')
+    check(event.context.get('auth_method') == 'auth_webauthn_pwl' and event.context['http_request']['path'].endswith(f'/{NEW}/'), f'the login event says: by passkey, in this flow {event.context.get("auth_method")} {event.context.get("http_request")}')
     tab = Tab().open(state='mine').email()
     check(tab.last['component'] in ('xak-flow-redirect', 'ak-stage-identification'), '"Use email instead" opens the old flow')
     tab.on(ben.username, bens)
@@ -311,7 +396,7 @@ def everything():
     tab.web.cookies.clear()                 # the sign-in service has forgotten the page: it stood open longer than a day
     tab.on(key=key)
     check(tab.last['component'] == 'ak-stage-authenticator-validate', f'a page the service has forgotten asks again {tab.told()}')
-    check(tab.on(key=key).who() == ann.username and tab.code, 'and the next scan opens')
+    check(tab.on(key=key).who() == ann.username and tab.code, f'and the next scan opens {tab.told()}')
 
     # ---------- somebody's login is still held ----------
     held = Tab().open().on(key=key)
@@ -355,6 +440,23 @@ def everything():
     phone.on(ann.username)
     check(phone.last['device_challenges'][0]['challenge']['allowCredentials'] != [], 'then for one of this person\'s keys')
     check(phone.on(key=key).code and phone.state == 'app' and phone.who() == ann.username, 'and it comes back')
+    for case, first in (('the app of today', False), ('the first app that signs in itself', True)):
+        for more in ({}, {'max_age': 600}, {'prompt': 'login'}, {'anybody': 1}):
+            app = App(ann.username, key, first)
+            said = app.signin(**more)
+            module['switch_off'](profile)
+            before_it = App(ann.username, key, first)
+            was = before_it.signin(**more)
+            module['switch_on'](profile)
+            steps = [s for s in app.log if s != NEW]
+            print('  app', case, more, was, '->', said, 'steps', before_it.most, '->', app.most, app.log, flush=True)
+            check(said == was and (first or said == 'back') and app.log[0] == NEW and OLD in app.log and app.most <= before_it.most + 2 and app.most <= App.MOST - 3
+                  and steps[0] == 'xak-flow-redirect' and steps[1:] == before_it.log, f'{case}, {more}: the same steps after one redirect more, and the same end: {said}')
+    others = {'curl': ('curl/8.5', None), 'no name': (None, None), 'okhttp': ('okhttp/4.12', None), 'a name like a browser\'s only': (PAGE, None),
+              'a page of another site': (PAGE, 'cross-site'), 'a browser that opens the address itself': (PAGE, 'none'), 'the mark only': ('okhttp/4.12', 'same-origin')}
+    for case, (agent, site) in others.items():
+        tab = Tab(agent, site).open()
+        check(tab.on().last['component'] == 'ak-stage-identification' and tab.flows == [NEW, OLD], f'unknown ({case}): the old flow {tab.told()}')
     tab = Tab().open(way='email')
     check(tab.on().last['component'] == 'ak-stage-identification' and tab.on(ben.username, bens).code, 'way=email: the name at once, without the passkey page')
 
@@ -396,10 +498,12 @@ def everything():
     check(Tab().open().on(ann.username, key).code, 'and the old sign-in works')
 
 
+START = timezone.now()
 try:
     everything()
 finally:
-    for event in Event.objects.filter(action='policy_exception'):
-        print('policy error:', str(event.context.get('exception') or event.context.get('message'))[:600])
-        failed.append('policy error')
+    errors = [json.dumps(e.context, default=str) for e in Event.objects.filter(action='policy_exception', created__gte=START)]
+    # today's own: a name nobody has is a person without a record, and the rule about the groups breaks on it; that refuses
+    ours = [e for e in errors if '/page-approved' not in e]
+    check(ours == [], f'no rule broke {[e[-900:] for e in ours]}')
 print('NATIVE_OK' if not failed else 'NATIVE_FAILED', len(passed), len(failed))

@@ -2201,16 +2201,25 @@ def esc_twice(wc):
     top = strip(wc)
     desk("window.uses = false; document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && window.uses !== null) desktopClient.escaped(window.uses) }); 0")
     sites.jobs.pop("bank", None)
+    # What the program hears of each Esc, for a check that fails: times in ms after the first line.
+    main.run("""(() => {
+      const e = it.escapes, all = it.heard = [], at = () => Math.round(performance.now());
+      const { press, said, clear } = e;
+      e.press = (now, waits) => { const r = press.call(e, now, waits); all.push([at(), 'press', Math.round(now), waits.join(), r]); return r; };
+      e.said = (who, used, when) => { const r = said.call(e, who, used, when); all.push([at(), who, Math.round(when || 0), used, r]); return r; };
+      e.clear = (...a) => { all.push([at(), 'clear']); return clear.apply(e, a); };
+    })()""")
 
     def twice(name, where, goes, pause=0.3, keys=("escape", "escape")):
         if where:
             win.click(*where)
         time.sleep(0.4)
+        main.run("(() => { it.heard.length = 0 })()")
         for key in keys:
             win.press(key)
             time.sleep(pause)
         went = until(wc.away, 2) is not None and wc.away()
-        check(f"{name}: {'away' if goes else 'the window stays'}", went is goes, log()[-200:])
+        check(f"{name}: {'away' if goes else 'the window stays'}", went is goes, (main.run("it.heard"), log()[-200:]))
         if wc.away():
             back()
         time.sleep(2.2)

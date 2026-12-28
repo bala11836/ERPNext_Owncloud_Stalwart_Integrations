@@ -1307,7 +1307,7 @@ class App {
   escape(wc, input) {
     if (core.KeyHold.passes(input.key)) return;
     const waits = input.key === 'Escape' && !input.isAutoRepeat && !input.isComposing && !input.control && !input.alt && !input.shift && !input.meta ? this.escapeWaits(wc) : null;
-    if (!waits) this.escapes.clear(); else if (this.escapes.press(up(), waits)) this.escapedTwice();
+    if (!waits) this.escapes.clear(input.key === 'Escape' ? up() : undefined); else if (this.escapes.press(up(), waits)) this.escapedTwice();
   }
   escapedTwice() {
     const { front } = this;

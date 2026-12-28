@@ -402,6 +402,8 @@ test('the name is drawn anew for another size of the window', async () => {
   await p.s('Emulation.setDeviceMetricsOverride', {width: 360, height: 640, deviceScaleFactor: 1, mobile: false});
   for (let i = 0; i < 50 && (await p.run('said')).length < 2; i++) await new Promise((d) => setTimeout(d, 50));
   assert.notDeepEqual(await now(), wide);
+  // `drawn` is said when the new picture is there; the old one goes with the next pictures of the screen.
+  for (let i = 0; i < 100 && (await p.run('document.querySelectorAll("#mark").length')) !== 1; i++) await new Promise((d) => setTimeout(d, 50));
   // The same picture again: nothing is drawn and nothing said.
   await p.run(`window.seen = 0; new MutationObserver((l) => { seen += l.length; }).observe(document.body, {childList: true, subtree: true, attributes: true}); dispatchEvent(new Event('resize')); 0`);
   await new Promise((d) => setTimeout(d, 300));

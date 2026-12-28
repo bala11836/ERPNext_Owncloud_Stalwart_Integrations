@@ -560,6 +560,10 @@ test('Esc twice', () => {
   same([e.press(0, ['page']), e.said('page', false, 0), e.press(500, ['page']), e.said('page', false, 0)], [false, false, false, false], 'an answer to the one before');
   e.clear();
   same([e.press(0, ['page', 'desk']), e.said('page', false, 0), e.press(300, ['page', 'desk']), e.said('page', false, 300)], [false, false, false, false], 'a Desk that says nothing');
+  e.clear();
+  same([e.press(9000, ['page']), e.said('page', false, 8800), e.press(9380, ['page']), e.said('page', false, 9260)], [false, false, false, true], 'we were busy and heard of both keys late');
+  e.clear(20000);
+  same([e.press(20300, ['page']), e.said('page', false, 20000), e.press(20600, []), e.press(20900, [])], [false, false, false, true], 'an answer to one that did not count is none to the next');
   for (const p of ['unsaved', 'support-ask', 'pick', 'web', 'find', 'support-bar']) not(c.COVERS.includes(p));
   for (const p of c.COVERS) yes(c.isPage(p), p);
 });

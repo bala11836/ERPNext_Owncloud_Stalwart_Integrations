@@ -301,18 +301,20 @@ class Switching {
 // keyboard, and the Desk for its own boxes. While one has not said it, the press counts as used.
 class EscapeTwice {
   static WITHIN = 2000;
-  #first = null; #now = null;
-  clear() { this.#first = this.#now = null; }
+  #first = null; #now = null; #last = -Infinity;      // the last: when the press before came, also one that did not count
+  clear(now) { this.#first = this.#now = null; if (now !== undefined) this.#last = now; }
   // waits: who still has a say. true: the second one of two.
   press(now, waits) {
     if (this.#now) this.#first = null;
-    this.#now = { at: now, waits: new Set(waits) };
+    this.#now = { at: now, from: this.#last < now ? (this.#last + now) / 2 : -Infinity, waits: new Set(waits) };
+    this.#last = now;
     return this.#settle();
   }
-  // at: when the page saw its key. An answer to the press before this one is none to this one.
+  // at: the time of the page's key. An answer to the press before this one is none to this one. We hear of a key later than it was pressed when we are
+  // busy, so its time only has to be nearer to this press than to the one before.
   said(who, used, at = Infinity) {
     if (used) { this.clear(); return false; }
-    if (!this.#now || !this.#now.waits.has(who) || at < this.#now.at - 50) return false;
+    if (!this.#now || !this.#now.waits.has(who) || at < this.#now.from) return false;
     this.#now.waits.delete(who);
     return this.#settle();
   }

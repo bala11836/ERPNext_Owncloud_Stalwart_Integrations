@@ -848,7 +848,7 @@ class Notify(Second):
         self.assertEqual([t for _, t in said('PUR', 5001)].count(rules.DELETED_DONE), 1)
         self.assertTrue(sent)
 
-    def test_a_silent_chat_server_is_waited_for_three_times_at_most_whatever_there_is_to_say(self):
+    def test_a_silent_chat_server_is_waited_for_twice_at_most_whatever_there_is_to_say(self):
         """Messages into rooms, the bot's words about failed ones, and the copies for the rooms, in one run."""
         self.supplier()
         self.stranger()
@@ -862,48 +862,12 @@ class Notify(Second):
         for _ in range(3):
             CHAT[0].waits.clear()
             service.flush()
-            self.assertLessEqual(len(CHAT[0].waits), service.SILENT_AFTER + 1)     # and one for a word to the members
+            self.assertLessEqual(len(CHAT[0].waits), service.SILENT_AFTER)
             self.assertTrue(CHAT[0].waits)
             base.next_minute()
         CHAT[0].silent = set()
         service.flush()
         self.assertEqual({r['delivery'] for r in log(direction='In')} & {rules.WAITING, rules.FAILED}, set())
-
-    def test_two_silent_rooms_with_ever_new_messages_do_not_hold_a_word_to_other_rooms_back(self):
-        self.supplier()
-        self.stranger()
-        silent = {room_id('PUR'), room_id('DESK')}
-
-        def word(room):
-            contact = fake.get_doc(rules.CONTACT, contact_of(5001)['name'])
-            return service.send_text(contact, f'For {room}', room=room, kind=rules.KIND_ALERT, room_copy=rules.COPY_WAITING).name
-
-        def busy_minute():
-            base.next_minute()
-            for sender in (5001, 5010):
-                hook(message(sender, 'One more'))
-            service.heal()
-            service.heal()
-
-        state = lambda name: TABLES[rules.MESSAGE][name]['room_copy']  # noqa: E731
-        CHAT[0].silent = set(silent)
-        reachable = word('ACC')
-        busy_minute()
-        self.assertEqual(state(reachable), rules.COPY_POSTED)
-        # The first of the waiting words goes to a silent room: the next has its turn in the next minute.
-        CHAT[0].silent = silent | {room_id('ACC')}
-        words = [word('ACC'), word('HR')]
-        for _ in range(3):
-            busy_minute()
-        self.assertEqual([state(name) for name in words], [rules.COPY_WAITING, rules.COPY_POSTED])
-        # After a day it ends, also when no run came to ask.
-        ALERTS.clear()
-        NOW[0] += timedelta(hours=24)
-        service.mark(service.SILENT + service.CHAT, 1, 50)
-        CHAT[0].waits.clear()
-        service.flush()
-        self.assertEqual((state(words[0]), CHAT[0].waits), (rules.COPY_GIVEN_UP, []))
-        self.assertIn(('not-told-acc', 'warning'), [(a[1], a[2]) for a in ALERTS])
 
     def test_a_run_that_took_too_long_stops_and_no_message_pays_for_it(self):
         names = self.waiting(*self.people())
@@ -1322,6 +1286,52 @@ class Upkeep(Second):
         self.assertEqual(row()['room_copy'], rules.COPY_GIVEN_UP)
         self.assertIn(('not-told-pur', 'warning'), [(a[1], a[2]) for a in ALERTS])
         self.assertNotIn('Another notice', json.dumps(ALERTS))
+
+    def test_a_word_behind_two_silent_rooms_with_ever_new_messages_ends_after_a_day(self):
+        self.supplier()
+        self.stranger()
+        CHAT[0].silent = {room_id('PUR'), room_id('DESK')}
+        contact = fake.get_doc(rules.CONTACT, contact_of(5001)['name'])
+        service.send_text(contact, 'A notice.', room='ACC', kind=rules.KIND_ALERT, room_copy=rules.COPY_WAITING)
+        row = lambda: next(r for r in TABLES[rules.MESSAGE].values() if r.get('text') == 'A notice.')  # noqa: E731
+
+        def busy_minute():
+            service.mark(service.SILENT + service.CHAT, 1, 50)      # still from the minute before
+            for sender in (5001, 5010):
+                hook(message(sender, 'One more'))
+            base.next_minute()
+            service.heal()
+            return row()['room_copy']
+
+        CHAT[0].waits.clear()
+        self.assertEqual({busy_minute() for _ in range(5)}, {rules.COPY_WAITING})
+        self.assertEqual(set(CHAT[0].waits), CHAT[0].silent)
+        self.assertEqual(said('ACC', 5001), [], 'its room, which would answer, was never asked')
+        ALERTS.clear()
+        NOW[0] += timedelta(hours=23)
+        self.assertEqual(busy_minute(), rules.COPY_WAITING)
+        self.assertNotIn('not-told-acc', [a[1] for a in ALERTS])
+        NOW[0] += timedelta(hours=1)
+        self.assertEqual(busy_minute(), rules.COPY_GIVEN_UP)
+        self.assertIn(('not-told-acc', 'warning'), [(a[1], a[2]) for a in ALERTS])
+
+    def test_the_day_begins_when_the_word_begins_to_wait(self):
+        """Telegram was away for 25 hours: the message is delivered then, and its word has its own day."""
+        self.supplier()
+        SINGLES[rules.SETTINGS_DOCTYPE] = {'delivery_tries': 10}
+        TG[0].fail = 'down'
+        answer = self.notify()
+        row = lambda: TABLES[rules.MESSAGE][answer['message']]  # noqa: E731
+        NOW[0] += timedelta(hours=25)
+        TG[0].fail, CHAT[0].down = None, True
+        service.heal()
+        self.assertEqual((row()['delivery'], row()['room_copy']), (rules.DELIVERED, rules.COPY_WAITING))
+        NOW[0] += timedelta(hours=23)
+        service.heal()
+        self.assertEqual(row()['room_copy'], rules.COPY_WAITING)
+        NOW[0] += timedelta(hours=1, minutes=1)
+        service.heal()
+        self.assertEqual(row()['room_copy'], rules.COPY_GIVEN_UP)
 
     def test_no_secret_and_no_message_text_reaches_a_log_an_alert_or_an_error(self):
         texts = ['Do you accept the private terms of PO-0001?', 'A private notice about the order.',

@@ -649,7 +649,6 @@ class Silence:
         self.began, self.everybody = time.monotonic(), contact is None
         self.who, self.last = set(), {}
         self.row = {service: SILENT_AFTER if marked(SILENT + service) else 0 for service in (CHAT, TELEGRAM)}
-        self.one_more = self.everybody and not self.row[CHAT]      # see `word`
         self.after = {service: marked(AFTER + service) if self.everybody else None for service in (CHAT, TELEGRAM)}
 
     def turn(self, service, who):
@@ -660,16 +659,6 @@ class Silence:
     def skips(self, service, who):
         return (service, who) in self.who or self.row[service] >= SILENT_AFTER
 
-    def word(self, room):
-        """Whether this room is asked for a word to its members: as `skips` says, and one more in a run that began with a
-        chat server that was not silent, so that other silent rooms never use up every run."""
-        if not self.skips(CHAT, room):
-            return True
-        if (CHAT, room) in self.who or not self.one_more:
-            return False
-        self.one_more = False
-        return True
-
     def note(self, service, who, answered):
         if answered:
             self.row[service] = 0
@@ -679,10 +668,10 @@ class Silence:
             self.row[service] += 1
 
     def remember(self):
-        """Only a run for everybody: one for a single person would shift the turns, or take the minute from the others."""
         left = int(TRY_SECONDS - (time.monotonic() - self.began))
-        for service, who in self.last.items() if self.everybody else ():
-            mark(AFTER + service, who, 600)
+        for service, who in self.last.items():
+            if self.everybody:
+                mark(AFTER + service, who, 600)
             if self.row[service] >= SILENT_AFTER and left > 0:
                 mark(SILENT + service, 1, left)
 
@@ -899,7 +888,8 @@ def _mail_fallback(doc):
 
 def _tell_rooms(silence):
     """Tell the departments' rooms about the messages the business system sent by itself, once each has arrived
-    or failed, and what `_notice` could not say. Tried again every minute while the chat server is away; given up after a day, asked or not, and the admin told."""
+    or failed, and what `_notice` could not say. Tried again every minute while the chat server is away; given up after a day,
+    asked or not, and the admin told. The day begins when the word began to wait: how the message ended was the last thing saved."""
     rows = frappe.get_all(rules.MESSAGE, filters={'room_copy': rules.COPY_WAITING}, fields=['name', 'creation',
                                                                                              'delivery', 'room'])
     for row in sorted(rows, key=lambda r: (*silence.turn(CHAT, r.get('room')), r.get('creation'), r['name'])):
@@ -930,7 +920,7 @@ def _tell_room(name, silence):
     else:
         text, key = _word(doc)
     try:
-        if not silence.word(doc.room):
+        if silence.skips(CHAT, doc.room):
             raise rules.OutsideChatError('The chat server gives no answer.', 'chat_failed')
         rooms.tell(doc.room, text, key, doc.thread)
         doc.room_copy = rules.COPY_POSTED
@@ -938,7 +928,7 @@ def _tell_room(name, silence):
     except (ChatError, rules.OutsideChatError) as error:
         if isinstance(error, ChatError):
             silence.note(CHAT, doc.room, answered=error.status is not None)
-        if now_datetime() < get_datetime(doc.at) + timedelta(hours=rules.COPY_GIVE_UP_HOURS):
+        if now_datetime() < get_datetime(doc.modified) + timedelta(hours=rules.COPY_GIVE_UP_HOURS):
             return
         doc.room_copy = rules.COPY_GIVEN_UP
         alert('not-told-' + str(doc.room or 'none'), 'warning',

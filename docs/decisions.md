@@ -4,6 +4,26 @@ What we decided and why, for anyone building a similar setup from scratch.
 Newest first. Each entry: **decision**, **why**, and where it lives. The
 discussion that led to a decision is not repeated here.
 
+### "Sign in on a computer" shows the sign-in name to type — P383 (28 December 2026)
+
+- **Decided:** agreed: the owner, 24 December 2026 (#225, 8032500598 and 8034123876: the three questions of the table 8033442715,
+  "Yes, as written"); the MD, the same day (#225, 8033235366). The table holds every situation and text.
+- **Why:** on the test site a short name was typed on the computer. The computer did not say that it was wrong and refused only
+  later. With the full sign-in name that step worked.
+- **Now:** a card under the title shows the name of the start answer (`signin_user`, P284), and "Copy". The app never guesses a
+  name: when the server has not told it, the card says only "This phone has not been told your sign-in name. Ask your admin for it."
+- **Only before scanning, and only where the computer sign-in is offered:** from the tap on "Scan the computer's code" to the end
+  sentence only the state is seen. A build without it, a tablet and a phone that cannot send over Bluetooth have no card.
+- **The name is personal data:** "Copy" marks it private, so Android's preview does not show it; a long press does nothing, because
+  Android's own copy would not mark it. Android 12 and older may show nothing by itself, so "Copied." comes under the button. The
+  app writes the name to no log line and keeps nothing new: the start answer is kept encrypted, as before.
+- **Known limits:** a changed name is shown after the person's next sign-in. The copied name stays in the phone's clipboard until
+  something else is copied or the phone clears it. A test report's picture of this page (P331) can hold the name.
+- **Not changed:** the server, the sign-in, the keys, the lock, the offline hours, the scan and the switch of P322.
+- **Where:** `mobile-native` `hybrid/ComputerSignInScreen.kt` (`SignInNameCard`), `AppFrame.kt`, `MainActivity.kt`, core `SignIn.kt`
+  (`signinUser`); SOP `docs/sop/second-devices.md`; tests `p383*` in `ComputerSignInScreenTest`, `CockpitFrameTest`, `SignInTest`.
+  AI-assisted by Claude Code.
+
 ### Phone app: a chat room is read back after a gap — P406 (27 December 2026)
 
 - **Decided:** agreed: the owner, 27 December 2026 (#225, comment 8119398639, from his agent: "go"), with the table of texts of

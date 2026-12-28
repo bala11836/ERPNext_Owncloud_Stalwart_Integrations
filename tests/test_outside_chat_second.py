@@ -1287,6 +1287,52 @@ class Upkeep(Second):
         self.assertIn(('not-told-pur', 'warning'), [(a[1], a[2]) for a in ALERTS])
         self.assertNotIn('Another notice', json.dumps(ALERTS))
 
+    def test_a_word_behind_two_silent_rooms_with_ever_new_messages_ends_after_a_day(self):
+        self.supplier()
+        self.stranger()
+        CHAT[0].silent = {room_id('PUR'), room_id('DESK')}
+        contact = fake.get_doc(rules.CONTACT, contact_of(5001)['name'])
+        service.send_text(contact, 'A notice.', room='ACC', kind=rules.KIND_ALERT, room_copy=rules.COPY_WAITING)
+        row = lambda: next(r for r in TABLES[rules.MESSAGE].values() if r.get('text') == 'A notice.')  # noqa: E731
+
+        def busy_minute():
+            service.mark(service.SILENT + service.CHAT, 1, 50)      # still from the minute before
+            for sender in (5001, 5010):
+                hook(message(sender, 'One more'))
+            base.next_minute()
+            service.heal()
+            return row()['room_copy']
+
+        CHAT[0].waits.clear()
+        self.assertEqual({busy_minute() for _ in range(5)}, {rules.COPY_WAITING})
+        self.assertEqual(set(CHAT[0].waits), CHAT[0].silent)
+        self.assertEqual(said('ACC', 5001), [], 'its room, which would answer, was never asked')
+        ALERTS.clear()
+        NOW[0] += timedelta(hours=23)
+        self.assertEqual(busy_minute(), rules.COPY_WAITING)
+        self.assertNotIn('not-told-acc', [a[1] for a in ALERTS])
+        NOW[0] += timedelta(hours=1)
+        self.assertEqual(busy_minute(), rules.COPY_GIVEN_UP)
+        self.assertIn(('not-told-acc', 'warning'), [(a[1], a[2]) for a in ALERTS])
+
+    def test_the_day_begins_when_the_word_begins_to_wait(self):
+        """Telegram was away for 25 hours: the message is delivered then, and its word has its own day."""
+        self.supplier()
+        SINGLES[rules.SETTINGS_DOCTYPE] = {'delivery_tries': 10}
+        TG[0].fail = 'down'
+        answer = self.notify()
+        row = lambda: TABLES[rules.MESSAGE][answer['message']]  # noqa: E731
+        NOW[0] += timedelta(hours=25)
+        TG[0].fail, CHAT[0].down = None, True
+        service.heal()
+        self.assertEqual((row()['delivery'], row()['room_copy']), (rules.DELIVERED, rules.COPY_WAITING))
+        NOW[0] += timedelta(hours=23)
+        service.heal()
+        self.assertEqual(row()['room_copy'], rules.COPY_WAITING)
+        NOW[0] += timedelta(hours=1, minutes=1)
+        service.heal()
+        self.assertEqual(row()['room_copy'], rules.COPY_GIVEN_UP)
+
     def test_no_secret_and_no_message_text_reaches_a_log_an_alert_or_an_error(self):
         texts = ['Do you accept the private terms of PO-0001?', 'A private notice about the order.',
                  'A private first message', 'A private answer', 'A private correction', 'Still private and waiting']

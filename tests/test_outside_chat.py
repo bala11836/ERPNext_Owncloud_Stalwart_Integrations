@@ -169,6 +169,8 @@ class DB:
 
     def set_value(self, doctype, name, field, value=None, update_modified=True):
         TABLES[doctype][name].update(field if isinstance(field, dict) else {field: value})
+        if update_modified:
+            TABLES[doctype][name]['modified'] = NOW[0]
 
     def get_singles_dict(self, doctype, cast=False):
         return dict(SINGLES.get(doctype, {}))
@@ -252,6 +254,7 @@ class Doc:
         if not self._d.get('name'):
             self._d['name'] = 'oc%05d' % COUNTER[0]
         self._d['creation'] = NOW[0] + timedelta(microseconds=COUNTER[0])
+        self._d['modified'] = NOW[0]
         self._run('validate')
         TABLES.setdefault(self.doctype, {})[self.name] = dict(self._d)
         object.__setattr__(self, '_before', dict(self._d))
@@ -261,6 +264,7 @@ class Doc:
     def save(self, ignore_permissions=False):
         assert self._before is not None, 'saved before it was inserted'
         self._run('validate')
+        self._d['modified'] = NOW[0]
         TABLES[self.doctype][self.name] = dict(self._d)
         object.__setattr__(self, '_before', dict(self._d))
         self._run('on_update')

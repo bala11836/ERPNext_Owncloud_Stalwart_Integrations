@@ -33,7 +33,7 @@ HARNESS = other.HARNESS
 for old, new in (("url.split('api.computer_')[1].split('?')[0]", "url.split('?')[0].split('.').pop()"),
                  ("  removeAttribute(name)", "  getAttribute(name) { return this.attrs[name]; }\n  querySelectorAll(name) { return [...this.all()].filter((n) => '.' + n.className === name); }\n  removeAttribute(name)"),
                  ("const main = fixed['ac-main']", "fixed['ac-main'].attrs['data-for'] = hash;\nconst main = fixed['ac-main']"),
-                 ("  window: {scrollTo() {}}", "  window: {scrollTo() {}, get top() { if (opened === 'strange') throw new Error('no'); return {__cloudDeskKeys: opened === 'client'}; }}"),
+                 ("  window: {scrollTo() {}}", "  window: {scrollTo() {}, get top() { if (opened === 'strange') throw new Error('no'); return {__cloudDeskKeys: opened !== 'navigate', cloudFullRights: opened.startsWith('space') ? {can: () => true, ended: (id) => calls.push({method: 'ended ' + id}), open: async (id) => { calls.push({method: 'open ' + id}); return opened === 'space'; }} : undefined}; }}"),
                  ("qr: [...main.all()]", "links: [...main.all()].filter((x) => x.tag === 'a').map((x) => [x.href, x.target]), qr: [...main.all()]")):
     assert HARNESS.count(old) == 1, old
     HARNESS = HARNESS.replace(old, new)
@@ -172,6 +172,19 @@ class TheScript(unittest.TestCase):
             self.assertEqual(seen['links'], links, 'never in our own window or on a thin client: there it would count as a sign-out')
             self.assertIn('End full rights now', seen['buttons'])
         self.assertEqual(self.last([('wait', 1)], mine=[dict(mine(case('Open', OPENED)), address=None)])['links'], [], 'no address, no empty link')
+
+    def test_the_windows_client_opens_them_in_a_space_of_its_own(self):
+        opened = mine(case('Open', OPENED))
+        seen = self.last([('wait', 1)], 'administrator', 'space', mine=[opened])
+        self.assertEqual((seen['links'], seen['buttons']), ([], ['Open full rights', 'End full rights now']), 'no address goes with it')
+        seen = self.last([('press', 'Open full rights')], 'administrator', 'space', mine=[opened])
+        self.assertEqual((seen['say'], self.methods()), ('', ['mine', 'open C1']))
+        seen = self.last([('press', 'Open full rights')], 'administrator', 'space refused', mine=[opened])
+        self.assertEqual(seen['say'], 'No answer. Nothing was changed. Try again.')
+        self.last([('press', 'End full rights now')], 'administrator', 'space', mine=[opened, mine(case('Ended', OVER))])
+        self.assertEqual(self.methods(), ['mine', 'finish', 'ended C1', 'mine'])
+        seen = self.last([('wait', 1)], 'administrator', 'space', mine=[mine(case('Open', None, left_s=600, used_at='x'))])
+        self.assertEqual(seen['buttons'], ['End full rights now'], 'used: it opens nothing a second time')
 
     def test_the_time_left_runs(self):
         used = case('Open', None, left_s=600, used_at='x')

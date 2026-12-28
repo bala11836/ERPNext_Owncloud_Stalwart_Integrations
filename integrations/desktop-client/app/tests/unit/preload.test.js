@@ -6,11 +6,11 @@ const fs = require('node:fs');
 const path = require('node:path');
 const vm = require('node:vm');
 
-function desk(turn = 0, kept = new Map()) {
+function desk(turn = 0, kept = new Map(), more = {}) {
   const sent = [], heard = {}, left = [];
   class RTC { setConfiguration() {} getConfiguration() {} get signalingState() { return ''; } }
   class Look { observe() {} unobserve() {} }
-  const page = { Blob, performance, setTimeout, URL, atob, console, process: { argv: ['--wc=' + btoa(JSON.stringify({ desk: 'https://erp.example.com', chat: '', version: '1.2.3' }))], isMainFrame: true },
+  const page = { Blob, performance, setTimeout, URL, atob, console, process: { argv: ['--wc=' + btoa(JSON.stringify({ desk: 'https://erp.example.com', chat: '', version: '1.2.3', ...more }))], isMainFrame: true },
     HTMLVideoElement: class {}, Document: class {}, RTCPeerConnection: RTC, ResizeObserver: Look, addEventListener: (name, fn) => { if (name === 'pagehide') left.push(fn); }, setInterval() {}, origin: 'https://erp.example.com',
     navigator: { credentials: { get: async o => o, create: async o => o } },
     document: { hasFocus: () => true, getElementById: () => null, querySelector: () => null }, open() {}, drawn: [], requestAnimationFrame(f) { this.drawn.push(f); } };
@@ -118,4 +118,20 @@ test('what ends a popup is heard without the keyboard too, other words are not',
   for (const k of ['app-next', 'left', 'ctrl-up', 'cancel']) d.tell('key', k);
   assert.deepEqual(got, ['ctrl-up', 'cancel']);
   assert.deepEqual(plain(d.api.can), ['lock', 'keys-1225', 'web', 'support', 'over-web', 'put-away']);
+  assert.equal(d.api.rights, undefined);
+});
+
+test('full rights: only where the program has a sign-in service, and no address goes with it', async () => {
+  const d = desk(0, new Map(), { rights: true }), got = [];
+  assert.ok(d.api.can.includes('full-rights') && Object.isFrozen(d.api.rights));
+  d.api.rights.on('rights', e => got.push(e));
+  d.tell('rights', { type: 'beat', case: 'C1' });
+  assert.deepEqual(plain(got), [{ type: 'beat', case: 'C1' }]);
+  const opened = d.api.rights.open('C1');
+  d.api.rights.time('C1', null);
+  d.api.rights.close('C1');
+  const said = plain(d.sent).filter(x => String(x[1]).startsWith('rights.')).map(x => x.slice(1));
+  assert.deepEqual(said.map(x => x[0]), ['rights.open', 'rights.time', 'rights.close']);
+  d.tell('answer', { n: JSON.parse(said[0][1])[0], ok: true });
+  assert.deepEqual(plain(await opened), { ok: true });
 });

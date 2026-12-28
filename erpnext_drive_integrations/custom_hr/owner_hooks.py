@@ -49,6 +49,7 @@ auth_hooks = ["erpnext_drive_integrations.custom_hr.personal_insights.remember_c
 before_request = [A + "refuse_backup_download"]
 after_request = [O + "hide_secrets"]
 on_login = [A + "refuse_login"]
+on_logout = ["erpnext_drive_integrations.custom_hr.full_rights.signed_out"]
 scheduler_events = {"hourly": [A + "check", "erpnext_drive_integrations.custom_hr.installed.look_for_leavers"],
                     "cron": {"*/5 * * * *": ["erpnext_drive_integrations.custom_hr.content_guard.compare",
                                              "erpnext_drive_integrations.custom_hr.mailbox_access.tidy",

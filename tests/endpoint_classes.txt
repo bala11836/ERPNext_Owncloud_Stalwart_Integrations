@@ -54,6 +54,7 @@ custom_hr.full_rights_api.owner_full_rights_decide
 custom_hr.full_rights_api.owner_full_rights_end
 custom_hr.full_rights_api.owner_full_rights_list
 custom_hr.full_rights_api.question
+custom_hr.full_rights_api.space
 custom_hr.full_rights_api.waiting
 custom_hr.guards.mark_employee_attendance
 custom_hr.installed.installed_choices

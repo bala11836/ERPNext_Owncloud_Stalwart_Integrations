@@ -91,7 +91,7 @@ async function open(name, state, {width = 1920, height = 1080, dark = false, col
 }
 
 const WAITS = 1300;     // longer than Allow waits
-const STRIPS = ['support-bar', 'download', 'find'];
+const STRIPS = ['support-bar', 'download', 'find', 'rights'];
 const LAST = 'No connection. This is the last copy.';
 // page, state, the exact text shown, the buttons and what each one says to the app
 const table = [
@@ -110,6 +110,8 @@ const table = [
   ['support-ask', {name: 'A. Person'}, 'A. Person wants to help you and asks to see this window. Nothing is shown unless you allow it. You can end it at any time.\nAllow\nDecline', {Allow: 'allow', Decline: 'decline'}],
   ['support-bar', {name: 'A. Person'}, 'A. Person is seeing this window.\nEnd now', {'End now': 'end_support'}],
   ['support-bar', {name: 'A. Person', code: 'covered'}, "A. Person can't see this page.\nEnd now", {'End now': 'end_support'}],
+  ['rights', {}, 'Full rights for a short time\nEnd full rights now', {'End full rights now': 'end_rights'}],
+  ['rights', {code: 'time', left: '29:05'}, 'Full rights for a short time\nTime left: 29:05\nEnd full rights now', {'End full rights now': 'end_rights'}],
   ['download', {code: 'failed'}, 'The file was not downloaded. Try again.\nClose', {Close: 'close'}],
   ['download', {code: 'blocked'}, 'This file was blocked. It is not from one of our sites.\nClose', {Close: 'close'}],
   ['paused', {product: 'ERP Desktop'}, 'ERP Desktop is paused for a security update. Use your phone for now.\nClose', {Close: 'close'}],

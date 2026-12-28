@@ -20,9 +20,10 @@
   };
   const main = document.getElementById('ac-main'), note = document.getElementById('ac-say');
   const who = main.getAttribute('data-for').split(' '), administers = who.includes('administrator'), owns = who.includes('owner');
-  // Our own window and the thin client: no way to the sign-in service from here yet. In the Desk's place it counts there as a sign-out, which wipes
-  // what the person has open. What cannot be told counts as one of them.
+  // Our own window and the thin client. In the Desk's place the sign-in service counts there as a sign-out, which wipes what the person has open:
+  // so only a Windows client that has a space of its own for it opens it (`space`). What cannot be told counts as one of them.
   const oneWindow = (() => { try { return Boolean(window.top.__cloudDeskKeys); } catch (e) { return true; } })();
+  const space = (() => { try { return window.top.cloudFullRights?.can() ? window.top.cloudFullRights : null; } catch (e) { return null; } })();
   const LIMIT = 'limit_reached';   // our code, but Frappe's words
   const NOT_HERE = ['sign_in_again', 'computer_only', 'not_allowed', 'owner_only', 'administrator_unknown'];   // this person, or this sign-in, gets nothing here
   let words = {}, own = null, theirs = null;   // what the server said last
@@ -144,10 +145,17 @@
       return el('section', {className: 'ac-box'}, now.line && el('p', {textContent: now.line}), clock(now), because(now), row(
         // Never in this frame: the sign-in service lets nobody show it inside another page.
         now.line && own.address && !oneWindow ? el('a', {className: 'ac-button ac-main', href: own.address, target: '_blank', rel: 'noopener noreferrer', textContent: words.open}) : null,
+        now.line && own.address && space ? button(words.open, () => inside(now.name), 'ac-main') : null,
         button(words.end, () => act('finish', {case: now.name}))));
     }
     if (why) return why.form;
     return el('section', {className: 'ac-box'}, last && last.line ? el('p', {textContent: last.line}) : null, row(button(words.ask, form, 'ac-main')));
+  }
+
+  /** In the Windows client's own window. */
+  async function inside(name) {
+    say('');
+    if (!await space.open(name).catch(() => false)) say(SAY.noAnswer, 'ac-bad');
   }
 
   function form() {
@@ -184,6 +192,7 @@
     try {
       await call('full_rights_api.' + method, args, true);
       if (method === 'ask') why = null;
+      else space?.ended(args.case);
     } catch (error) {
       text = error.message;
       unanswered = !error.code;

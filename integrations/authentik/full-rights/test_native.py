@@ -248,6 +248,22 @@ def everything():
     check(not call('open', 'c1', priya, 30, header=admin_key.key), 'an administrator\'s token cannot call')
     check(standing().get('state') is None, 'and nothing is open')
 
+    # ---------- the Windows client's way in: a browser that knows nobody, first the ordinary sign-in, then this flow ----------
+    door, word, by_door = person('door', staff), b64(os.urandom(24)), Client()
+    door.set_password(word)
+    door.save()
+    way = by_door.get('/flows/-/default/authentication/?next=%2Fif%2Fflow%2Ffull-rights%2F')
+    check(way.status_code == 302 and '/if/flow/' in way['Location'] and 'next=%2Fif%2Fflow%2Ffull-rights%2F' in way['Location'], f'the ordinary sign-in keeps where it leads next {way.get("Location")}')
+    flow = way['Location'].split('/if/flow/')[1].split('/')[0]
+    url = EXECUTOR.format(flow) + 'next%3D%252Fif%252Fflow%252Ffull-rights%252F'
+    now = by_door.get(url, follow=True).json()
+    for _ in range(4):
+        if now['component'] == 'xak-flow-redirect':
+            break
+        now = by_door.post(url, json.dumps({'component': now['component'], 'uid_field': door.username, 'password': word}), content_type='application/json', follow=True).json()
+    check(now['component'] == 'xak-flow-redirect' and now['to'].endswith('/if/flow/full-rights/'), f'and after it comes the page for full rights {now.get("component")} {now.get("to")}')
+    check(me(by_door)['username'] == door.username and step(by_door)['component'] == 'ak-stage-access-denied', 'which gives nothing without an approval')
+
     # ---------- a window ----------
     counter[0] += 1
     issued = counter[0]

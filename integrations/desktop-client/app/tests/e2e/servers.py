@@ -32,12 +32,14 @@ PAGES = {
     "desk": "<title>Desk</title><button id=ph-home onclick='got.push(\"home\")'>h</button><button id=do style='position:fixed;left:200px;top:20px;width:200px;height:40px'>do</button>"
             "<iframe src=https://app.example.com/frame style='position:fixed;left:20px;top:200px;width:400px;height:200px'></iframe>"
             "<script>window.files = {}; const note = (n) => async (v) => { let w = v === undefined ? null : v; if (w && w.blob) { const { blob, ...rest } = w; files[w.name] = blob; w = { ...rest, size: blob.size, text: (await blob.slice(0, 40).text()) }; } got.push([n, w]); };"
-            "for (const n of ['helper','open','visible','update','key','open-link','download']) window.desktopClient && desktopClient.on(n, note(n)); if (window.desktopClient) { desktopClient.web.on('web', note('web')); desktopClient.support.on('support', note('support')); }</script>",
+            "for (const n of ['helper','open','visible','update','key','open-link','download']) window.desktopClient && desktopClient.on(n, note(n)); if (window.desktopClient) { desktopClient.web.on('web', note('web')); desktopClient.support.on('support', note('support')); if (desktopClient.rights) desktopClient.rights.on('rights', note('rights')); }</script>",
     # Outside websites.
     "bank": "<title>Bank</title><button id=do style='position:fixed;left:200px;top:20px;width:200px;height:40px'>do</button><input id=file type=file style='position:fixed;left:200px;top:80px;width:200px;height:40px'>",
     "pay": "<title>Pay</title><p>pay<input id=file type=file style='position:fixed;left:200px;top:80px;width:200px;height:40px'>",
     "alone": "<title>Pay</title><p>a sign-in that wants no opener",
     "passkey": "<title>Sign in</title><p>a page of the sign-in service",
+    "flows/-/default/authentication/": "<title>Sign in</title><p>a page of the sign-in service<button id=do style='position:fixed;left:200px;top:20px;width:200px;height:40px'>do</button>"
+                                       "<input id=file type=file style='position:fixed;left:200px;top:80px;width:200px;height:40px'>",
     "frame": "<title>f</title><button>in the frame</button>",
     "page": "<title>Other page</title><p>page",
     # a stand-in for the search page: its form, and a result that leads over its own redirect

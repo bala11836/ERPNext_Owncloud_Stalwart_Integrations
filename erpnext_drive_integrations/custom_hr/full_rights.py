@@ -16,6 +16,10 @@ without a break, whatever number, state or list the account shows, and ends what
 another one ends with it; and that nobody else may have full rights (after the move) is remembered here.
 
 A window can be used once, within 30 minutes of the approval. It is never made longer: the administrator asks again.
+
+In the Windows client it is used inside our own window (owner, 28 December 2026). The Desk there says every minute that it is still in front of
+the person (`space`), and the window ends with that Desk: at its sign-out (`signed_out`), or when nothing was heard for `SILENT_MINUTES`. One that is
+used in a plain browser or was opened on the server has no such Desk, and ends by its time alone.
 """
 import base64
 import datetime
@@ -49,6 +53,9 @@ KEEPS = 20                      # so many of each kind
 LATE = 'full_rights_late'       # in the database: when the owner was last told of an end nobody saw, of a window without a record here
 UNSURE = 'full_rights_unsure'   # in the cache, which a refusal does not undo: the approval whose answer was lost, while nobody knows whether it opened
 TOLD = 'full_rights_others'     # in the database: whom the owner was told of (`ownership.tell_once`)
+SILENT_MINUTES = 3              # a Desk that has the space open says so every minute; after this it counts as gone (a crash, sleep, a sign-in that ended)
+LOOKED = 'full_rights_looked'   # in the database: the last five-minute look. After a longer break of ours a silent Desk gets one more look first
+REST_MINUTES = 8
 
 
 class StillOpen(signin_service.Unavailable):
@@ -446,9 +453,74 @@ def finish(case):
         try:
             _end(row, 'finished')
         except signin_service.Unavailable:
+            _want_end(row)
             # "Nothing was opened" would be wrong here: they may still be open.
             refuse('signin_unavailable', frappe.ValidationError, _not_known(row))
     return {'code': 'done', 'case': row.name, 'state': _row(row.name).state}
+
+
+def _want_end(row):
+    """The sign-in service did not answer: `tick` ends it. Kept although the refusal that follows takes everything else back."""
+    _set(row.name, end_wanted=1)
+    frappe.db.commit()
+
+
+# ---------- the space inside our own window (the Windows client) ----------
+
+def _this_signin():
+    """A digest of this Desk sign-in, so that only its own end ends the window: not that of the same person's sign-in on another computer."""
+    sid = frappe.session.sid
+    return hashlib.sha256(f'full-rights-space {sid}'.encode()).hexdigest() if sid and sid != 'Guest' else ''
+
+
+def space(case):
+    """The Desk has the space for this window open, now and every minute. Answers whether it goes on and the seconds left: the sign-in service is
+    asked at once while nobody has signed in there yet, and when the time is over. It never makes anything longer."""
+    row, here = _locked(case), _this_signin()
+    if not here or not owner_rules.one_account(row.administrator, frappe.session.user):
+        refuse('case_unknown')
+    if row.state != OPEN or row.end_wanted or row.used_at and row.space_in and row.space_in != here:
+        return {'code': 'done', 'case': row.name, 'state': ENDED, 'left_s': None}
+    row.space_in, row.space_at = here, ownership.now().isoformat()
+    _set(row.name, space_in=row.space_in, space_at=row.space_at)
+    if not _left(row)['left_s']:
+        until = _moment(frappe.db.get_global(UNTIL))
+        try:
+            _look_at(row, standing() or {}, until is not None and ownership.now() >= until)
+        except signin_service.Unavailable:
+            pass                                 # asked again at the next word of the Desk, and by `tick`
+        row = _row(row.name)
+    return {'code': 'done', 'case': row.name, 'state': row.state} | _left(row)
+
+
+def signed_out(login_manager=None):
+    """The hook on_logout: the window this Desk sign-in has open ends with it. A sign-out never waits for the sign-in service and never fails here:
+    a job asks for the end at once, and `tick` when that fails."""
+    try:
+        here = _this_signin()
+        rows = _rows({'state': OPEN, 'space_in': here}) if here else []
+        for row in rows:
+            _set(row.name, end_wanted=1)
+        if rows:
+            frappe.db.commit()                   # the sign-out may come by GET, which Frappe does not commit
+            frappe.enqueue('erpnext_drive_integrations.custom_hr.full_rights.end_wanted', queue='short')
+    except Exception:  # noqa: BLE001 - the person is signed out in any case; the silent Desk ends the window then
+        frappe.log_error(title='Full rights: the end at a sign-out could not be asked for')
+
+
+def end_wanted():
+    """The job after a sign-out."""
+    for row in _rows({'state': OPEN, 'end_wanted': 1}):
+        try:
+            _end(row, 'signed_out')
+        except signin_service.Unavailable:
+            return                               # `tick` tries again
+
+
+def _desk_gone(row):
+    """The Desk that had the space open says nothing any more."""
+    last = _moment(row.space_at) if row.space_in else None
+    return last is not None and ownership.now() >= last + datetime.timedelta(minutes=SILENT_MINUTES)
 
 
 # ---------- the question on the owner's computer (computer_changes) ----------
@@ -513,6 +585,12 @@ def tick():
     except Exception:  # noqa: BLE001 - a warning that cannot be sent must not keep a window open
         frappe.log_error(title='Full rights: the warnings that wait could not be sent')
     opened = _rows({'state': OPEN})
+    last = _moment(frappe.db.get_global(LOOKED))
+    frappe.db.set_global(LOOKED, ownership.now().isoformat())
+    if last is None or ownership.now() > last + datetime.timedelta(minutes=REST_MINUTES):
+        # We were away ourselves, so no Desk could say anything.
+        for row in opened:
+            row.space_at = None
     try:
         _go_round(opened)
     except signin_service.Unavailable as problem:
@@ -599,6 +677,8 @@ def _look_at(row, kept, late):
         _write_end(row, kept, 'time')
     elif over or _past(kept) or not row.on_server and not _counts(row.administrator):
         kept = _end(row, 'time' if over or _past(kept) else 'administrator')
+    elif row.end_wanted or _desk_gone(row):
+        kept = _end(row, 'finished' if row.end_wanted else 'desk_gone')
     elif _moment(kept.get('used')) and not row.used_at:
         _set(row.name, used_at=_site_time(kept['used']), ends_at=_site_time(kept.get('until')))
     return kept
@@ -800,7 +880,7 @@ def _acts(row, done):
 # ---------- one row ----------
 
 FIELDS = ['name', 'state', 'administrator', 'server_name', 'on_server', 'signin_id', 'reason', 'minutes', 'opened_at', 'opened_by', 'used_at', 'ends_at', 'latest_end',
-          'closed_at', 'closed_because', 'rules_before', 'before_digest', 'told_late', 'report', 'creation']
+          'closed_at', 'closed_because', 'rules_before', 'before_digest', 'told_late', 'space_in', 'space_at', 'end_wanted', 'report', 'creation']
 SHOWN = ('name', 'state', 'administrator', 'server_name', 'on_server', 'reason', 'minutes', 'opened_at', 'used_at', 'ends_at', 'closed_at', 'closed_because', 'creation')
 
 

@@ -20,7 +20,7 @@ else:
     put("Logs To Clear", parent="Log Settings", parenttype="Log Settings", parentfield="logs_to_clear", ref_doctype="Error Log", days=77)
 # a field that does not pass today, on a form where one of ours has to be put back, and on one whose history we switch on
 for form in ("Supplier", "Department"):
-    put("Custom Field", name=form + "-custom_old_note", dt=form, fieldname="custom_old_note", label="Old note", fieldtype="HTML", link_filters="not a list")
+    put("Custom Field", name=form + "-custom_old_note", dt=form, fieldname="custom_old_note", label="Old note", fieldtype="HTML", link_filters=json.dumps({"not": "a list"}))
 frappe.db.set_value("Custom Field", "Supplier-hov_cin", "label", "Old label")
 # a row of rights without any right, on a record type where we give two roles theirs
 put("Custom DocPerm", parent="Task", parenttype="DocType", parentfield="permissions", role="Sales User", permlevel=0, if_owner=0, read=0, write=0, create=0)

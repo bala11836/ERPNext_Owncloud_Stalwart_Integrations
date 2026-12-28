@@ -111,20 +111,13 @@ class Settings(unittest.TestCase):
             for own in ('.', 'Ravi Kumar', '', None):
                 self.assertEqual(says(own), 'Asha Rao', 'the Employee record, whatever the person calls themselves')
             self.assertEqual(asked[0], ('Employee', {'user_id': 'asha@x', 'status': 'Active'}, 'employee_name'))
+            # Owner, 28 December 2026: without a staff record the mail address and nothing else, whatever stands in the account.
             for none in (None, '', RuntimeError('no such table')):
                 employee[0] = none
-                for own, shown in (('Ravi Kumar', 'Ravi Kumar (asha)'), ('.', '. (asha)'), ('', 'asha'), (None, 'asha'), ('\u202eRavi\u2066\n', 'Ravi (asha)'),
-                                   ('R' * 200, 'R' * 53 + ' (asha)'), ('రావ్\u200cకు', 'రావ్\u200cకు (asha)')):
-                    self.assertEqual(says(own), shown)
-            # no record of this sign-in, another person's, or one from before the update: the account's ID
-            for kept in (None, {'user': 'ravi@x', 'signin_name': 'ravi'}, {'user': 'asha@x', 'signin_name': None}, {'user': 'asha@x'}):
-                record[0] = kept
-                self.assertEqual(says('Ravi Kumar'), 'Ravi Kumar (asha@x)', kept)
+                for own in ('Ravi Kumar', '.', '', None, 'R' * 200):
+                    self.assertEqual(says(own), 'asha@x')
             self.assertEqual(web_app.person_on_screen('a' * 90, 'Ravi'), 'a' * 60)
-            # a thin client's ticket: the person's newest sign-in, whoever this request belongs to
-            record[0] = {'user': 'asha@x', 'signin_name': 'someone'}
-            sso.newest_signin_name = {'asha@x': 'asha'}.get
-            self.assertEqual([web_app.person_on_screen(u, 'Ravi Kumar', here=False) for u in ('asha@x', 'ravi@x')], ['Ravi Kumar (asha)', 'Ravi Kumar (ravi@x)'])
+            self.assertEqual([web_app.person_on_screen(u, 'Ravi Kumar', here=False) for u in ('asha@x', 'ravi@x')], ['asha@x', 'ravi@x'])
         self.assertIn('web_app.name_for_desk(web_app.person_on_screen(frappe.session.user, fullname))', CODE)
 
     def test_a_strength_nobody_chose_becomes_faint_and_a_chosen_one_stays(self):

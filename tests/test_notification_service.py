@@ -1204,13 +1204,16 @@ class Surface(unittest.TestCase):
         guard = [base + 'approvals.guard_own_approval']
         presence = 'erpnext_drive_integrations.custom_hr.presence.'  # P172, loaded always, after the features
         maker = 'erpnext_drive_integrations.custom_hr.record_maker.keep'  # first: the other checks look at who made it
-        self.assertEqual(hooks.doc_events['*'], dict(
+        expected = dict(
             {'on_update': [base + 'events.on_document_update'], 'on_trash': [base + 'events.on_document_trash']},
             before_validate=[maker], validate=guard + [presence + 'on_save'],
             **{event: [maker, *guard, presence + 'on_save'] for event in ('before_update_after_submit', 'before_cancel')},
             before_submit=guard + [base + 'entry_points.hold_submit', base + 'entry_points.refuse_import_submit',
                                    presence + 'on_submit'], on_submit=[presence + 'on_submit'],
-            before_rename=['erpnext_drive_integrations.custom_hr.administrators.guard_merge']))  # P398: no merge of people
+            before_rename=['erpnext_drive_integrations.custom_hr.administrators.guard_merge'])  # P398: no merge of people
+        for event in ('before_insert', 'validate', 'before_submit', 'before_cancel', 'before_update_after_submit', 'before_rename', 'before_change', 'on_trash'):
+            expected.setdefault(event, []).append('erpnext_drive_integrations.outside_access.door.document')  # P409: last, an outside reader saves nothing
+        self.assertEqual(hooks.doc_events['*'], expected)
         self.assertEqual(hooks.doc_events['Data Import']['validate'], [base + 'entry_points.check_data_import',
                                                                        presence + 'on_data_import'])
         bank = 'erpnext.accounts.doctype.bank_reconciliation_tool.bank_reconciliation_tool.'

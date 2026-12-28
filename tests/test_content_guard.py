@@ -70,6 +70,7 @@ class Site(OwnerSite):
         for name in ('Ravi', 'Priya', 'MD'):       # their accounts in the business system
             self.world.committed['User'].setdefault(name.lower() + '@x', {'enabled': 1, 'user_type': 'System User', 'email': name.lower() + '@x', 'roles': ['Employee'],
                                                                           'role_profiles': [], 'full_name': name})
+            self.staff(name.lower() + '@x', name)
         self.world.rollback()
         self.setting, self.events, self.page_size, self.log_closed = 'on', [], 100, False
         self.set_up = False
@@ -90,6 +91,10 @@ class Site(OwnerSite):
                       mock.patch.object(fake, 'cache', types.SimpleNamespace(get_value=self.cache.get, set_value=lambda k, v, **_: self.cache.update({k: v})))):
             patch.start()
             self.addCleanup(patch.stop)
+
+    def staff(self, user, name):
+        """HR's record, from which every name in our messages comes (P409)."""
+        self.world.committed['Employee'][f'EMP-{user}'] = {'user_id': user, 'status': 'Active', 'employee_name': name}
 
     def client_call(self, method, path, data=None):
         try:
@@ -170,6 +175,7 @@ class Site(OwnerSite):
     def named(self, user, name):
         self.world.commit()
         self.world.committed['User'][user]['full_name'] = name
+        self.staff(user, name)
         self.world.rollback()
 
     def job(self):
@@ -885,12 +891,14 @@ class WhoItWas(Site):
         self.job()
         self.world.commit()
         self.world.committed['User']['night@x'] = dict(self.world.committed['User']['ravi@x'], full_name='Meena', email='night@x')
+        self.staff('night@x', 'Meena')
         self.world.rollback()
         self.assertEqual(self.texts(), ["Somebody changed night-shift's account in the sign-in service. Did you know about this?"])
 
     def test_two_accounts_with_one_name_are_told_apart(self):
         self.world.commit()
         self.world.committed['User']['new@x'] = dict(self.world.committed['User']['ravi@x'], full_name='Priya', email='new@x')
+        self.staff('new@x', 'Priya')
         self.world.rollback()
         self.account(60, username='new@x', email='new@x', name='x')
         self.flow(by=60)
@@ -950,6 +958,7 @@ class WhoItWas(Site):
                     self.world.commit()
                     if taken_as == 'full':
                         self.world.committed['User'][mine + '@x'] = dict(self.world.committed['User']['ravi@x'], full_name=text, email=mine + '@x')
+                        self.staff(mine + '@x', text)
                     self.world.rollback()
                     self.account(pk, username=text if taken_as == 'login' else mine, email=text if taken_as == 'address' else mine + '@x', name='x')
                     uuid = self.users[-1].uuid

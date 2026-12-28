@@ -738,7 +738,7 @@ def _many():
     for _, n, _, days, own in found:   # one message for one person and day, with the highest number
         about = {(day, who) for day in days for who in own}
         if not about & said:
-            name = sources.called(own[0]) if len(own) == 1 else ' and '.join(f'{ownership.full_name(who)} ({who})' for who in own)
+            name = sources.called(own[0]) if len(own) == 1 else ' and '.join(ownership.with_address(who) for who in own)
             tell_owner([rules.text('many_lines', name=name, n=f'{-n:,}', day=' and '.join(f'{date.fromisoformat(day):%A}' for day in days))])
         said |= about
 

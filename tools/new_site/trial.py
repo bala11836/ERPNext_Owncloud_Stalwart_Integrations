@@ -213,7 +213,9 @@ def over_the_web(stamp):
     answer = first.rest('POST', 'User', email=THIRD, first_name='Third', send_welcome_email=0)
     check('the administrator makes an ordinary account', answer.status_code == 200, (answer.status_code, answer.text[-900:]))
     answer = first.rest('PUT', f'User/{FIRST}', first_name='Priya')
-    check('the first user changes their own name', answer.status_code == 200, (answer.status_code, answer.text[-900:]))
+    check('nobody changes their own name', answer.status_code == 403 and 'name_fixed' in answer.text, (answer.status_code, answer.text[-900:]))
+    answer = first.rest('PUT', f'User/{FIRST}', bio='New here')
+    check('the first user changes something else in their own account', answer.status_code == 200, (answer.status_code, answer.text[-900:]))
     now = look()
     # Every new account gets the profile role of the thin clients; it opens nothing of others.
     check('which gives nobody a role', now['holders'] == [FIRST] and 'Phone Report Reader' not in now['roles'][FIRST]

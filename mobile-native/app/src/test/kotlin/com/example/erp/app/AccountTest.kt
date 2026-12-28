@@ -7973,6 +7973,12 @@ class AccountTest {
         }
     }
 
+    /** The return to the front has no answer yet (core `AccessWatch.front`). */
+    private fun OpenScreen.stillToAsk(): Boolean {
+        val watch = account.javaClass.getDeclaredField("access").apply { isAccessible = true }.get(account)
+        return watch.javaClass.getDeclaredField("front").apply { isAccessible = true }.getBoolean(watch)
+    }
+
     /** The calls at the server that asked for the number, whoever made them. */
     private fun OpenScreen.asks() = server.requests.count { "X-Unformat-Access: 1" in it.head }
 
@@ -8021,6 +8027,8 @@ class AccountTest {
         account.accessFront()
         account.transport.call(ping, emptyMap(), callId)
         until("asked at the front, by this call or one of the screen's") { asks() > earlier }
+        // A call of the screen may have asked: its answer must be in before the time goes on, or the few minutes begin only then.
+        until("and answered") { !stillToAsk() }
         val before = asks()
         val first = asked()
         repeat(3) { account.transport.call(ping, emptyMap(), callId) }

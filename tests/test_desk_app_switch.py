@@ -181,10 +181,10 @@ class WebInTheSwitcher(unittest.TestCase):
         self.assertIn("async function openWeb(site){const was=sent,my=++turn;current=true;mark(true);closePops();if(typeof webForSwitch==='object')webForSwitch.shown?.();sent=true;openedAt=Date.now();if(helpCover.on()){await helpCover.covered();/* the person went on meanwhile */if(!current||!sent||covered())return;}try{await post('/web/show'", self.WEB)
 
     def test_alt_tab_in_the_web_window_counted_by_the_thin_client(self):
-        self.assertIn("if(Number.isInteger(s?.switched)){if(switched!==null&&s.switched>switched){const was=current;if(!webForSwitch.told){current=false;sent=false;mark(false);}if(was||state.open||webForSwitch.told)webForSwitch.cameBack?.();}switched=s.switched;}", self.WEB)
+        self.assertIn("if(Number.isInteger(s?.switched)){const rose=switched===null?0:Math.max(0,s.switched-switched),left=webForSwitch.count?webForSwitch.count(rose,asked):rose;if(left){const was=current;current=false;sent=false;mark(false);if(was||state.open)webForSwitch.cameBack?.(left);}switched=s.switched;}", self.WEB)
         # the status is read again whenever the Desk gets the focus back
         self.assertIn("addEventListener('focus',()=>void tick(true));", self.WEB)
-        self.assertIn("webForSwitch.cameBack=()=>{if(webForSwitch.told){webForSwitch.told=false;return;}if(kind)return;cameAt=Date.now();switcher.used('web');afterWeb=true;known();if(!switcher.step(false,'web'))return;kind='app';paintSwitch();idle=setTimeout(finishSwitch,3000);};", SWITCH)
+        self.assertIn("webForSwitch.cameBack=n=>{if(kind||asks())return;cameAt=Date.now();early=-n;switcher.used('web');afterWeb=true;known();if(!switcher.step(false,'web'))return;kind='app';paintSwitch();idle=setTimeout(finishSwitch,3000);};", SWITCH)
 
     def test_a_key_reaching_the_desk_while_web_was_in_front(self):
         self.assertIn("if(webForSwitch.leave)webForSwitch.leave();switcher.used('web');afterWeb=true;return true;}", SWITCH)

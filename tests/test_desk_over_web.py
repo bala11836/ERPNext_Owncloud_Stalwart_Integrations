@@ -232,6 +232,44 @@ class ThinClient(shared.Browser):
         self.tell(page, 'ctrl-up')
         self.assertEqual(page.evaluate(self.FRONT)[:2], [False, ['erpnext']])
 
+    def counted(self, page, count):
+        """The thin client's count, read now."""
+        page.evaluate("n=>{WEBNOW.switched=n;WEBNOW.open=true;WEBNOW.shown=false;dispatchEvent(new Event('focus'))}", count)
+        page.wait_for_timeout(60)
+        return self.open(page)
+
+    def test_two_presses_before_the_count_is_read(self):
+        page = self.outside()
+        self.tell(page, 'app-next', 'ctrl-up', 'app-next', 'ctrl-up')
+        self.assertFalse(self.counted(page, 2))
+        self.assertTrue(self.counted(page, 3), 'a count without its word opens it, as with a thin client without the words')
+
+    def test_two_presses_and_one_count_after_the_other(self):
+        page = self.outside()
+        self.tell(page, 'app-next', 'ctrl-up', 'app-next', 'ctrl-up')
+        self.assertEqual([self.counted(page, n) for n in (1, 2, 3)], [False, False, True])
+
+    def test_a_word_whose_count_never_comes(self):
+        page = self.outside()
+        self.tell(page, 'app-next', 'ctrl-up')
+        page.clock.run_for(4000)
+        self.assertFalse(self.counted(page, 0))
+        self.assertTrue(self.counted(page, 1), 'a later count counts')
+
+    def test_no_count_belongs_to_the_command_box_or_home(self):
+        for word in ('commands', 'home'):
+            page = self.outside()
+            self.tell(page, word)
+            page.evaluate("document.getElementById('ph-commands').close()")
+            self.assertTrue(self.counted(page, 1), word)
+
+    def test_no_word_is_counted_while_a_question_is_open(self):
+        page = self.outside()
+        page.evaluate("document.getElementById('ph-say').showModal()")
+        self.tell(page, 'app-next', 'ctrl-up')
+        page.evaluate("document.getElementById('ph-say').close()")
+        self.assertTrue(self.counted(page, 1))
+
     def test_the_words_move_open_and_cancel(self):
         page = self.outside()
         self.tell(page, 'app-next')

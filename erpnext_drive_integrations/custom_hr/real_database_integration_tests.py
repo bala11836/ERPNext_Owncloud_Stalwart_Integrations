@@ -1255,13 +1255,12 @@ class Run:
 
     def lost_answer(self):
         """The service opened the key, and its answer was lost: Frappe's own rollback closes the key again."""
-        from erpnext_drive_integrations.phone_app import signup_authentik
         user, block, _incident = self.blocked_person()
         answers = []
 
         def opened_and_lost():
             self.service.people[user]['attributes'].pop('app_keys_suspension', None)
-            raise signup_authentik.SigninServiceError('The answer was lost.')
+            raise signin_service.Unavailable('The answer was lost.')
 
         def once():
             try:

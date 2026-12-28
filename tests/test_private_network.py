@@ -296,6 +296,22 @@ class Client(unittest.TestCase):
                 self.assertEqual((str(caught.exception), caught.exception.code),
                                  ('The control server could not be reached.', 'another_server' if where == '/version' else ''), (where, what))
 
+    def test_an_answer_that_is_no_object(self):
+        for body in ([], None, 'x', 7):
+            def answer(request, timeout=None):
+                return self.server(request, timeout) if request.full_url.endswith('/version') else FakeAnswer(body)
+            with self.assertRaises(headscale.HeadscaleError, msg=body) as caught:
+                headscale.Headscale(rules.settings(RAW), opener=answer).nodes()
+            self.assertEqual(str(caught.exception), 'The control server could not be reached.')
+
+    def test_a_proxy_that_says_the_server_is_down_is_not_another_server(self):
+        for status, code in ((502, ''), (503, ''), (504, ''), (404, 'another_server'), (500, 'another_server')):
+            def answer(request, timeout=None):
+                raise urllib.error.HTTPError(request.full_url, status, 'x', {}, io.BytesIO(b''))
+            with self.assertRaises(headscale.HeadscaleError) as caught:
+                headscale.Headscale(rules.settings(RAW), opener=answer).nodes()
+            self.assertEqual((str(caught.exception), caught.exception.code), ('The control server could not be reached.', code), status)
+
     def test_register_tag_expire(self):
         new = self.client.register('hskey-authreq-ABCDEFGH')
         self.assertEqual(self.server.calls[-1][3], {'user': 'admin', 'authId': 'hskey-authreq-ABCDEFGH'})

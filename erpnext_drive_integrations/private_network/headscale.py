@@ -83,7 +83,8 @@ class Headscale:
             if not (isinstance(said, dict) and re.fullmatch(r'v?\d+\.\d+\.\d+\S*', str(said.get('version'))) and said.get('commit')):
                 raise ValueError
         except NO_ANSWER as error:
-            silent = isinstance(error, OSError) and not isinstance(error, urllib.error.HTTPError)
+            # 502, 503, 504: the proxy in front says that the control server itself is down
+            silent = error.code in (502, 503, 504) if isinstance(error, urllib.error.HTTPError) else isinstance(error, OSError)
             raise HeadscaleError('The control server could not be reached.', code='' if silent else 'another_server') from None
         self._proved = True
 
@@ -103,11 +104,14 @@ class Headscale:
         except NO_ANSWER:
             raise HeadscaleError('The control server could not be reached.') from None
         try:
-            return json.loads(text) if text.strip() else {}
+            said = json.loads(text) if text.strip() else {}
         except RecursionError:
             raise HeadscaleError('The control server could not be reached.') from None
         except ValueError:
             raise HeadscaleError('The control server sent an answer that is not JSON.') from None
+        if not isinstance(said, dict):
+            raise HeadscaleError('The control server could not be reached.')
+        return said
 
     def nodes(self):
         return self._call('GET', 'node').get('nodes') or []

@@ -645,11 +645,11 @@ object DrawnFence {
         "site_unknown" -> "This site is not known. Go back and open the site list again."
         "request_id_mismatch" -> "This fence was already sent with other corners. Look at the site's zones before drawing it again."
         "request_id_needed" -> "This app is too old to send a drawn fence. Update the app."
-        "point_invalid", "points_invalid" -> "A corner could not be read. Tap Change the shape, then save it again."
+        "point_invalid", "points_invalid" -> "A corner could not be read. Tap Change shape, then save it again."
         "not_allowed" -> "Only the admin, or someone the admin invited, may draw a zone of this site."
         "token_invalid", "token_not_yours", "token_expired" -> "This invitation cannot be used. Ask the admin for a new one."
         // The walk's words that name a walk, said for a drawn fence.
-        "signature_needed", "signature_invalid", "signature_mismatch" -> "The fence's signature was not accepted. Tap Change the shape, then save it again."
+        "signature_needed", "signature_invalid", "signature_mismatch" -> "The fence's signature was not accepted. Tap Change shape, then save it again."
         "signature_unavailable" -> "This phone's key is not set up on the company system for signing fences. Ask the admin."
         "token_cancelled" -> "The admin cancelled this invitation, so the fence cannot be saved."
         "token_used" -> "This invitation has already been used. Ask the admin for a new one if more is needed."

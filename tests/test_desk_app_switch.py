@@ -141,8 +141,7 @@ class SwitchGlue(unittest.TestCase):
         self.assertIn('return own.cloneNode(true);', SWITCH)
         self.assertNotIn('innerHTML', SWITCH)
         self.assertIn('<div id="ph-switcher" role="listbox" aria-label="Applications" hidden></div>', PAGE)
-        self.assertIn('#ph-switcher{bottom:52%;', PAGE)
-        self.assertIn('#ph-tabswitch{top:52%;', PAGE)
+        self.assertIn('#ph-switcher{bottom:52%}#ph-tabswitch{top:52%}', PAGE)
 
     def test_the_most_recent_follows_the_desks_one_show(self):
         self.assertIn("appShown.push(id=>{current=manifest.has(id)?id:'';switcher.used(current);});", SWITCH)

@@ -193,7 +193,14 @@ class Popups(shared.Browser):
         frames = self.heard(page)
         page.keyboard.down('Control')
         page.keyboard.press('Backquote')
-        page.keyboard.press('ArrowLeft')            # at once: the popup is drawn 150 ms after the press
+        # The page tells the Desk of the key by a message; the Desk has the keyboard once it has read it, on a busy computer a few
+        # milliseconds later. Until then a key still goes to the page.
+        for _ in range(200):
+            if page.evaluate("document.activeElement.id") == 'ph-keys':
+                break
+            page.wait_for_timeout(2)
+        self.assertFalse(page.locator(APPS).is_visible())
+        page.keyboard.press('ArrowLeft')            # before the popup is drawn, 150 ms after the press
         self.assertEqual((self.marked(page), self.got(frames)), ('ERP', []))
         page.keyboard.press('Escape')
         page.keyboard.up('Control')

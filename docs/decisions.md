@@ -198,8 +198,9 @@ Repairs inside what the owner had already decided ("24 hour wait", "the old phon
   minute ran every four, and the watch for phone alerts (3 minutes) could take that for a standstill.
 - **Outside chat with jobs every minute:** the reading of the rooms stops at a room without an answer, and the next run begins
   after it. All tries of one minute to pass a message on count as one, so `delivery_tries` is about that many minutes. After two
-  rooms, or two people on Telegram, in a row without an answer, the rest of that service is not asked in that run and counts as
-  tried. A job that ran too long stops and is no message's error. Alternative: only one of the two jobs passes messages on;
+  rooms, or two people on Telegram, in a row without an answer, that service is not asked again in that minute, and the next run
+  begins after them. The minute counts for the messages that were not asked, but none is marked as not delivered before its own
+  room or person was asked. What the members could not be told meanwhile is told later, once. A job that ran too long stops and is no message's error. Alternative: only one of the two jobs passes messages on;
   dropped, because the other one stops early when chat is not set up.
 - **ERPNext's line "Sent via ERPNext"** is off for every mail of the site, with Frappe's own switch, after every install and
   migrate: no agreed text has it.

@@ -1074,6 +1074,13 @@ def suspended(user):
     return value
 
 
+def held_by_incident(user, but=None):
+    """Whether an incident of this person, other than `but`, is Suspended: from the table, never from the cache (`suspended`), and with a lock, so a
+    decision that HR is taking at this moment (`decide_incident` holds the row) is waited for."""
+    rows = frappe.db.sql(f'SELECT name, state FROM `tab{INCIDENT}` WHERE user=%s FOR UPDATE', (user,))
+    return any(state == SUSPENDED and name != but for name, state in rows)
+
+
 def forget_suspended(user):
     try:
         frappe.cache.delete_value(_suspended_key(user))
@@ -1272,6 +1279,8 @@ def decide_incident(name, decision, reason, version=None):
         if decision == 'Suspend':
             signin_service.suspend_key(doc.user, f'{doc.why} on {doc.day}: {INCIDENT} {doc.name}: {reason}')
             result = 'suspend_key: done'
+        elif decision == 'Lift' and held_by_incident(doc.user, but=doc.name):
+            result = 'lift_suspension: not sent, another incident is Suspended'   # the lift of the last one opens the key
         elif decision == 'Lift':
             signin_service.lift_suspension(doc.user, f'{INCIDENT} {doc.name}: {reason}')
             result = 'lift_suspension: done'

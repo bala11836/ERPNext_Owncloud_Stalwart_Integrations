@@ -431,7 +431,7 @@ else works on, and only the server repairs it.
   unlocked and the pause is gone (`administrators.finish_lifts`); the owner's call answers `signin_service_error` meanwhile. The key is not locked again instead:
   that needs the same service. An administrator can pause the person anew while a lift waits; that ends the lift. The same job looks at every standing pause
   whether the key is really locked, and locks it where it is not. While HR's suspension for an incident stands (read from the table, not from the cache), a lift
-  removes only the pause and the key stays locked; HR's own lift opens it.
+  removes only the pause and the key stays locked; HR's own lift opens it, and of several such incidents the lift of the last one.
 
 **The end of a window holds from the next request on** (28 December 2026): Frappe keeps roles and sessions in a cache, and a request from before the end can write
 the old ones back later. So at every request the roles are compared with the sealed record and put right (`ownership.right_cache`), and a session whose row is gone is

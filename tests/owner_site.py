@@ -198,7 +198,7 @@ class World:
         if 'tabSessions' in query:
             return [[sid] for sid, user in self.sessions.items() if user == values[0]]
         if 'tabPresence Incident' in query:
-            return [[row['state']] for row in self.rows('Presence Incident').values() if row['user'] == values[0]]
+            return [[name, row['state']] for name, row in self.rows('Presence Incident').items() if row['user'] == values[0]]
         assert 'tabOwner Record' in query, query
         if 'FOR UPDATE' in query and not self.tx().holds:
             self.at_lock()

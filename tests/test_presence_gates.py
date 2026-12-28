@@ -135,6 +135,10 @@ class DB:
                        for row in self.incidents.values())
         return False
 
+    def sql(self, query, values=None):
+        assert 'tabPresence Incident' in query and 'FOR UPDATE' in query, query
+        return [[name, row['state']] for name, row in self.incidents.items() if row['user'] == values[0]]
+
     def set_value(self, doctype, name, field, value, update_modified=True):
         if doctype == 'OAuth Bearer Token':
             self.tokens[name][field] = value
@@ -695,6 +699,17 @@ class AwayToday(Site):
             presence.decide_incident(name, 'Lift', 'spoke with the person, restored')
             self.assertIn(('lift', 'pm@x'), self.calls)
             self.assertFalse(presence.suspended('pm@x'))
+
+    def test_hr_lifts_one_incident_and_the_key_waits_for_the_other(self):
+        for name, day in (('INC-1', 1), ('INC-2', 2)):
+            fake.db.incidents[name] = Incident(name=name, user='pm@x', day=datetime.date(2026, 12, day), state='Suspended')
+        fake.db.incidents['INC-3'] = Incident(name='INC-3', user='other@x', day=datetime.date(2026, 12, 1), state='Suspended')
+        with mock.patch.object(presence, 'may_decide_incident', return_value=True):
+            for name, lifts in (('INC-1', 0), ('INC-2', 1)):
+                self.sign_in('phone', user='hr@x', sid='sid-' + name)
+                self.assertEqual(presence.decide_incident(name, 'Lift', 'spoke with the person, restored')['state'], 'Lifted')
+                self.assertEqual(self.calls.count(('lift', 'pm@x')), lifts, name)
+                self.assertEqual(presence.suspended('pm@x'), not lifts)
 
     def test_what_the_sessions_opened_ends_too_p198(self):
         """Drive, mail and chat: at an incident, at a suspension, and once for a suspended person who goes on asking."""
@@ -1363,6 +1378,23 @@ class SigninService(unittest.TestCase):
             signin_service.phone_public_key('pm@x')
         self.assertEqual(asked[0][0], 'pm@x')
         self.assertIsNone(fake.cache.get_value(signin_service._key_cache('pm@x')), 'a held key is never cached')
+
+    def test_nobody_of_a_name_and_two_of_a_name_are_not_the_same(self):
+        from erpnext_drive_integrations.phone_app import signup_authentik
+        def rows(*names):
+            answer = json.dumps({'results': [{'pk': n, 'username': name} for n, name in enumerate(names)]}).encode()
+            return signup_authentik.Client('https://x', 't', send=lambda *a: (200, answer))
+        logged = []
+        with mock.patch.object(fake, 'log_error', lambda title=None, **_: logged.append(title)):
+            with mock.patch.object(signin_service, 'client', return_value=rows('other@x')):
+                self.assertRaises(signin_service.NoAccount, signin_service.person_pk, 'pm@x')
+            self.assertEqual(logged, [])
+            with mock.patch.object(signin_service, 'client', return_value=rows('pm@x', 'PM@x')):
+                for _ in range(2):
+                    with self.assertRaises(signin_service.Unavailable) as caught:
+                        signin_service.person_pk('pm@x')
+                    self.assertNotIsInstance(caught.exception, signin_service.NoAccount)
+        self.assertEqual(len(logged), 1, 'once an hour')
 
     def test_a_kept_key_is_asked_about_at_every_use(self):
         asked, cached = self.held(False), signin_service._key_cache('pm@x')

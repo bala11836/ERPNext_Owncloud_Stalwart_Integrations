@@ -25,6 +25,9 @@ Only the sign-in service itself is played (`SignInService`), as the test site ha
 * `own_row`: calls `request_log.once` itself, each time on a connection of its own, not through the web application:
   what the request log's look for its own row finds after such an error, read by read, twice in a row; and
   that a check-in's cue and a face phone's challenge are there again for the resend.
+* `held_by_hr`: HR's suspension for an incident is held open (told to the sign-in service, not committed yet) while an administrator's pause is
+  lifted: before its first question about incidents, and while it unlocks the key. The key ends locked both times. It needs no
+  sign-in of the app, so the New site trial runs it on its throwaway site (`tools/new_site/trial.py`).
 
 Over all of them `undone` counts the calls the request log answered as undone: just those a lock error undid.
 """
@@ -45,7 +48,7 @@ from urllib.parse import parse_qs, urlencode, urlsplit
 import frappe
 from frappe.utils import add_days, get_datetime, now_datetime, nowdate
 
-from erpnext_drive_integrations.custom_hr import admin_tools, app_settings, face_crypto, face_phone, presence
+from erpnext_drive_integrations.custom_hr import admin_tools, administrators, app_settings, face_crypto, face_phone, presence
 from erpnext_drive_integrations.custom_hr import presence_rules, request_log
 from erpnext_drive_integrations.custom_hr import send_token, service, signin_service, teams
 from erpnext_drive_integrations.portal import mobile, native_app, sso
@@ -221,6 +224,7 @@ class SignInService:
 
     def __init__(self):
         self.people, self.during_suspend = {}, None
+        self.during_lift, self.commands = None, []
 
     def enrol(self, user, public_spki):
         pk = len(self.people) + 1
@@ -239,10 +243,15 @@ class SignInService:
             return next(p for p in self.people.values() if str(p['pk']) == parts.path.split('/')[2])
         query = parse_qs(parts.query)
         person = next(p for p in self.people.values() if str(p['pk']) == query['person'][0])
+        self.commands.append(query['action'][0])
         if query['action'][0] == 'suspend':
             if self.during_suspend:
                 self.during_suspend()
             person['attributes']['app_keys_suspension'] = {'since': 'now', 'reason': query['reason'][0]}
+        if query['action'][0] == 'lift_suspension':
+            if self.during_lift:
+                self.during_lift()
+            person['attributes'].pop('app_keys_suspension', None)
         return {'passing': True}
 
 
@@ -1060,8 +1069,68 @@ class Run:
                        used == [(True, True)] * 3 and left == [False, False], f'{used} {left}')
 
 
+    # ----- HR suspends while a pause is lifted -----
+
+    def held_by_hr(self):
+        for when in ('before the first question', 'while the key is unlocked'):
+            first = when.startswith('before')
+            user = self.account('held-' + secrets.token_hex(2), [])
+            self.service.enrol(user, 'x')
+            incident = frappe.get_doc(dict(doctype=presence.INCIDENT, user=user, day=nowdate(), why='absent', state=presence.OPEN))
+            incident.flags.field_service = True
+            name = incident.insert(ignore_permissions=True).name
+            frappe.db.commit()
+            told, go, hr, self.service.commands = threading.Event(), threading.Event(), [], []
+
+            def in_the_site(call):
+                def runs():
+                    frappe.init(self.web.site, force=True)
+                    frappe.connect()
+                    try:
+                        call()
+                        frappe.db.commit()
+                    finally:
+                        frappe.destroy()
+                return Call(runs)
+
+            def suspends():
+                presence.decide_incident(name, 'Suspend', REASON)
+                told.set()      # the sign-in service has recorded it; HR's transaction is still open
+                go.wait(60)
+
+            def begins():
+                self.service.during_lift = None
+                hr.append(in_the_site(suspends))
+                if not told.wait(60):
+                    raise AssertionError('HR did not come to the sign-in service')
+            try:
+                with patch.object(presence, 'guard', lambda *a, **k: None), \
+                        patch.object(presence, 'may_decide_incident', lambda *a: True):   # the phone's signature and who HR is are not asked here
+                    if first:
+                        begins()
+                    else:
+                        self.service.during_lift = begins
+                    opens = in_the_site(lambda: administrators._open_key(user))
+                    wait_for_waiters(1)
+                    waited = opens.is_alive()
+                    go.set()
+                    hr[0].result()
+                    opens.result()
+            finally:
+                go.set()
+                self.service.during_lift = None
+            frappe.db.commit()
+            locked = bool(self.service.people[user]['attributes'].get('app_keys_suspension'))
+            state = frappe.db.get_value(presence.INCIDENT, name, 'state')
+            wanted = ['suspend'] if first else ['lift_suspension', 'suspend', 'suspend']
+            self.check(f'HR suspends {when}: the lift waits for HR', waited)
+            self.check(f'HR suspends {when}: the key ends locked, and the incident is Suspended',
+                       locked and state == presence.SUSPENDED and self.service.commands == wanted, (locked, state, self.service.commands))
+
+
 # Each part, and how many of its calls a lock error undoes.
-PARTS = {'approvals': 0, 'marks': 0, 'block': 0, 'block_lock_error': 7, 'own_row': 4}
+PARTS = {'approvals': 0, 'marks': 0, 'block': 0, 'block_lock_error': 7, 'own_row': 4, 'held_by_hr': 0}
+ALONE = {'held_by_hr'}   # asked for by itself, it needs none of the people and records of `Run.make`
 
 
 def run(site=None, only=None):
@@ -1075,7 +1144,8 @@ def run(site=None, only=None):
             with journal(file), nobody_told() as kept_back, own_connections(), \
                     patch.object(signin_service, 'client', lambda: this.service):
                 try:
-                    this.make()
+                    if only not in ALONE:
+                        this.make()
                     for part, expected in PARTS.items():
                         if only in (None, part):
                             with undone() as answered:

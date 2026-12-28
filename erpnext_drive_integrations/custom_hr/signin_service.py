@@ -44,6 +44,10 @@ class KeyHeld(Unavailable):
     counts as no enrolled key."""
 
 
+class NoAccount(Unavailable):
+    """The sign-in service answered, and has no account of this person: there is no key to lock or to unlock."""
+
+
 def config():
     value = frappe.conf.get(CONFIG_KEY) or {}
     url = str(value.get('url') or '').rstrip('/') if isinstance(value, dict) else ''
@@ -86,10 +90,23 @@ def person_pk(user):
     try:
         person = client().user(username(user))
     except signup_authentik.SigninServiceError as error:
+        if isinstance(error, signup_authentik.SeveralAccounts):
+            log_hourly(user, 'The sign-in service has more than one account of one name')
         raise Unavailable(str(error)) from None
     if not person or person.get('pk') is None:
-        raise Unavailable('The sign-in service does not know this person.')
+        raise NoAccount('The sign-in service does not know this person.')
     return person['pk']
+
+
+def log_hourly(user, title, message=None):
+    """One line in the Error Log for this person and title, at most once an hour: for what is tried again every few minutes."""
+    cache = frappe.cache
+    try:
+        first = cache.set(cache.make_key(f'p398:logged:{username(user)}:{title}'), 1, ex=3600, nx=True)
+    except Exception:  # noqa: BLE001 - without the cache rather too many lines than none
+        first = True
+    if first:
+        frappe.log_error(title=title, message=message)
 
 
 def reason_text(reason):

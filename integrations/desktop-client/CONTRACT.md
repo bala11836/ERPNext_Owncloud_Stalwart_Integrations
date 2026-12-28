@@ -245,7 +245,7 @@ Where it differs from the sections above, this part counts. The owner of a part 
 
 **Update list v2, list of phones v2.** Two readers: the Windows client's updater (`update/internal/wcu`) and the thin client. Fixed on 25 December 2026; the list of phones, the owner's lost phone and
 the channel `test` changed on 27 December 2026, before any release, so the first line stays. Another form after a release gets another first line. Examples, good and one or more for every refusal:
-`update/internal/wcu/testdata/list-roles.json` (110 cases, made by `tests/desktop_update_vectors.py`). `list-v2.json` is the frozen older form, only for the thin client's reader until that reads this one.
+`update/internal/wcu/testdata/list-roles.json` (114 cases, made by `tests/desktop_update_vectors.py`). `list-v2.json` is the frozen older form, only for the thin client's reader until that reads this one.
 
 **The file:** at most 2,097,152 bytes, three parts joined by one LF each, nothing before, between or after them:
 
@@ -379,7 +379,7 @@ replaces the first list, also not one with a higher serial: else whoever holds t
 - takes updates from `owner` and `admin` only, changes of the list from `owner` only, and never a list that leaves `admin` out;
 - reads `second` and `stop`, keeps its own 24 hours beside the kept links on `TC_DATA`, and makes the change final as above. Without a store it can write, the hours never end and the list before holds;
 - takes the channel `test`, and a first list without `admin` only there and for `trial...`;
-- passes all 110 cases of `list-roles.json`. Given to the reader: `known_phones`, `known_recovery`, `known_waited_s`, `last_serial`. Expected: the code, `phones_after`, `counts_after`.
+- passes all 114 cases of `list-roles.json`. Given to the reader: `known_phones`, `known_recovery`, `known_waited_s`, `last_serial`. Expected: the code, `phones_after`, `counts_after`.
 
 **The rest, for the Windows client**
 

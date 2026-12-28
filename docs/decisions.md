@@ -215,6 +215,8 @@ Repairs inside what the owner had already decided ("24 hour wait", "the old phon
   begins after them. The minute counts for the messages that were not asked, but none is marked as not delivered before its own
   room or person was asked. What the members could not be told meanwhile is told later, once. A job that ran too long stops and is no message's error. Alternative: only one of the two jobs passes messages on;
   dropped, because the other one stops early when chat is not set up.
+  A word to the members ("this was not delivered") that waits for a silent room is given up with the alert a day after it began
+  to wait, whether its room was asked or not.
 - **ERPNext's line "Sent via ERPNext"** is off for every mail of the site, with Frappe's own switch, after every install and
   migrate: no agreed text has it.
 - **The source archive the webmail offers under its licence** gets its file mode after it is written; before, only root could read

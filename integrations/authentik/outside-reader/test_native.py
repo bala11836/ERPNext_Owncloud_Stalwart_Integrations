@@ -146,7 +146,8 @@ def opens(client, client_id):
     to = answer.headers.get('Location', '')
     if answer.status_code == 302 and to.startswith(('/if/flow/to-app/', 'https://x.example.com/back?code=')):
         return True, to.partition('?')[0]
-    return False, f'{answer.status_code} {to.partition("?")[0]} ' + answer.content.decode(errors='replace')
+    error = to.partition('error=')[2].partition('&')[0]
+    return False, f'{answer.status_code} {to.partition("?")[0]} {error} ' + answer.content.decode(errors='replace')
 
 
 def person(name, *groups, kind='internal'):
@@ -176,7 +177,7 @@ def everything():
     FlowStageBinding.objects.create(target=add, stage=make, order=10)
     to_app = Flow.objects.create(slug='to-app', name='to-app', title='x', designation='authorization')
     for slug in ('erp', *OTHERS):
-        provider = OAuth2Provider.objects.create(name=slug, client_id=slug, authorization_flow=to_app, redirect_uris=[RedirectURI(RedirectURIMatchingMode.STRICT, 'https://x.example.com/back')])
+        provider = OAuth2Provider.objects.create(name=slug, client_id=slug, grant_types=['authorization_code'], authorization_flow=to_app, redirect_uris=[RedirectURI(RedirectURIMatchingMode.STRICT, 'https://x.example.com/back')])
         app = Application.objects.create(slug=slug, name=slug, provider=provider)
         if slug == 'erp':
             PolicyBinding.objects.create(target=app, group=staff, order=0)
@@ -240,8 +241,7 @@ def everything():
     check(opens(browser, 'erp')[0], 'the ERP opens')
     for slug in OTHERS:
         done, page = opens(browser, slug)
-        check(not done, f'{slug} is refused')
-        print('seen:', page[:60].replace('\n', ' '))
+        check(not done and page.startswith('200 '), f'{slug} is refused, by authentik\'s page of a refusal: {page[:40].split()}')
     print('seen: our text on the page of that refusal:', 'outside_other' in page)
     check(who(browser) == MEENA and opens(browser, 'erp')[0], 'and the ERP goes on')
 

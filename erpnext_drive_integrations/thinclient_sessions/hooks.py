@@ -6,6 +6,7 @@ after_migrate = ["erpnext_drive_integrations.thinclient_sessions.setup.install"]
 doc_events = {
     "User": {"before_insert": "erpnext_drive_integrations.thinclient_sessions.setup.give_role",
              "after_delete": "erpnext_drive_integrations.thinclient_sessions.guest_box.user_deleted",
+             "before_rename": "erpnext_drive_integrations.thinclient_sessions.guest_box.user_renames",
              "after_rename": "erpnext_drive_integrations.thinclient_sessions.guest_box.user_renamed"},
     "Employee": {"on_update": "erpnext_drive_integrations.thinclient_sessions.guest_box.employee_saved"},
 }

@@ -988,7 +988,7 @@ class Role(unittest.TestCase):
         from erpnext_drive_integrations.thinclient_sessions import hooks
         box = 'erpnext_drive_integrations.thinclient_sessions.guest_box.'
         self.assertEqual(hooks.doc_events, {'User': {'before_insert': 'erpnext_drive_integrations.thinclient_sessions.setup.give_role',
-                                                     'after_delete': box + 'user_deleted', 'after_rename': box + 'user_renamed'}, 'Employee': {'on_update': box + 'employee_saved'}})
+                                                     'after_delete': box + 'user_deleted', 'before_rename': box + 'user_renames', 'after_rename': box + 'user_renamed'}, 'Employee': {'on_update': box + 'employee_saved'}})
         self.assertIn(box + 'purge', hooks.scheduler_events['daily'])
         self.assertIn('erpnext_drive_integrations.thinclient_sessions.setup.install', hooks.after_migrate)
 

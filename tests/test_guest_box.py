@@ -60,6 +60,10 @@ def opened(answer, private, session, device, room):
     return bytes(a ^ b for a, b in zip(data, both[:32], strict=True))
 
 
+class Flags(dict):
+    __setattr__ = dict.__setitem__
+
+
 class Case(base.CallsBase):
     def setUp(self):
         super().setUp()
@@ -93,11 +97,13 @@ class Case(base.CallsBase):
         portal.sso = types.SimpleNamespace(registry=registry, enabled=lambda: self.enabled_here, computer_session=lambda: 'key-1', guest_signin=guest_signin,
                                            computer_session_current=lambda *a: True)
         real_doc, real_exists, real_all = FRAPPE.get_doc, FRAPPE.db.exists, FRAPPE.get_all
-        self.waiting, self.deleted, self.still, self.enabled_here = [], set(), set(), True
+        self.waiting, self.deleted, self.still, self.enabled_here = [], {}, set(), True
+        clock = lambda: datetime.datetime.fromtimestamp(self.now, datetime.timezone.utc).replace(tzinfo=None)
+        rows = {'Employee': lambda asked: [1] * (asked['user_id'] in self.still),
+                'Deleted Document': lambda asked: [clock() - datetime.timedelta(seconds=self.now - at) for name, at in self.deleted.items()
+                                                   if name == asked['deleted_name']]}
 
         def exists(doctype, name):
-            if doctype == 'Deleted Document':
-                return name['deleted_name'] in self.deleted
             return name not in self.gone if doctype == 'User' else real_exists(doctype, name)
 
         def get_doc(data):
@@ -114,7 +120,8 @@ class Case(base.CallsBase):
                       mock.patch.object(FRAPPE, 'get_doc', get_doc), mock.patch.object(FRAPPE, 'cache', cache, create=True),
                       mock.patch.object(FRAPPE, 'log_error', lambda *a, **k: self.errors.append((a, k))),
                       mock.patch.object(FRAPPE.db, 'exists', exists), mock.patch.object(FRAPPE.db, 'after_commit', types.SimpleNamespace(add=self.waiting.append), create=True),
-                      mock.patch.object(FRAPPE, 'get_all', lambda doctype, **k: [1] * (k['filters']['user_id'] in self.still) if doctype == 'Employee' else real_all(doctype, **k)),
+                      mock.patch.object(FRAPPE, 'get_all', lambda doctype, **k: rows[doctype](k['filters']) if doctype in rows else real_all(doctype, **k)),
+                      mock.patch.object(FRAPPE, 'flags', Flags(), create=True), mock.patch.object(FRAPPE.utils, 'now_datetime', clock, create=True),
                       mock.patch.object(FRAPPE, 'conf', {}, create=True),
                       mock.patch.object(guest_box, 'frappe', FRAPPE), mock.patch.object(ticket_proof, 'mode', lambda: 'off'),
                       mock.patch.object(ticket_proof, 'check', lambda *a: self.proof),
@@ -483,12 +490,21 @@ class WhatEndsIt(Case):
         self.gone.add(ANN)
         self.assertEqual(guest_box.purge(), 0, 'only missing: it may have been renamed')
         self.assertEqual(self.said(), 'keep')
-        self.deleted.add(ANN)
+        self.deleted[ANN] = self.now - DAY
+        self.assertEqual(guest_box.purge(), 0, 'an account of that name before this one')
+        self.now += 60
+        self.deleted[ANN] = self.now
         guest_box.purge()
         self.assertEqual(self.said(), 'delete')
 
-    def renamed(self):
-        guest_box.user_renamed(None, 'after_rename', ANN, BOB, False)
+    def renamed(self, *hooks):
+        guest_box.user_renames(None, 'before_rename', ANN, BOB, False)
+        for hook in hooks or ('renamed',):
+            if hook == 'renamed':
+                guest_box.user_renamed(None, 'after_rename', ANN, BOB, False)
+            else:
+                guest_box.user_deleted(types.SimpleNamespace(name=ANN))
+                self.deleted[ANN] = self.now
         self.gone.add(ANN)
         self.saved()
 
@@ -503,13 +519,28 @@ class WhatEndsIt(Case):
         got = self.open(self.guest(BOB, 'c' * 32), 'c' * 32, room=ROOM2)
         self.assertEqual((got['box'], got['new'], self.key_of(got)), (first['box'], False, key))
 
-    def test_two_accounts_made_into_one(self):
+    def made_into_one(self, *hooks):
         theirs = self.open(self.guest(BOB, 'b' * 32), 'b' * 32)
-        self.renamed()
-        self.assertEqual(guest_box.purge(), 0)
-        self.assertEqual(self.open(self.guest(BOB, 'c' * 32), 'c' * 32)['box'], theirs['box'])
+        other = self.open(self.guest(session='d' * 32), 'd' * 32, room=ROOM2)['box']
+        self.renamed(*hooks)
+        with contextlib.closing(sqlite3.connect(self.file)) as db:
+            self.assertEqual(db.execute('SELECT user FROM guest_boxes WHERE box=?', (other,)).fetchone()[0], BOB)
         self.assertEqual(self.said(), 'keep')
-        self.assertEqual(self.errors, [])
+        self.assertEqual(guest_box.purge(), 1, 'only the one that could not move')
+        self.assertEqual(self.said(), 'delete')
+        self.assertEqual(self.open(self.guest(BOB, 'c' * 32), 'c' * 32)['box'], theirs['box'])
+        self.assertEqual((self.errors, FRAPPE.flags['guest_box_renames']), ([], set()))
+
+    def test_two_accounts_made_into_one(self):
+        self.made_into_one('renamed', 'deleted')
+
+    def test_the_same_when_frappe_deletes_first(self):
+        self.made_into_one('deleted', 'renamed')
+
+    def test_started_fresh_although_it_could_not_be_written_down(self):
+        with mock.patch.object(guest_box, '_log', side_effect=OSError):
+            self.assertEqual(self.fresh(self.ticket_), {'ok': True})
+        self.assertEqual((self.said(), len(self.errors)), ('delete', 1))
 
     def test_a_site_without_the_registry(self):
         self.enabled_here = False

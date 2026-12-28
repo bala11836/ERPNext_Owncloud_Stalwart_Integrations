@@ -246,6 +246,7 @@ Answer with a key:
 `{"ok": true, "keep": true, "box": "<32 hex>", "new": true|false, "space_mb": 500, "sealed": {"key": "<64 hex>", "data": "<64 hex>", "tag": "<64 hex>"}}`
 - `new: true`: make the file. **It never overwrites a file that is there;** then keep nothing.
 - `new: false` and no such file (for example the server was put back from an older backup): make a new file with this key.
+- `new: false` may also come when `free` was 0 (an answer was lost earlier). No file here and no room: keep nothing.
 
 Answer without one: `{"ok": true, "keep": false, "reason": "..."}`. These come only after the proof.
 - `off`: switched off for this site
@@ -309,7 +310,7 @@ Never a box that is in neither list, never one that is open, and nothing without
 - **The key goes** at "Start fresh"; when the person has left (every staff record of theirs says Left; a leaving date alone gives no key and deletes nothing) or their account is deleted, each only once
   that is saved for good; after the days without use (90 by default, the server's own time); at an administrator's "empty".
   Each deletion stays on record for 400 days: the box's number and the day, no person.
-- **A renamed account** keeps its boxes: each key is locked up again under the new name. Of two accounts made into one, the box the new name already has on that PC counts.
+- **A renamed account** keeps its boxes: each key is locked up again under the new name. Of two accounts made into one, the box the new name already has on that PC counts, the other goes.
 - **Not a reason to delete:** an account whose name is only missing, without a deletion on record; an account that is switched off, an approval that ended, a site where keeping was switched off, a new passkey, a key the server cannot read at the moment. No key is given then.
 
 #### Limits to know
@@ -322,7 +323,7 @@ Never a box that is in neither list, never one that is open, and nothing without
 - Somebody who controls one thin client and also has a script in the person's session at another one is not stopped by the ticket.
 - A PC that never comes on again keeps an unreadable file.
 - A thin client whose proof changes from its TPM to an approval (or back) is another machine to the server: a new box; the old one becomes `unknown`.
-- The two servers' clocks count: when the sign-in service's is behind the ERP's, Guest keeps nothing, and the Error Log says so ("the sign-in service's clock is behind the ERP's").
+- The two servers' clocks count: when the sign-in service's is behind the ERP's, Guest keeps nothing, and the Error Log says so ("the sign-in service's clock may be behind the ERP's").
 - The passkey's fingerprint comes from the sign-in service. Tried on a throwaway authentik of the pinned release on 28 December 2026 (`login-claim/test_native.py`), not on ours.
 
 #### Old with new

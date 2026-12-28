@@ -861,8 +861,8 @@ def guest_signin():
     if record["login_at"] < record["asked"]:
         early = int(record["asked"]) - int(record["login_at"])
         if early <= 60:      # an older one is a login that was held, as it can happen
-            frappe.log_error(title="P236: Guest keeps nothing: the sign-in service's clock is behind the ERP's", defer_insert=True,
-                             message=f"The passkey was used {early} s before Guest asked for it, by the two clocks. Compare their time.")
+            frappe.log_error(title="P236: Guest keeps nothing: the sign-in service's clock may be behind the ERP's", defer_insert=True,
+                             message=f"The passkey was used {early} s before Guest asked for it, by the two clocks. Compare their time; it can also be a login that was still held.")
         return None
     return record["passkey"], digest(f"{record['idp']}:{record['login_at']}"), record["login_at"]
 

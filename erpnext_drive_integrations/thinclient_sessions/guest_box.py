@@ -237,6 +237,15 @@ def _call(fn):
 
 # ---------- the thin client's calls ----------
 
+def _log_gone(what, user, pc):
+    """The key is gone already, so the answer is yes, also when this can't be written."""
+    try:
+        _log(what, user, pc)
+    except Exception:  # noqa: BLE001
+        frappe.db.rollback()
+        frappe.log_error(title='P236: a deleted Guest box is not in the Activity Log', defer_insert=True)
+
+
 @frappe.whitelist(allow_guest=True, methods=['POST'])
 @_call
 def open_box(ticket=None, device=None, room=None, medium=None, free=None, kept=None, seal=None, key=None, signature=None, pc_key=None,
@@ -333,7 +342,7 @@ def start_fresh(ticket=None, device=None, room=None, key=None, signature=None, p
             raise No('not_open')
         gone = _delete(db, now, 'box=? AND user=? AND room=?', (given['box'], claim['u'], room))
     if gone:
-        _log('started fresh', claim['u'], _pc(device))
+        _log_gone('started fresh', claim['u'], _pc(device))
     return {'ok': True}
 
 
@@ -404,9 +413,16 @@ def forget(user):
 
 
 def user_deleted(doc, method=None):
-    """User after_delete."""
+    """User after_delete. Two accounts made into one delete the old one too: there the rename decides."""
     name = doc.name
+    if name in (frappe.flags.get('guest_box_renames') or ()):
+        return
     _once_saved('a deleted account', lambda: None if frappe.db.exists('User', name) else forget(name))
+
+
+def user_renames(doc, method=None, old=None, new=None, merge=False):
+    """User before_rename: noted, so that `user_deleted` leaves it to `user_renamed`, whichever Frappe calls first."""
+    frappe.flags.guest_box_renames = {*(frappe.flags.get('guest_box_renames') or ()), old}
 
 
 def user_renamed(doc, method=None, old=None, new=None, merge=False):
@@ -417,7 +433,8 @@ def user_renamed(doc, method=None, old=None, new=None, merge=False):
 
 def _follow(old, new):
     """The boxes go with the person. A key is locked up for one name, so each is locked up again; where the new name has a box on that PC
-    already (two accounts made into one) the old one stays as it is, opens no more, and goes after the days without use."""
+    already (two accounts made into one) the old one opens no more, and the daily job deletes it."""
+    frappe.flags.guest_box_renames = {*(frappe.flags.get('guest_box_renames') or ())} - {old}
     if frappe.db.exists('User', old) or not frappe.db.exists('User', new):
         return
     with _keys() as db:
@@ -448,9 +465,14 @@ def _has_left(user):
     return _left(user) and not frappe.get_all('Employee', filters={'user_id': user, 'status': ['!=', 'Left']}, limit=1)
 
 
-def _account_deleted(user):
-    """Gone, and by a deletion on record. A name that is only missing may have been renamed: those boxes wait for the days without use."""
-    return not frappe.db.exists('User', user) and bool(frappe.db.exists('Deleted Document', {'deleted_doctype': 'User', 'deleted_name': user}))
+def _account_deleted(user, since):
+    """Gone, and by a deletion on record that is newer than their newest box. A name that is only missing may have been renamed: those
+    boxes wait for the days without use."""
+    if frappe.db.exists('User', user):
+        return False
+    found = frappe.get_all('Deleted Document', filters={'deleted_doctype': 'User', 'deleted_name': user}, pluck='creation',
+                           order_by='creation desc', limit=1)
+    return bool(found) and (frappe.utils.now_datetime() - found[0]).total_seconds() <= int(api.clock()) - since + 1
 
 
 def purge():
@@ -459,8 +481,8 @@ def purge():
         return 0
     now, days = int(api.clock()), api.settings()['guest_keep_days']
     with _keys() as db:
-        users = [row['user'] for row in db.execute('SELECT DISTINCT user FROM guest_boxes WHERE site=?', (_site(),))]
-    gone = [user for user in users if _account_deleted(user) or _has_left(user)]
+        users = [tuple(row) for row in db.execute('SELECT user, MAX(made) FROM guest_boxes WHERE site=? GROUP BY user', (_site(),))]
+    gone = [user for user, newest in users if _account_deleted(user, newest) or _has_left(user)]
     with _keys() as db:
         count = _delete(db, now, 'MAX(given, used)<?', (now - days * 86400,))
         count += sum(_delete(db, now, 'user=?', (user,)) for user in gone)
@@ -497,5 +519,5 @@ def empty(box=None):
         row = db.execute('SELECT user, pc FROM guest_boxes WHERE site=? AND box=?', (_site(), box)).fetchone()
         gone = row and _delete(db, int(api.clock()), 'box=?', (box,))
     if gone:
-        _log(f'emptied by {frappe.session.user}', row['user'], row['pc'])
+        _log_gone(f'emptied by {frappe.session.user}', row['user'], row['pc'])
     return {'ok': True}

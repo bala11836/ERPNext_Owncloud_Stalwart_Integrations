@@ -76,22 +76,24 @@ FIT_RELIES_ON = (
     'this.T0a||AscCommonExcel.Lpb(this.y8c(V))', 'Math.min(this.Qod,Math.max(qa,C))', 'M=this.model.LEa,this.model.LEa=!0',
     '.5<=this.Po()&&this.model.opc(AscCommonExcel.EDb(C),V,V,!1)',
     '.prototype.s0d=function(I){var x=!1;this.aob(I,function(H){x=H?H.gC()?!0:H.v6a():!1});return x}',   # gC: the row is hidden
-    '.prototype.eWg=function(I){return this.uE.get(I)}', 'this.model.t0d(N.r1,0,N.r2,la,function(M){', 'M.xUa(K);for(var A;A=M.next();)',
+    'Y.prototype.opc=function(I,x,H,R){if(0==I)this.V_(!0,x,H);', '(!R||Hb.v6a())',                    # its 4th value: set by hand
+    '.prototype.eWg=function(I){return this.uE.get(I)}', 'oc.Ta.yF(L)&&(Fa.all.push(oc)', 'this.model.t0d(N.r1,0,N.r2,la,function(M){', 'M.xUa(K);for(var A;A=M.next();)',
 )
 # ufRows: the rows J to V with a merged, wrapped text in one row, each with the height of its text (pixels at 100 %); null: none.
 # A row that was never on the screen has not been measured by the editor, so its other cells count here too.
 # ufKeep: gives those rows that height when the fitted one is lower.
+# Neither may throw: ufKeep stands inside the editor's undo step, which has to be closed whatever happens.
 FIT_NEW = (
-    'k.prototype.ufRows=function(J,V){var N=this,D={},R=[];if(.5>N.Po())return null;'
+    'k.prototype.ufRows=function(J,V){try{var N=this,D={},R=[];if(.5>N.Po())return null;'
     'N.model.eWg(new Asc.Range(0,J,la,V)).all.forEach(function(e){var m=e.Ta,q=m.r1,z=!1;'
     'if(q!==m.r2||m.sa>=N.cols.length)return;N.model.aob(q,function(H){z=H?H.gC():!1});if(z)return;'
     'var c=N.occ(m.ka,q,!0);if(c&&c.gfa&&c.flags.Efa&&!c.angle&&!c.flags.bwd)D[q]=Math.max(D[q]||0,c.gfa.height)});'
     'Object.keys(D).forEach(function(i){var q=+i,h=D[i];if(q>=N.rows.length)N.model.t0d(q,0,q,la,function(M){M.xUa(q);'
     'for(var A;A=M.next();){var c=N.occ(A.ic,q,!0);c&&c.gfa&&!c.angle&&!(c.flags.dWg()&Nb.rows)&&(h=Math.max(h,c.gfa.height))}});'
-    'R.push([q,h])});return R.length?R:null};'
-    'k.prototype.ufKeep=function(R,J,V){var N=this,x=N.model.LEa,y=!1;if(R){N.model.LEa=!0;R.forEach(function(q){var h=Math.min(N.Qod,q[1]);'
+    'R.push([q,h])});return R.length?R:null}catch(e){return null}};'
+    'k.prototype.ufKeep=function(R,J,V){var N=this,x=N.model.LEa,y=!1;if(R)try{N.model.LEa=!0;R.forEach(function(q){var h=Math.min(N.Qod,q[1]);'
     'h>AscCommonExcel.Lpb(N.y8c(q[0]))&&(N.model.opc(AscCommonExcel.EDb(h),q[0],q[0],!0),y=!0)});N.model.LEa=x;'
-    'y&&(N.zV(new Asc.Range(0,J,la,V)),N.fd())}};')
+    'y&&(N.zV(new Asc.Range(0,J,la,V)),N.fd())}catch(e){}finally{N.model.LEa=x}};')
 FIT_CHANGES = (
     (FIT_START, FIT_NEW + FIT_START),
     (FIT_CHOICE, FIT_CHOICE.replace('{for(', '{var uf=N.ufRows(J,V);for(').replace('V<C?', 'V<C&&!uf?')),

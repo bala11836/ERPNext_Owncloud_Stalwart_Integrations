@@ -139,7 +139,7 @@ function k(rows, cells, o) {
     s0d: r => rows[r] ? !!(rows[r].hidden || rows[r].custom) : false,
     aob: (r, f) => f(rows[r] ? {gC: () => !!rows[r].hidden, v6a: () => !!rows[r].custom} : null),
     Iwk: (a, b) => { for (const r in rows) if (+r >= a && +r <= b) rows[r].custom = false },
-    opc: (h, a, b, custom) => { log.push('row ' + a); Object.assign(row(a), {px: px(h), custom, hidden: false}) },
+    opc: (h, a, b, custom) => { if (o.breaks === 'keep') throw Error('keep'); log.push('row ' + a); Object.assign(row(a), {px: px(h), custom, hidden: false}) },
     eWg: q => ({all: cells.filter(c => c.merged && c.merged[1] <= q.r2 && c.merged[3] >= q.r1).map(c => ({Ta: new Asc.Range(...c.merged)}))}),
     t0d: (r1, c1, r2, c2, f) => { let r, i; f({xUa: q => { r = q; i = 0 }, next: () => cells.filter(c => c.row === r).map(c => ({ic: c.col}))[i++]}) }};
 }
@@ -147,7 +147,7 @@ k.prototype = {Po() { return this.o.zoom || 1 }, y8c(r) { return pt(this.row(r).
   zV(q) { this.todo = q },
   fd() { for (let r = this.todo.r1; r <= this.todo.r2; r++) { const w = this.row(r); if (w.custom || w.hidden || r >= this.rows.length) continue;
     w.px = 20; for (const c of this.cells) if (c.row === r && !(c.merged && c.merged[1] !== c.merged[3])) w.px = Math.max(w.px, c.merged && c.wrap ? 20 : c.text) } },
-  occ(col, r, only) { if (!only) throw Error('measured into the sheet'); const c = this.cells.find(c => c.row === r && c.col === col); if (!c || c.plain) return col;
+  occ(col, r, only) { if (!only || this.o.breaks === 'measure') throw Error('measure'); const c = this.cells.find(c => c.row === r && c.col === col); if (!c || c.plain) return col;
     return {gfa: {height: c.text}, angle: c.angle || 0, flags: {Efa: !!c.wrap, bwd: !!c.vertical, dWg: () => c.merged ? (c.merged[1] !== c.merged[3] ? 2 : 0) | 1 : 0}} }};
 """
 RUN = """
@@ -218,6 +218,13 @@ class MergedRowHeight(unittest.TestCase):
             self.assertEqual(after['fit']['2'], [20, False, False])
         view = self.run_cases([one + [{'view': True}]])[0]['log']
         self.assertEqual((view[0], view[-1]), ('off', 'on'))              # looking only: no undo step, nothing for others
+
+    def test_an_error_in_our_part_leaves_the_editors_command_whole(self):
+        one = [{'2': {'px': 90, 'custom': True}}, [cell(2, 100)]]
+        for after in self.run_cases([one + [{'breaks': 'measure'}], one + [{'breaks': 'keep'}]]):
+            self.assertEqual(after['fit']['2'], [20, False, False])          # fitted as ONLYOFFICE does
+            self.assertEqual(after['log'], ['point', 'start', 'end'])        # the undo step is closed
+            self.assertFalse(after['flag'])
 
     def test_the_height_stops_at_the_editors_limit(self):
         self.assertEqual(self.run_cases([[{}, [cell(2, 9000)]]])[0]['fit']['2'][0], 545)

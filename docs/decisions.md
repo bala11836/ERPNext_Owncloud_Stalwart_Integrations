@@ -17,7 +17,8 @@ discussion that led to a decision is not repeated here.
   account deletes nothing, and what the server does not know is never "delete": a server put back from a backup would otherwise empty every PC.
 - **Outside the ERP's database** (design): Frappe's `get_password` shows a System Manager any stored password, so the keys are encrypted in the sign-in registry.
 - **Open:** what happens with a passkey the box does not know; whether only PCs with a TPM keep things (a switch, off). Limits: the guide, section 5.
-- **State:** the server's side is built; the thin client's side, a real sign-in service and a real thin client are not tried. The words of the settings
+- **State:** the server's side is built; the sign-in's claim and the new sign-in were tried on a throwaway authentik of our release. Not tried: the thin
+  client's side, our own site. The words of the settings
   are not agreed.
 - **Where:** guide `docs/guides/thin-client-personal.md`, 4 and 5; SOP `docs/sop/thin-client-personal.md`; code `thinclient_sessions/guest_box.py`,
   `portal/sso.py` (`guest_signin`), `integrations/authentik/login-claim/`; tests `tests/test_guest_box.py`.

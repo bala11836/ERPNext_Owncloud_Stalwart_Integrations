@@ -320,7 +320,7 @@ Never a box that is in neither list, never one that is open, and nothing without
 - Somebody who controls one thin client and also has a script in the person's session at another one is not stopped by the ticket.
 - A PC that never comes on again keeps an unreadable file.
 - A thin client whose proof changes from its TPM to an approval (or back) is another machine to the server: a new box; the old one becomes `unknown`.
-- The passkey's fingerprint comes from the sign-in service. Until its test on a real one is green, nothing is kept.
+- The passkey's fingerprint comes from the sign-in service. Tried on a throwaway authentik of the pinned release on 28 December 2026 (`login-claim/test_native.py`), not on ours.
 
 #### Old with new
 Old thin client, new server: it never asks; nothing is kept, all as today. New thin client, old server: `keep` is missing and `open_box` answers 404 or 417; nothing is kept.

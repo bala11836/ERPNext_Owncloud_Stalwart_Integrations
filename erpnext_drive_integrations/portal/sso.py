@@ -1245,7 +1245,7 @@ def start_signin(guest=None):
     that took a second was already "too old"); max_age=FRESH_WINDOW asks once.
 
     guest=1 (P236): the thin client after Guest was chosen. The passkey is asked for also when the sign-in service still holds a
-    login (prompt=login), and the time is kept with this sign-in (`guest_signin`).
+    login (prompt=login; our own sign-in page asks once, authentik's twice), and the time is kept with this sign-in (`guest_signin`).
     """
     url = get_oauth2_authorize_url("authentik", desk_page())
     parts = urlsplit(url)

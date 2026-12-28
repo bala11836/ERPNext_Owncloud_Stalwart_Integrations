@@ -130,6 +130,11 @@ colleague signs the app and we exchange the keys after the development", 1 Decem
   protecting the face service, not a setting.
 - **The contract and the version** (owner, 27 November 2026; P104): the server answers a fingerprint of the calls
   the app uses and the minimum version; the app shows "update needed"; the server refuses no call by version.
+  Since P390 the fingerprint covers every module of ours the app calls and the records whose fields it reads. An installed
+  app that does not know a new fingerprint works on and says on This phone: "The company system is newer than this app. If
+  something looks wrong, ask for the new version of the app." Until the new app is installed and opened it records no site
+  entry and exit times (and offers no missed check-in with them), offers no corner way in a walk, and does not go on with
+  a walk by itself after a lost answer.
 - **Updates** (P384; agreed: owner, 24 December 2026, #225): the start answer names the newest release (`latest_app_version`)
   and the SHA-256 the owner entered (`latest_app_sha256`). The app downloads that file only from the site's own
   `/app-download` page and installs it only when the SHA-256, the signing certificate, the package and a higher versionCode
@@ -158,6 +163,9 @@ colleague signs the app and we exchange the keys after the development", 1 Decem
   running, chat alerts stop until the person opens Chat again. The build needs two private values, the alert
   gateway's address as the chat server calls it (`erpChatAlertsUrl`) and the app's ID there (`erpChatAlertsApp`, the
   stack's `ALERTS_APP_ID`); without them there are no chat alerts and nothing else changes.
+- **Chat after a time without a signal** (owner, 27 December 2026; P406): the app reads the older messages of each room again by
+  itself. A room that shows nothing yet says "Reading." or "The conversations could not be read yet. The app tries again by
+  itself."; "No conversations yet." means that there are none. An open conversation stays open and keeps the typed text.
 - **A new role shows while the app is open** (owner and MD, 25 December 2026; P396): when a person's role, place in a site's
   team or account changed, their phone is told, and the open app reads the start answer again. New pages appear at once and
   one line says "Your access has changed. The app is up to date."; what is typed on the open page stays. A page they may no longer
@@ -238,6 +246,10 @@ colleague signs the app and we exchange the keys after the development", 1 Decem
   carries nothing else, at normal priority (it shows nothing), at most one every 10 seconds; a change inside that
   window gets one more message at the next minute's run, so the last change always reaches the phone. Notices
   marked read on the Desk (the business system's own bell) are at most 60 seconds old in the app.
+- **An answer counts for the call it belongs to** (P410, 28 December 2026): the app acts on it for the person, the
+  sign-in and the kept work the call began with. "Not signed in" (a 401 or a redirect) holds only the document it is about
+  until the outbox's next run (the developer's proposal with P410); after a second one in the same run only the person's own check-ins and check-outs and saves
+  made online are still tried, each document once.
 - **The sign-out names the unsent work it erases, and damaged work is said or asked about** (owner, 23 December 2026;
   P370): the question before the sign-out names what waits: the outbox, how many chat messages, a kept site
   walk, signed fences drawn on the map, a leave request kept as a draft, site entry and exit times, number-check

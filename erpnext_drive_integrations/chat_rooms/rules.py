@@ -191,6 +191,28 @@ def _places(space, sites):
     return [s for s in sites if _key(s['name']) in wanted or _key(s.get('label')) in wanted]
 
 
+def _offices(spaces, sites):
+    """The office's own field sites, by record name: of no project, and in no space but a head-office one. Whoever is on such a site alone is in
+    the head-office space; being entered on a project's site as well does not take that away (owner, 28 December 2026)."""
+    elsewhere = {s['name'] for space in spaces if not space['head_office'] for s in _places(space, sites)}
+    return {s['name'] for s in sites if not s.get('project') and s['name'] not in elsewhere}
+
+
+def site_rooms(spaces, sites, kept=None):
+    """{space alias: [addresses of the rooms of its sites]}: the site's own room is listed in the project's space (owner, 28 December 2026).
+    Being listed opens nothing. `kept`: as for `space_members`."""
+    of = as_kept(belongs(spaces, sites, []), kept or {})
+    return {space['alias']: sorted(site_alias(s['name']) for s in _places(space, sites) if s['name'] in of[space['alias']]['sites'])
+            for space in spaces}
+
+
+def projects_of(spaces, person, sites, departments, ruled=True, kept=None):
+    """The spaces a person has as projects: neither the head office nor a space they are in only for a room that is for everyone."""
+    own = [dict(space, rooms=[room for room in space['rooms'] if not room['everyone'] or room['closed']]) for space in spaces]
+    found = space_members(own, [person], sites, departments, ruled, kept)
+    return [space['alias'] for space in own if not space['head_office'] and found[space['alias']]]
+
+
 def _in_room(room, alias, own_department, wide, projects, let_departments, let_groups):
     if room['group'] and alias in let_groups:
         return True
@@ -204,7 +226,7 @@ def space_members(spaces, people, sites, departments, ruled=True, kept=None):
     """Who belongs in each space and room (owner, 29 November 2026), as {alias: sorted chat names}.
 
     * A person's own place: the field sites they are an enabled member of (enabled sites only), and the head-office
-      space when they are on no site. There they are in the room of their own department (employee record).
+      space when they are on no site, or beside their sites when they are a member of the office's own (`_offices`). There they are in the room of their own department (employee record).
     * The level of their designation (P121) widens it; "Top management" opens nothing by itself (owner, 27 December 2026): a department
       head is in the rooms of their departments in every space; a project manager is in every room of the spaces of
       their projects. A person whose designation has no login is in nothing.
@@ -225,6 +247,7 @@ def space_members(spaces, people, sites, departments, ruled=True, kept=None):
     members = {space['alias']: set() for space in spaces}
     members.update({room['alias']: set() for space in spaces for room in space['rooms']})
     head_offices = [space['alias'] for space in spaces if space['head_office']]
+    offices = _offices(spaces, sites)
     for p in people:
         name, level = p.get('chat_name'), p.get('level') or MEMBER
         if not valid_chat_name(name) or level == NO_LOGIN:
@@ -232,7 +255,9 @@ def space_members(spaces, people, sites, departments, ruled=True, kept=None):
         on_sites = {space['alias'] for space in spaces for s in places[space['alias']]
                     if s.get('enabled') and any(m.get('user') == p['user'] and m.get('enabled')
                                                 for m in s.get('members') or [])}
-        home = on_sites or set(head_offices)
+        in_office = any(s['name'] in offices and s.get('enabled') and any(m.get('user') == p['user'] and m.get('enabled') for m in s.get('members') or [])
+                        for s in sites)
+        home = on_sites | set(head_offices) if in_office or not on_sites else on_sites
         let_departments, let_projects, let_groups = (set(one) for one in p.get('let_in') or ((), (), ()))
         wide = set(p.get('departments') or ()) if level in MANAGERS else set()
         projects = (set(p.get('projects') or ()) if level == PM else set()) | let_projects

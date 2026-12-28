@@ -102,6 +102,13 @@ def assignment_changed(doc, method=None):
                        enqueue_after_commit=True)
 
 
+def _forget(people, room_id):
+    """Who was taken out of a room keeps no tab of it."""
+    from erpnext_drive_integrations.chat_rooms import desk_tabs
+    for person in people:
+        desk_tabs.forget(person, room_id)
+
+
 def apply(chat, wanted):
     """Make each wanted room real. Returns counts; one room's failure does not stop the others."""
     done = {'created': 0, 'invited': 0, 'removed': 0, 'renamed': 0, 'calls_allowed': 0, 'failed': 0,
@@ -134,6 +141,7 @@ def apply(chat, wanted):
             again = [person for person, state in sorted(states.items()) if state == 'invite' and person not in remove]
             for person in remove + again:
                 chat.remove(room_id, person, REMOVED_REASON)
+            _forget(remove, room_id)
             for person in invite + again:
                 chat.invite(room_id, person)
             done['invited'] += len(invite) + len(again)
@@ -150,11 +158,11 @@ def apply(chat, wanted):
     return done
 
 
-def apply_spaces(chat, spaces, members=None, left=None, groups=()):
+def apply_spaces(chat, spaces, members=None, left=None, groups=(), site_rooms=None):
     """Make each space and its rooms real, list each room in its space, and, given `members` ({alias: chat names},
     from `rules.space_members`), put people in and take out those no longer wanted. Returns counts; one failure does
     not stop the others. `left` (a dict) is filled with what `_tell_left_alone` needs. `groups`: the rooms no log
-    and no alert names, beside the closed ones."""
+    and no alert names, beside the closed ones. `site_rooms`: the rooms of its sites that a space lists (`rules.site_rooms`); `apply` keeps them."""
     done = {'spaces_created': 0, 'rooms_created': 0, 'linked': 0, 'renamed': 0, 'invited': 0, 'removed': 0,
             'calls_allowed': 0, 'closed': 0, 'failed': 0, 'not_signed_in_yet': 0}
     known, waiting, stuck, seen, inside = {}, set(), [], set(), {}
@@ -180,6 +188,7 @@ def apply_spaces(chat, spaces, members=None, left=None, groups=()):
         again = [person for person, state in sorted(states.items()) if state == 'invite' and person not in remove]
         for person in remove + again:
             chat.remove(room_id, person, REMOVED_REASON)
+        _forget(remove, room_id)
         for person in invite + again:
             chat.invite(room_id, person)
         done['invited'] += len(invite) + len(again)
@@ -197,6 +206,12 @@ def apply_spaces(chat, spaces, members=None, left=None, groups=()):
             seen.add(space_id)
             inside.update({room_id: space['name'] for room_id in listed})
             people(space_id, space['alias'])
+            for alias in (site_rooms or {}).get(space['alias'], ()):
+                room_id = chat.room_id(alias)      # none before its first member
+                seen.add(room_id)
+                if room_id and room_id not in listed:
+                    chat.add_child(space_id, room_id)
+                    done['linked'] += 1
         except (ChatError, rules.RuleError) as error:
             done['failed'] += 1
             frappe.log_error(title='Chat space not updated', message='%s: %s' % (space['alias'], error))
@@ -345,11 +360,25 @@ def sync_spaces():
         return {'failed': 1}
     areas.keep_rooms()
     sites, chat_names = collect()
-    members = rules.space_members(spaces, collect_people(chat_names), sites, _departments(), _ruled(), areas.kept_rooms())
+    kept = areas.kept_rooms()
+    members = rules.space_members(spaces, collect_people(chat_names), sites, _departments(), _ruled(), kept)
     left = {}
-    done = apply_spaces(chat, spaces, members, left, areas.unnamed_rooms())
+    done = apply_spaces(chat, spaces, members, left, areas.unnamed_rooms(), rules.site_rooms(spaces, sites, kept))
     _tell_left_alone(chat, spaces, **left)
     return done
+
+
+def projects_of(user):
+    """The addresses of the spaces this person has as projects, by the records now (`rules.projects_of`); None: not known."""
+    from erpnext_drive_integrations.team_tasks import areas
+    layout = frappe.conf.get('chat_spaces')
+    if not settings() or not layout or areas.damaged():
+        return None
+    sites, chat_names = collect()
+    if user not in chat_names:
+        return None
+    people = collect_people({user: chat_names[user]})
+    return rules.projects_of(rules.wanted_spaces(layout), people[0], sites, _departments(), _ruled(), areas.kept_rooms())
 
 
 # ---------- one person, at once ----------
@@ -415,6 +444,7 @@ def _one_room(chat, alias, wanted, name, done):
         inside = person in chat.states(room_id)
         if inside and not wanted:
             chat.remove(room_id, person, REMOVED_REASON)
+            _forget([person], room_id)
             done['removed'] += 1
         elif wanted and not inside and chat.exists(person):
             chat.invite(room_id, person)

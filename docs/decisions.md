@@ -1419,14 +1419,19 @@ discussion that led to a decision is not repeated here.
 - **The full-screen drawing page and its texts (agreed: owner, 24 December 2026 (#225, 8030625296)):** on a phone the map fills
   the page; what is said and done stands in a dock under it. A thin cross in the middle marks where "Add corner" puts a corner;
   a tap on a corner only picks it, for "Delete corner N", "Move" or "Cancel". Corners change on the flat map only.
-  Above "Save with your fingerprint" stands "Can be 10–20 m off." (agreed: owner,
+  Above the signing button stands "Can be 10–20 m off." (agreed: owner,
   24 December 2026 (#225, 8032500598); shortened 28 December 2026 (#225, 8145928105)).
-- **The buttons always stay in sight, and the short sentences (agreed: owner, 28 December 2026 (#225, 8145928105)):** "Use this building",
-  "Undo", "Add corner" and "Done", and after "Done" also "Save with your fingerprint" and "Change the shape", stay in sight, also with the
-  phone lying down and the largest letters; words and fields that do not fit scroll. While a field is typed in it keeps its room: where
-  the keyboard leaves too little, first "Change the shape" and only then the save button stands at the end of the words.
-  After "Done" a refusal is the first thing in sight, before the title; on a page too low for it and both buttons, they give way in the
-  same order. The page's sentences while drawing and before signing are the short ones of that comment.
+- **The buttons always stay in sight, and the short sentences (agreed: owner, 28 December 2026 (#225, 8145928105)):** the buttons of the
+  drawing page stay in sight, also with the phone held sideways and the largest letters; text that does not fit scrolls. The page's
+  sentences while drawing and before signing are the short ones of that comment.
+  **The developer's proposal, not agreed by the owner:**
+  - After "Done" the two buttons stand beside each other, with the short names "Sign and save" and "Change shape" (proposed on #586); where
+    large letters leave no room for that, in two lines each, else one under the other.
+  - A refusal stands before the title and scrolls in what the buttons leave. On a page under 480 dp the field typed in, or a refusal, comes
+    before the map.
+  - Open, for the owner to decide: with the keyboard open on a page too low for the buttons and one line of the field, the buttons stand at
+    the end of the words until the keyboard is closed.
+  - On the saved page "Back" stays in sight under the words.
 - **"Use this building" (P379; agreed with its texts: owner, 24 December 2026 (#225, 8029565549, 8030625296)):** the building at
   the cross, on it or at most 10 m from its edge, has a thick edge, and one tap makes its outer edge the corners of the drawing;
   corners already there only after a question, and one "Undo" brings them back. It is never simplified: a limit it breaks is said

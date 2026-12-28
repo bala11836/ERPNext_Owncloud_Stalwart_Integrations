@@ -104,5 +104,55 @@ class Module(unittest.TestCase):
         self.assertEqual(words['composer|placeholder'], {'en': 'Send a message…'})
 
 
+class Hidden(unittest.TestCase):
+    """P369: the Desk hides Chat's frame while another application is in front; new messages count on the icon all the same."""
+
+    def test_a_new_message_is_told_from_a_hidden_frame(self):
+        try:
+            from playwright.sync_api import sync_playwright
+        except ImportError:
+            self.skipTest('needs Playwright')
+        chat = """<div class="mx_LeftPanel_roomListContainer"></div><script type="module">
+            window.heard = {}; window.n = 0;
+            const room = {roomId: '!a:t', name: 'Plan', getMyMembership: () => 'join', isSpaceRoom: () => false,
+                getUnreadNotificationCount: (kind) => kind === 'total' ? window.n : 0};
+            const cli = {getUserId: () => '@a:t', isInitialSyncComplete: () => true, getRooms: () => [room], getRoom: () => null,
+                getAccountData: () => null, on: (name, run) => { window.heard[name] = run; }};
+            window.mxMatrixClientPeg = {get: () => cli};
+            const {default: Module} = await import('/module.js');
+            await new Module({}).load();
+            document.body.append('started');</script>"""
+        desk = """<iframe style="display:none" src="https://chat.example.com/"></iframe><script>window.told = [];
+            addEventListener('message', (event) => { if (event.data.type === 'tabs') told.push(event.data.rooms.map((room) => room.unread).join()); });</script>"""
+        pages = {'https://erp.example.com/': ('text/html', desk), 'https://chat.example.com/': ('text/html', chat),
+                 'https://chat.example.com/module.js': ('text/javascript', MODULE)}
+
+        def answer(route):
+            kind, body = pages.get(route.request.url, ('text/plain', ''))
+            route.fulfill(status=200, content_type=kind, body=body)
+
+        with sync_playwright() as play:
+            try:
+                browser = play.chromium.launch(channel='chrome')
+            except Exception:
+                self.skipTest('needs Chrome')
+            try:
+                page = browser.new_page()
+                page.route('**/*', answer)
+                page.goto('https://erp.example.com/')
+                frame = next(one for one in page.frames if 'chat.' in one.url)
+                frame.wait_for_function("!!window.heard['Room.timeline']", polling=50)     # a hidden page has no animation frames
+                page.evaluate("frames[0].postMessage({source: 'cloud-desk', type: 'tabs?'}, '*')")
+                page.wait_for_function("told.join('|') === '0'", timeout=5000)
+                frame.evaluate("window.n = 3; window.heard['Room.timeline']()")
+                page.wait_for_function("told.join('|') === '0|3'", timeout=5000)
+                for _ in range(5):      # nothing new in the list: nothing is told
+                    frame.evaluate("window.heard['Room.timeline']()")
+                page.wait_for_timeout(1500)
+                self.assertEqual(page.evaluate('told'), ['0', '3'])
+            finally:
+                browser.close()
+
+
 if __name__ == '__main__':
     unittest.main()

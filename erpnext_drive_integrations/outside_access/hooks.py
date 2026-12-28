@@ -1,0 +1,21 @@
+"""Reading for people from outside (P409): hook fragment. The app's root hooks.py loads it always, whatever features a site switches off:
+the door that keeps such an account to its few calls must never be missing while the account exists."""
+G = 'erpnext_drive_integrations.outside_access.guards.'
+S = 'erpnext_drive_integrations.outside_access.service.'
+
+# After every hook that signs somebody in; only the record of the administrators comes later (root hooks.py).
+auth_hooks = [G + 'request']
+before_job = [G + 'job']
+# '*': every kind of record, today's and later ones (Frappe asks these beside the ones of the kind itself).
+has_permission = {'*': G + 'may'}
+permission_query_conditions = {'*': G + 'rows'}
+doc_events = {
+    '*': {event: G + 'document' for event in ('before_insert', 'validate', 'before_submit', 'before_cancel', 'before_update_after_submit', 'before_rename',
+                                              'before_change', 'on_trash')},
+    'User': {event: G + 'account' for event in ('validate', 'before_rename', 'on_trash')},
+    'Employee': {'validate': G + 'employee'},
+}
+scheduler_events = {'cron': {'* * * * *': [S + 'tick']}, 'hourly': [S + 'compare'], 'daily': [S + 'soon']}
+admin_record_told = [S + 'report_lines']
+after_install = [S + 'setup']
+after_migrate = [S + 'setup']

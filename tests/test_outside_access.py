@@ -1,0 +1,1000 @@
+"""People from outside who may only read, for a time and for chosen projects (P409): the real modules on a small Frappe whose tables are
+real SQL tables, so the project limit is proven on the question the database gets.
+
+These checks fail if anything but our few calls opens for such an account; if a record, a line, a sum, a count, a search, a payment or a
+line of the ledger of another project, or of none, is shown; if pay is; if the access goes on after its end although no job ran; if one
+person can ask, confirm and approve; if somebody is let in while the sign-in service says no; if a file leaves as a file; or if a word that is
+not agreed reaches anybody.
+
+OUTSIDE_APPS=<folder with the sources of the installed apps> lets the two checks over every kind and every call run over those too.
+"""
+import io
+import json
+import os
+import re
+import sqlite3
+import sys
+import tempfile
+import types
+import unittest
+from datetime import date, datetime, timedelta, timezone
+from pathlib import Path
+from unittest import mock
+
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT / 'tests'))
+sys.path.insert(0, str(ROOT))
+APP = 'erpnext_drive_integrations'
+ZONE = 'UTC'
+START = datetime(2030, 1, 4, 10, 0, tzinfo=timezone.utc)
+CLOCK = [START]
+HEAD, HER, ADMIN, ADMIN2 = 'head@x', 'asker@x', 'admin@x', 'admin2@x'
+MEENA, LEELA = 'meena@audit.example', 'leela@audit.example'
+SOURCES = [ROOT / APP, *(Path(each) for each in os.environ.get('OUTSIDE_APPS', '').split(os.pathsep) if each)]
+
+
+class Row(dict):
+    __getattr__ = dict.get
+    __setattr__ = dict.__setitem__
+
+
+def kinds():
+    """{name: its JSON} of every kind of record in the sources."""
+    found = {}
+    for source in SOURCES:
+        for path in source.rglob('doctype/*/*.json'):
+            if path.stem == path.parent.name:
+                data = json.loads(path.read_text(encoding='utf-8'))
+                if data.get('doctype') == 'DocType':
+                    found[data['name']] = data
+    return found
+
+
+OURS = {name: data for name, data in kinds().items() if name.startswith('Outside Access')}
+
+
+class Doc(Row):
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        dict.__setitem__(self, 'flags', Row())
+        for key, value in list(self.items()):
+            if isinstance(value, list):
+                self[key] = [row if isinstance(row, Row) else Row(row) for row in value]
+        dict.__setitem__(self, 'meta', types.SimpleNamespace(has_field=lambda field: field in ('api_key', 'new_password', 'role_profiles')))
+
+    def set(self, key, value):
+        self[key] = [Row(each) for each in value] if isinstance(value, list) else value
+
+    def get_doc_before_save(self):
+        return self.get('_before')
+
+    def insert(self, **_):
+        FRAPPE.hooks(self, 'validate')
+        self['name'] = self.get('name') or self.get('email') or FRAPPE.next_name()
+        DB.write(self, new=True)
+        FRAPPE.written(self)
+        return self
+
+    def save(self, **_):
+        before = FRAPPE.get_doc(self['doctype'], self['name'])
+        dict.__setitem__(self, '_before', before)
+        FRAPPE.hooks(self, 'validate')
+        DB.write(self)
+        FRAPPE.written(self)
+
+    def get_full_path(self):
+        return FILES + '/' + self['file_url'].rsplit('/', 1)[1]
+
+
+class Database:
+    """Tables on demand; the filters of frappe.get_all become SQL."""
+
+    def __init__(self):
+        self.con = sqlite3.connect(':memory:')
+        self.con.row_factory = sqlite3.Row
+        self.after_commit = types.SimpleNamespace(add=lambda work: self.waiting.append(work))
+        self.waiting, self.tables = [], {}
+
+    def make(self, name, fields):
+        if name not in self.tables:
+            self.tables[name] = ['name', 'parent', 'parenttype', 'parentfield', 'idx', 'docstatus', 'creation']
+            self.con.execute(f'CREATE TABLE `tab{name}` (`name`, `parent`, `parenttype`, `parentfield`, `idx`, `docstatus` DEFAULT 1, `creation` DEFAULT "")')
+        for field in fields:
+            if field not in self.tables[name]:
+                self.tables[name].append(field)
+                self.con.execute(f'ALTER TABLE `tab{name}` ADD COLUMN `{field}`')
+
+    def put(self, table, **values):
+        self.make(table, values)
+        self.con.execute(f'INSERT INTO `tab{table}` ({",".join(f"`{k}`" for k in values)}) VALUES ({",".join("?" * len(values))})', list(values.values()))
+
+    def write(self, doc, new=False):
+        plain = {k: v for k, v in doc.items() if k not in ('doctype', 'flags', 'meta', '_before') and not isinstance(v, (list, dict))}
+        plain = {k: str(v) if isinstance(v, (date, datetime)) else v for k, v in plain.items()}
+        self.make(doc['doctype'], plain)
+        self.con.execute(f'DELETE FROM `tab{doc["doctype"]}` WHERE name=?', (doc['name'],))
+        self.put(doc['doctype'], **plain)
+        children = {'people': 'Outside Access Person', 'projects': 'Outside Access Project', 'roles': 'Has Role'}
+        for field, table in children.items():
+            if isinstance(doc.get(field), list):
+                self.make(table, [])
+                self.con.execute(f'DELETE FROM `tab{table}` WHERE parent=? AND parentfield=?', (doc['name'], field))
+                for i, row in enumerate(doc[field], 1):
+                    row['name'] = row.get('name') or FRAPPE.next_name()
+                    self.put(table, **{**row, 'parent': doc['name'], 'parentfield': field, 'parenttype': doc['doctype'], 'idx': i})
+
+    def sql(self, query, params=None, as_dict=False):
+        self.asked.append(query)
+        query = query.replace(' FOR UPDATE', '')
+        if isinstance(params, dict):
+            query = re.sub(r'%\((\w+)\)s', r':\1', query)
+        else:
+            query = query.replace('%s', '?')
+        rows = self.con.execute(query, params or ()).fetchall()
+        return [Row(dict(row)) for row in rows] if as_dict else [tuple(row) for row in rows]
+    asked = []
+
+    @staticmethod
+    def where(filters):
+        parts, values = ['1=1'], []
+        for key, want in ({'name': filters} if isinstance(filters, str) else filters or {}).items():
+            op, value = want if isinstance(want, (list, tuple)) else ('=', want)
+            if op in ('in', 'not in'):
+                parts.append(f'`{key}` {op} ({",".join("?" * len(value))})')
+                values += list(value)
+            else:
+                parts.append(f'COALESCE(`{key}`, 0)=?' if value == 0 else f'`{key}`{op}?')
+                values.append(value)
+        return ' AND '.join(parts), values
+
+    def all(self, table, filters=None, fields=None, pluck=None, **_):
+        self.make(table, [pluck] if pluck else fields or [])
+        self.make(table, {'name': 0} if isinstance(filters, str) else filters or {})
+        where, values = self.where(filters)
+        rows = [Row(dict(row)) for row in self.con.execute(f'SELECT * FROM `tab{table}` WHERE {where} ORDER BY rowid', values)]
+        return [row[pluck] for row in rows] if pluck else [Row({key: row[key] for key in fields or ['name']}) for row in rows]
+
+    def get_value(self, table, filters, fields='name', as_dict=False, **_):
+        one = isinstance(fields, str)
+        rows = self.all(table, filters, [fields] if one else fields)
+        return None if not rows else rows[0][fields] if one else rows[0]
+
+    def exists(self, table, filters):
+        rows = self.all(table, filters)
+        return rows[0]['name'] if rows else None
+
+    def count(self, table, filters=None):
+        return len(self.all(table, filters))
+
+    def set_value(self, table, name, values, value=None, **_):
+        values = values if isinstance(values, dict) else {values: value}
+        self.make(table, values)
+        self.con.execute(f'UPDATE `tab{table}` SET {",".join(f"`{k}`=?" for k in values)} WHERE name=?', [*values.values(), name])
+
+    def delete(self, table, filters):
+        self.make(table, filters)
+        where, values = self.where(filters)
+        self.con.execute(f'DELETE FROM `tab{table}` WHERE {where}', values)
+
+    def table_exists(self, table):
+        if self.broken:
+            raise RuntimeError('the database is away')
+        return table in self.tables
+    broken = False
+
+    def commit(self):
+        self.con.commit()
+        for work in self.waiting:
+            work()
+        self.waiting.clear()
+
+    def rollback(self, **_):
+        self.con.rollback()
+        self.waiting.clear()
+
+
+class Refusal(Exception):
+    pass
+
+
+class Denied(Refusal):
+    pass
+
+
+class NotSignedIn(Refusal):
+    pass
+
+
+class Invalid(Refusal):
+    pass
+
+
+def make_frappe():
+    frappe = types.ModuleType('frappe')
+    frappe.PermissionError, frappe.AuthenticationError, frappe.ValidationError = Denied, NotSignedIn, Invalid
+    frappe.db, frappe.names = DB, [0]
+    cache = {}
+    frappe.cache = types.SimpleNamespace(get_value=cache.get, set_value=lambda key, value, **_: cache.__setitem__(key, value), delete_value=lambda key: cache.pop(key, None))
+    frappe.session = Row(user='Guest', sid='sid')
+    frappe.form_dict = {}
+    frappe.local = types.SimpleNamespace(response={}, login_manager=types.SimpleNamespace(logout=lambda: OUT.append(frappe.session.user)))
+    frappe.request = types.SimpleNamespace(path='/', method='GET')
+    frappe.headers = {}
+    frappe.get_request_header = lambda name, default=None: frappe.headers.get(name, default)
+
+    def throw(text, error=Invalid, **_):
+        raise error(text)
+
+    def next_name():
+        frappe.names[0] += 1
+        return f'n{frappe.names[0]}'
+
+    def get_doc(kind, name=None, **_):
+        if isinstance(kind, dict):
+            return Doc(kind)
+        rows = DB.con.execute(f'SELECT * FROM `tab{kind}` WHERE name=?', (name,)).fetchall()
+        doc = Doc({**dict(rows[0]), 'doctype': kind})
+        for field, table in {'Outside Access': (('people', 'Outside Access Person'), ('projects', 'Outside Access Project')), 'User': (('roles', 'Has Role'),)}.get(kind, ()):
+            doc[field] = [Row(dict(row)) for row in DB.con.execute(f'SELECT * FROM `tab{table}` WHERE parent=? AND parentfield=? ORDER BY idx', (name, field))]
+        return doc
+
+    def hooks(doc, event):
+        from erpnext_drive_integrations.outside_access import guards
+        guards.document(doc, event)
+        if doc['doctype'] == 'User':
+            guards.account(doc, event)
+        if doc['doctype'].startswith('Outside Access') and not doc.flags.outside_access:
+            raise Denied('server_only')
+
+    def written(doc):
+        from erpnext_drive_integrations.outside_access import readers
+        if doc['doctype'] == 'Outside Access':
+            readers.forget()
+    frappe.throw, frappe.next_name, frappe.get_doc, frappe.hooks, frappe.written = throw, next_name, get_doc, hooks, written
+    frappe.get_all = DB.all
+    frappe.get_roles = lambda user: [row['role'] for row in DB.all('Has Role', {'parent': user}, ['role'])]
+    frappe.parse_json = lambda value: json.loads(value) if isinstance(value, str) else value
+    frappe.whitelist = lambda **_: lambda work: work
+    frappe.log_error = lambda title=None, message=None: LOGGED.append(title)
+    frappe.sendmail = lambda **values: MAILS.append(values)
+    frappe.clear_cache = lambda **_: None
+    frappe.get_site_path = lambda *parts: FILES
+    frappe.defaults = types.SimpleNamespace(get_global_default=lambda key: 'Unformat')
+    frappe.utils = types.ModuleType('frappe.utils')
+    frappe.utils.today = lambda: str(CLOCK[0].date())
+    frappe.utils.now_datetime = lambda: CLOCK[0].replace(tzinfo=None)
+    frappe.utils.get_system_timezone = lambda: ZONE
+    frappe.utils.formatdate = str
+    frappe.utils.get_datetime = lambda value: datetime.fromisoformat(str(value))
+    model, document = types.ModuleType('frappe.model'), types.ModuleType('frappe.model.document')
+    document.Document = object
+    return frappe, {'frappe': frappe, 'frappe.utils': frappe.utils, 'frappe.model': model, 'frappe.model.document': document}
+
+
+SETTINGS = {'outside_days': 30, 'outside_days_most': 90, 'outside_session_hours': 8, 'outside_report_rows': 1000, 'outside_takes_per_day': 20}
+
+
+class SignIn:
+    """The sign-in service's side, as the interface with it says (portal/outside_signin.py)."""
+
+    def __init__(self):
+        self.people, self.calls, self.away, self.no = {}, [], False, None
+
+    def _ask(self, *call):
+        self.calls.append(call)
+        if self.away or call[1:2] == (self.no,):
+            raise RuntimeError('unavailable')
+
+    def admit(self, user, starts, ends, case):
+        self._ask('admit', user)
+        self.people[user] = {'starts': starts, 'ends': ends, 'case': case, 'active': True, 'has_key': False}
+
+    def dismiss(self, user):
+        self._ask('dismiss', user)
+        if user in self.people:
+            self.people[user].update(active=False, has_key=False)
+
+    def state(self, user):
+        self._ask('state', user)
+        return self.people.get(user)
+
+    def invite(self, user, new_key=False):
+        self._ask('invite', user, new_key)
+        return f'https://signin.example/once?<{user}>'
+
+    def tidy(self):
+        self._ask('tidy')
+
+
+class Base(unittest.TestCase):
+    def setUp(self):
+        global DB, FRAPPE, OUT, LOGGED, MAILS, FILES, TOLD
+        CLOCK[0], OUT, LOGGED, MAILS, TOLD = START, [], [], [], []
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        FILES = folder.name
+        DB = Database()
+        self.addCleanup(DB.con.close)
+        FRAPPE, modules = make_frappe()
+        for name, data in OURS.items():
+            DB.make(name, [f['fieldname'] for f in data['fields'] if not f['fieldtype'].startswith('Table')])
+        for table, fields in (('User', ['enabled', 'user_type', 'full_name', 'email', 'send_welcome_email', 'first_name', 'middle_name', 'last_name', 'api_key', 'new_password']), ('Employee', ['user_id', 'status', 'department', 'company_email', 'personal_email', 'prefered_email']),
+                              ('Has Role', ['role']), ('Project', []), ('File', ['file_url']), ('Department', ['company'])):
+            DB.make(table, fields)
+        self.signin, self.session = SignIn(), {'created': int(START.timestamp()), 'browser': 'b1'}
+        self.ended = []
+        registry = types.SimpleNamespace(execute=lambda query, values: self.ended.append(values[0]))
+        context = mock.MagicMock()
+        context.__enter__.return_value = registry
+        from tests_outside_names import call_names  # noqa: F401 - only to fail early when the helper is missing
+        sso = types.ModuleType(f'{APP}.portal.sso')
+        sso.enabled, sso.current_record = lambda: True, lambda: self.session
+        sso.end_sessions = lambda user: self.ended.append(user)
+        sso.registry = lambda: context
+        source = (ROOT / APP / 'portal/sso.py').read_text(encoding='utf-8')
+        exec('import re\n' + source[source.index("CALL = re.compile"):source.index('\ndef from_outside')], sso.__dict__)  # noqa: S102 - the real ones
+        ownership = types.ModuleType(f'{APP}.custom_hr.ownership')
+        ownership.full_name = ownership.short = str
+        ownership.tell = lambda people, code, line=None, **_: TOLD.append((sorted(people), line)) or len(people)
+        settings = types.ModuleType(f'{APP}.custom_hr.app_settings')
+        self.settings = dict(SETTINGS)
+        settings.value = self.settings.__getitem__
+        computer = types.ModuleType(f'{APP}.custom_hr.computer_changes')
+
+        def require():
+            if FRAPPE.session.user not in (ADMIN, ADMIN2, HEAD if self.head_is_admin else None):
+                raise Denied('not_allowed')
+            return FRAPPE.session.user, {}
+        self.head_is_admin = False
+        computer.require_admin_computer = require
+        named = {'sso': sso, 'outside_signin': self.signin}
+        portal = types.ModuleType(f'{APP}.portal')
+        portal.__dict__.update(named)
+        self.heads = {HEAD: {'Accounts'}}
+        hr = types.ModuleType(f'{APP}.custom_hr')
+        parts = {'ownership': ownership, 'app_settings': settings, 'computer_changes': computer,
+                 'access': types.SimpleNamespace(works_here=lambda user: True),
+                 'installed': types.SimpleNamespace(heads=lambda: self.heads),
+                 'administrators': types.SimpleNamespace(holders=lambda: [ADMIN, ADMIN2]),
+                 'owner_rules': types.SimpleNamespace(one_account=lambda a, b: bool(a) and bool(b) and a.casefold() == b.casefold())}
+        hr.__dict__.update(parts)
+        modules.update({f'{APP}.portal': portal, f'{APP}.custom_hr': hr, **{f'{APP}.portal.{k}': v for k, v in named.items()},
+                        **{f'{APP}.custom_hr.{k}': v for k, v in parts.items()}})
+        for name in [each for each in sys.modules if each.startswith(f'{APP}.outside_access')]:
+            del sys.modules[name]
+        patch = mock.patch.dict(sys.modules, modules)
+        patch.start()
+        self.addCleanup(patch.stop)
+        import importlib
+        load = lambda name: importlib.import_module(f'{APP}.outside_access.{name}')
+        self.rules, self.texts, self.readers, self.guards, self.reading, self.pages, self.service, self.api = (
+            load(name) for name in ('rules', 'texts', 'readers', 'guards', 'reading', 'pages', 'service', 'api'))
+        self.addCleanup(lambda: [sys.modules.pop(name) for name in list(sys.modules) if name.startswith(f'{APP}.outside_access')])
+        self.texts.AGREED = True
+        self.readers.clock = lambda: int(CLOCK[0].timestamp())
+        for user in (HEAD, HER, ADMIN, ADMIN2, 'other@x'):
+            DB.put('User', name=user, enabled=1, user_type='System User', full_name=user)
+            DB.put('Employee', name='E-' + user, user_id=user, status='Active', department='Accounts' if user in (HEAD, HER) else 'Works')
+        for project in ('A', 'B', 'C'):
+            DB.put('Project', name=project)
+        DB.commit()
+
+    def as_(self, user):
+        FRAPPE.session.user = user
+
+    def refused(self, code, work, /, *args, **kwargs):
+        FRAPPE.local.response.clear()
+        with self.assertRaises(Refusal) as caught:
+            work(*args, **kwargs)
+        self.assertEqual(FRAPPE.local.response.get('code'), code, caught.exception)
+
+    def ask(self, by=HER, people=(MEENA,), projects=('A',), kinds=('orders', 'invoices', 'payments', 'receipts', 'ledger'), first='2030-01-05', last='2030-01-20'):
+        self.as_(by)
+        return self.api.ask(list(people), 'Audit firm', list(projects), list(kinds), first, last, 'Yearly audit')['name']
+
+    def let_in(self, **values):
+        name = self.ask(**values)
+        self.as_(HEAD)
+        self.api.confirm(name)
+        self.as_(ADMIN)
+        self.api.approve(name)
+        DB.commit()
+        return name
+
+    def door(self, path, method='POST', user=MEENA, form=None):
+        self.as_(user)
+        FRAPPE.request.path, FRAPPE.request.method, FRAPPE.form_dict = path, method, form or {}
+        FRAPPE.local.outside_reader = None
+        FRAPPE.local.outside_roles = None
+        self.guards.request()
+
+    def call(self, what, /, **values):
+        self.door('/api/method/' + self.guards.API + what)
+        found = getattr(self.api, what)(**values)
+        DB.commit()         # as Frappe does at the end of a POST
+        return found
+
+    def during(self, days=2):
+        CLOCK[0] = START + timedelta(days=days)
+        self.session['created'] = int(CLOCK[0].timestamp())
+
+
+class Asking(Base):
+    def test_nobody_can_ask_while_the_words_are_not_agreed(self):
+        self.texts.AGREED = False
+        self.refused('not_open_yet', self.ask)
+        source = (ROOT / APP / 'outside_access/texts.py').read_text(encoding='utf-8')
+        self.assertIn('\nAGREED = False\n', source, 'the owner has not agreed them yet')
+
+    def test_head_then_another_administrator_then_the_whole_team(self):
+        name = self.ask(people=(MEENA, LEELA))
+        self.assertEqual(TOLD[-1][0], [HEAD])
+        self.as_(ADMIN)
+        self.refused('answered_already', self.api.approve, name)      # the head has not said yes
+        for other in (HER, 'other@x', ADMIN):
+            self.as_(other)
+            self.refused('head_only', self.api.confirm, name)
+        self.as_(HEAD)
+        self.api.confirm(name)
+        self.assertEqual(TOLD[-1][0], [ADMIN2, ADMIN])
+        self.assertIsNone(self.readers.reader(MEENA), 'no account before the approval')
+        self.as_(ADMIN)
+        self.api.approve(name)
+        for user in (MEENA, LEELA):
+            doc = FRAPPE.get_doc('User', user)
+            self.assertEqual((doc.first_name, doc.enabled, doc.user_type, [row.role for row in doc.roles]), (user, 1, 'Website User', ['Outside Reader']))
+        starts, ends = int(datetime(2030, 1, 5, tzinfo=timezone.utc).timestamp()), int(datetime(2030, 1, 21, tzinfo=timezone.utc).timestamp())
+        self.assertEqual([(p['starts'], p['ends'], p['case']) for p in self.signin.people.values()], [(starts, ends, name)] * 2)
+
+    def test_nobody_approves_what_they_asked_or_confirmed(self):
+        self.head_is_admin = True
+        name = self.ask(by=HEAD)
+        self.assertEqual(DB.get_value('Outside Access', name, 'state'), 'Confirmed', "the head's own request needs no second yes of the head")
+        self.as_(HEAD)
+        self.refused('another_administrator', self.api.approve, name)
+        self.as_(HER)
+        with self.assertRaises(Denied):
+            self.api.approve(name)
+        self.as_(ADMIN)
+        self.api.approve(name)
+        self.refused('answered_already', self.api.approve, name)
+
+    def test_a_head_who_was_replaced_since_does_not_count(self):
+        name = self.ask(by=HEAD)
+        self.heads = {'other@x': {'Accounts'}}
+        self.as_(ADMIN)
+        self.refused('head_changed', self.api.approve, name)
+
+    def test_what_is_wrong_with_a_request(self):
+        for code, values in (('address_wrong', {'people': ['meena']}), ('address_wrong', {'people': ['a@b']}), ('address_missing', {'people': []}),
+                             ('address_has_account', {'people': ['other@x.example']}), ('days_wrong', {'first': '2030-01-03'}), ('days_wrong', {'last': '2030-01-04', 'first': '2030-01-05'}),
+                             ('too_many_days', {'last': '2030-04-05'}), ('projects_missing', {'projects': ['Z']}), ('projects_missing', {'projects': []}), ('kinds_missing', {'kinds': ['salary']})):
+            if code == 'address_has_account':
+                DB.put('User', name='other@x.example', enabled=1)
+            self.refused(code, self.ask, **values)
+        self.ask(last='2030-04-04')      # 90 days
+        self.refused('address_reads_already', self.ask, first='2030-02-01', last='2030-02-02')
+        self.heads = {}
+        self.refused('no_head', self.ask, people=[LEELA])
+        self.refused('outside_closed', self.ask, by='Guest')
+
+    def test_nobody_is_let_in_when_the_signin_service_fails_for_one_of_them(self):
+        name = self.ask(by=HEAD, people=(MEENA, LEELA))
+        DB.commit()
+        self.signin.no = LEELA
+        self.as_(ADMIN)
+        self.refused('signin_service_unavailable', self.api.approve, name)
+        self.assertEqual(DB.get_value('Outside Access', name, 'state'), 'Confirmed')
+        self.assertFalse(DB.exists('User', MEENA))
+        self.assertFalse(self.signin.people[MEENA]['active'])
+        self.assertIsNone(self.readers.reader(MEENA))
+        self.signin.no = None
+        self.api.approve(name)
+        self.assertTrue(DB.exists('User', MEENA))
+
+    def test_refused_and_taken_back(self):
+        name = self.ask()
+        self.as_('other@x')
+        self.refused('head_only', self.api.refuse, name)
+        self.refused('outside_closed', self.api.withdraw, name)
+        self.as_(HEAD)
+        self.api.refuse(name)
+        self.assertEqual(TOLD[-1][0], [HER])
+        self.refused('answered_already', self.api.confirm, name)
+        again = self.ask()
+        self.as_(HER)
+        self.api.withdraw(again)
+        self.assertEqual(DB.get_value('Outside Access', again, 'state'), 'Withdrawn')
+
+    def test_the_link_is_sent_once_and_never_logged(self):
+        self.let_in()
+        self.service.tick()
+        self.service.tick()
+        self.assertEqual([mail['recipients'] for mail in MAILS], [[MEENA]])
+        self.assertIn('&lt;meena', MAILS[0]['message'])
+        self.assertFalse(any('signin.example' in str(line) for line in LOGGED))
+
+    def test_a_form_or_an_import_changes_no_request(self):
+        name = self.let_in()
+        self.as_(ADMIN)
+        doc = FRAPPE.get_doc('Outside Access', name)
+        doc.ends = 9_999_999_999
+        with self.assertRaises(Denied):
+            doc.save()
+
+    def test_who_sees_which_request(self):
+        name = self.ask()
+        for user, items, answers in ((HER, 1, False), (HEAD, 1, True), (ADMIN, 0, None), ('other@x', 0, None)):
+            self.as_(user)
+            found = self.api.cases()['items']
+            self.assertEqual(len(found), items, user)
+            if items:
+                self.assertEqual((found[0]['name'], found[0]['may_answer']), (name, answers))
+
+
+class Door(Base):
+    def setUp(self):
+        super().setUp()
+        self.name = self.let_in()
+        self.during()
+
+    def test_only_our_calls_open_and_only_as_a_post(self):
+        for name in ('mine', 'records', 'record', 'ledger', 'attachment', 'take_out'):
+            path = '/api/method/' + self.guards.API + name
+            self.door(path)
+            self.refused('outside_closed', self.door, path, 'GET')
+            self.refused('outside_closed', self.door, path, 'POST', form={'cmd': 'frappe.client.insert'})
+            for wrong in (path.replace('/method/', '/v1/method/'), path.replace('/method/', '/v2/method/'), path + '/x'):
+                self.refused('outside_closed', self.door, wrong)
+        for name in ('ask', 'confirm', 'approve', 'stop', 'cases', 'invite_again', 'withdraw', 'refuse', 'release'):
+            self.refused('outside_read_only', self.door, '/api/method/' + self.guards.API + name)
+
+    def test_every_call_and_every_address_of_every_app_is_refused(self):
+        from tests_outside_names import call_names
+        names = call_names(SOURCES)
+        self.assertGreater(len(names), 300)
+        ways_out = set(self.guards.CALLS) | {'logout', 'web_logout', 'frappe.handler.logout', 'frappe.handler.web_logout', f'{APP}.portal.sso.finish_logout', f'{APP}.portal.sso.backchannel'}
+        self.assertLessEqual({f'{APP}.outside_access.api.mine', f'{APP}.portal.sso.finish_logout'}, names)
+        for name in sorted(names - ways_out):
+            for way in ('GET', 'POST'):
+                with self.assertRaises(Denied, msg=name):
+                    self.door('/api/method/' + name, way)
+
+    def test_every_kind_of_record_is_refused_for_reading_and_writing(self):
+        found = kinds()
+        self.assertGreater(len(found), 60)
+        for name in found:
+            for path in (f'/api/resource/{name}', f'/api/resource/{name}/x', f'/api/v2/document/{name}', f'/api/v2/document/{name}/x/method/submit', f'/desk/{name}', f'/app/{name}'):
+                for way in ('GET', 'POST', 'PUT', 'DELETE'):
+                    with self.assertRaises(Denied, msg=path):
+                        self.door(path, way)
+            doc = Doc(doctype=name, name='x')
+            self.assertFalse(self.guards.may(doc, 'read', MEENA))
+            self.assertEqual(self.guards.rows(MEENA, doctype=name), '1=0')
+            if name not in self.guards.WRITTEN:
+                for event in ('before_insert', 'validate', 'before_submit', 'before_cancel', 'on_trash'):
+                    with self.assertRaises(Denied, msg=name):
+                        self.guards.document(doc, event)
+        self.assertTrue(self.guards.may(Doc(doctype='Task'), 'read', HEAD))
+        self.assertEqual(self.guards.rows(HEAD, doctype='Task'), '')
+
+    def test_files_pages_and_other_ways(self):
+        for path in ('/', '/desk', '/app', '/private/files/a.pdf', '/files/a.pdf', '/backups/x', '/me', '/orders', '/printview', '/api/method/upload_file',
+                     '/api/method/frappe.realtime.get_user_info', '/api/v2/mcp', '/login/x', '/update-password'):
+            with self.assertRaises(Denied, msg=path):
+                self.door(path, 'GET')
+        for path in ('/login', '/signed-out', '/api/method/logout'):
+            self.door(path, 'GET')
+
+    def test_a_key_a_token_or_a_password_session_opens_nothing(self):
+        path = '/api/method/' + self.guards.API + 'mine'
+        FRAPPE.headers['Authorization'] = 'token a:b'
+        self.refused('outside_closed', self.door, path)
+        FRAPPE.headers.clear()
+        self.session = None
+        self.refused('outside_closed', self.door, path)
+
+    def test_the_end_needs_no_job(self):
+        path = '/api/method/' + self.guards.API + 'mine'
+        CLOCK[0] = datetime(2030, 1, 20, 23, 59, 59, tzinfo=timezone.utc)
+        self.session['created'] = int(CLOCK[0].timestamp()) - 60
+        self.door(path)
+        CLOCK[0] += timedelta(seconds=1)
+        self.refused('outside_ended', self.door, path)
+        self.assertEqual((OUT, self.ended), ([MEENA], [MEENA]))
+        CLOCK[0] = START
+        self.refused('outside_not_yet', self.door, path)
+
+    def test_eight_hours(self):
+        path = '/api/method/' + self.guards.API + 'mine'
+        CLOCK[0] += timedelta(hours=8, seconds=-1)
+        self.door(path)
+        CLOCK[0] += timedelta(seconds=1)
+        self.refused('outside_sign_in_again', self.door, path)
+        self.assertEqual(self.ended, ['b1'], 'this browser only')
+
+    def test_a_record_that_cannot_be_read_opens_nothing_for_them_and_stops_nobody_else(self):
+        self.readers.forget()
+        DB.broken = True
+        self.refused('outside_not_known', self.door, '/api/method/' + self.guards.API + 'mine')
+        self.door('/desk', 'GET', HEAD)
+        with self.assertRaises(NotSignedIn):
+            self.readers.check_signin(MEENA, {})
+        self.assertFalse(self.guards.may(Doc(doctype='Task'), 'read', MEENA))
+        for guard in (self.guards.document, lambda doc: self.guards.job('x')):
+            self.as_(MEENA)
+            with self.assertRaises(Denied):
+                guard(Doc(doctype='Task'))
+            self.as_(HEAD)
+            guard(Doc(doctype='Task'))
+        self.assertTrue(self.guards.may(Doc(doctype='Task'), 'read', HEAD), 'the company goes on')
+        self.assertEqual((self.guards.rows(HEAD), self.guards.rows(MEENA)), ('', '1=0'))
+
+    def test_people_of_the_company_are_not_touched_and_cannot_use_the_calls(self):
+        for user in (HEAD, ADMIN, 'Guest', 'Administrator'):
+            self.door('/desk', 'GET', user)
+            self.door('/api/method/' + self.guards.API + 'mine', user=user)
+            self.refused('outside_closed', self.api.mine)
+
+    def test_the_signin_needs_the_record_and_the_token_to_agree(self):
+        check, claim = self.readers.check_signin, lambda case: {'unformat_outside': {'case': case}}
+        check(MEENA, claim(self.name))
+        check(HEAD, {})
+        for user, claims in ((MEENA, {}), (MEENA, claim('other')), (HEAD, claim(self.name)), (MEENA, {'unformat_outside': True})):
+            with self.assertRaises(NotSignedIn, msg=(user, claims)):
+                check(user, claims)
+        CLOCK[0] += timedelta(days=60)
+        with self.assertRaises(NotSignedIn):
+            check(MEENA, claim(self.name))
+
+    def test_no_job_runs_in_their_name(self):
+        self.as_(MEENA)
+        with self.assertRaises(Denied):
+            self.guards.job('x')
+        self.as_(HEAD)
+        self.guards.job('x')
+
+    def test_the_account_cannot_become_another(self):
+        self.as_(ADMIN)
+        doc = FRAPPE.get_doc('User', MEENA)
+        doc.roles.append(Row(role='System Manager'))
+        doc.update(user_type='System User', api_key='k', new_password='p')
+        doc.save()
+        kept = FRAPPE.get_doc('User', MEENA)
+        self.assertEqual(([row.role for row in kept.roles], kept.user_type, kept.api_key, kept.new_password), (['Outside Reader'], 'Website User', None, None))
+        for event in ('on_trash', 'before_rename'):
+            self.refused('outside_account_fixed', self.guards.account, doc, event)
+        self.refused('outside_account_fixed', self.guards.account, FRAPPE.get_doc('User', HEAD), 'before_rename', HEAD, MEENA)
+        self.refused('outside_account_fixed', self.guards.account, Doc(doctype='User', name='new@x', roles=[{'role': 'Outside Reader'}]), 'validate')
+        self.refused('outside_account_fixed', self.guards.employee, Doc(doctype='Employee', user_id=MEENA.upper()))
+
+    def test_the_role_without_a_record_opens_nothing(self):
+        DB.put('User', name='made@x', enabled=1, user_type='System User')
+        DB.put('Has Role', name='r1', parent='made@x', role='Outside Reader')
+        self.refused('outside_ended', self.door, '/desk', 'GET', 'made@x')
+
+
+class Records(Base):
+    """Three projects: the access is for A. B is another, and one record has none."""
+
+    def setUp(self):
+        super().setUp()
+        for doctype, spec in self.rules.TYPES.items():
+            DB.make(doctype, ['project', 'status', 'party_type', spec['day'], *spec['head'], *spec['whole']])
+            if spec['rows']:
+                DB.make(spec['rows'], ['project', *spec['line']])
+        DB.make('GL Entry', [*self.rules.LEDGER, 'is_cancelled'])
+        DB.make('Payment Entry Reference', ['reference_doctype', 'reference_name', 'allocated_amount'])
+        invoice = lambda name, project, *lines, **more: (
+            DB.put('Sales Invoice', **{'name': name, 'project': project, 'docstatus': 1, 'posting_date': '2029-12-01', 'customer_name': 'Customer ' + name, 'grand_total': 100 * len(lines), **more}),
+            [DB.put('Sales Invoice Item', name=f'{name}-{i}', parent=name, parenttype='Sales Invoice', idx=i, project=each, item_name='for ' + str(each), amount=100) for i, each in enumerate(lines, 1)])
+        invoice('SI-A', 'A', 'A', None)
+        invoice('SI-ROW', None, 'A')
+        invoice('SI-MIX', 'B', 'B', 'A')
+        invoice('SI-B', 'B', 'B', '')
+        invoice('SI-NONE', None, None, '')
+        invoice('SI-HEAD', 'A', 'B')                    # the record names A, its only line B
+        invoice('SI-DRAFT', 'A', 'A', docstatus=0)
+        invoice('SI-GONE', 'A', 'A', docstatus=2)
+        DB.put('Purchase Order Item', name='x', parent='SI-B', parenttype='Purchase Order', project='A')
+        for name, project, kind in (('PE-A', 'A', 'Customer'), ('PE-PAY', 'A', 'Employee'), ('PE-B', 'B', 'Supplier'), ('PE-MOVE', 'A', '')):
+            DB.put('Payment Entry', name=name, project=project, party_type=kind, party='P', docstatus=1, posting_date='2029-12-02', paid_amount=5)
+        for i, about in enumerate(('SI-A', 'SI-B'), 1):
+            DB.put('Payment Entry Reference', name=f'ref{i}', parent='PE-A', parenttype='Payment Entry', idx=i, reference_doctype='Sales Invoice', reference_name=about, allocated_amount=1)
+        line = lambda name, voucher, number, project='A', party='', **more: DB.put('GL Entry', **{'name': name, 'posting_date': '2029-12-01', 'account': name, 'debit': 10, 'credit': 0,
+                                                                                               'voucher_type': voucher, 'voucher_no': number, 'project': project, 'party_type': party, 'is_cancelled': 0, **more})
+        line('g1', 'Sales Invoice', 'SI-A')
+        line('g2', 'Sales Invoice', 'SI-B', 'B')
+        line('g3', 'Sales Invoice', 'SI-NONE', None)
+        line('g4', 'Payment Entry', 'PE-A', party='Customer', debit=0, credit=4)
+        line('g5', 'Payment Entry', 'PE-PAY', party='Employee')
+        line('g6', 'Payment Entry', 'PE-PAY')            # the bank's side of the same pay: it names nobody
+        line('g7', 'Journal Entry', 'JV-1')              # wages typed by hand
+        line('g8', 'Payroll Entry', 'PR-1')
+        line('g9', 'Sales Invoice', 'SI-GONE', is_cancelled=1)
+        self.name = self.let_in()
+        self.during()
+
+
+class Reading(Records):
+    def names(self, doctype='Sales Invoice', **values):
+        found = self.call('records', doctype=doctype, **values)
+        names = [row['name'] for row in found['items']]
+        self.assertEqual(found['total'], len(names), 'the count is of the same records')
+        return sorted(names)
+
+    def test_a_list_and_its_count_and_its_search(self):
+        self.assertEqual(self.names(), ['SI-A', 'SI-GONE', 'SI-MIX', 'SI-ROW'])
+        self.assertEqual(self.names(text='SI-B'), [])
+        self.assertEqual(self.names(text='customer si-a'), ['SI-A'])
+        self.assertEqual(self.names(text='%'), [], 'a sign, not everything')
+        self.assertEqual(self.names(text="' OR 1=1 -- "), [])
+        self.assertEqual(self.names(first='2030-01-01'), [])
+        self.assertEqual(self.names('Payment Entry'), ['PE-A'], 'no pay, no other project, no transfer between own accounts')
+        self.assertEqual(self.names('Purchase Order'), [])
+
+    def test_one_record(self):
+        seen = self.call('record', doctype='Sales Invoice', name='SI-A')
+        self.assertEqual((seen['whole'], len(seen['lines']), seen['head']['grand_total'], seen['head']['project']), (True, 2, 200, 'A'))
+        mixed = self.call('record', doctype='Sales Invoice', name='SI-MIX')
+        self.assertEqual((mixed['whole'], [row['item_name'] for row in mixed['lines']], mixed['head']['project']), (False, ['for A'], None))
+        for word in ('grand_total', 'net_total', 'outstanding_amount'):
+            self.assertNotIn(word, mixed['head'], 'the sum would tell of the other project')
+        self.assertNotIn('B', json.dumps(mixed['lines']))
+        for hidden in ('SI-B', 'SI-NONE', 'SI-HEAD', 'SI-DRAFT', 'not there', '', None, ['SI-A'], '%'):
+            self.refused('outside_closed', self.call, 'record', doctype='Sales Invoice', name=hidden)
+        paid = self.call('record', doctype='Payment Entry', name='PE-A')
+        self.assertEqual([row['reference_name'] for row in paid['lines']], ['SI-A'])
+        self.refused('outside_closed', self.call, 'record', doctype='Payment Entry', name='PE-PAY')
+
+    def test_every_kind_that_is_not_listed_is_closed(self):
+        for name in [*kinds(), 'Salary Slip', 'Employee', 'User', 'File', 'Journal Entry', 'Bank Account', 'Expense Claim', 'GL Entry', 'nothing', None, ['Sales Invoice'],
+                     'Sales Invoice` p; DROP TABLE x; --']:
+            if name in list(self.rules.TYPES):
+                continue
+            self.refused('outside_closed', self.call, 'records', doctype=name)
+            self.refused('outside_closed', self.call, 'record', doctype=name, name='x')
+            if name != 'GL Entry':
+                self.refused('outside_closed', self.call, 'take_out', how='export', doctype=name)
+
+    def test_only_the_kinds_of_the_request(self):
+        self.as_(HER)
+        self.let_in(people=(LEELA,), kinds=('orders',), first='2030-01-06')
+        self.during()
+        self.door('/api/method/' + self.guards.API + 'records', user=LEELA)
+        self.api.records('Sales Order')
+        for work, values in ((self.api.records, {'doctype': 'Sales Invoice'}), (self.api.ledger, {}), (self.api.take_out, {'how': 'export', 'doctype': 'GL Entry'})):
+            self.refused('outside_closed', work, **values)
+
+    def test_the_ledger(self):
+        found = self.call('ledger')
+        self.assertEqual([(row['account'], row['project']) for row in found['items']], [('g4', 'A'), ('g1', 'A')])
+        self.assertEqual((found['debit'], found['credit']), (10, 4))
+        self.refused('outside_closed', self.call, 'ledger', project='B')
+        self.assertEqual(self.call('ledger', first='2030-01-01')['total'], 0)
+        self.refused('days_wrong', self.call, 'ledger', first="2030' OR 1=1")
+        self.settings['outside_report_rows'] = 1
+        self.refused('too_many_rows', self.call, 'ledger')
+        self.refused('too_many_rows', self.call, 'take_out', how='print', doctype='GL Entry')
+        self.refused('too_many_rows', self.call, 'take_out', how='export', doctype='Sales Invoice')
+
+    def test_prints_and_exports_are_counted_by_the_day(self):
+        self.settings['outside_takes_per_day'] = 2
+        DB.con.execute("UPDATE `tabSales Invoice` SET customer_name='=HYPERLINK(1)' WHERE name='SI-A'")
+        table = self.call('take_out', how='export', doctype='Sales Invoice')['table']
+        self.assertIn(",'=HYPERLINK(1)", table)
+        self.assertNotIn('SI-B', table)
+        self.assertEqual(self.call('mine')['takes_left'], 1)
+        self.call('take_out', how='print', doctype='GL Entry')
+        self.refused('no_more_today', self.call, 'take_out', how='print', doctype='GL Entry')
+        self.during(3)
+        self.call('take_out', how='print', doctype='GL Entry')
+        self.assertTrue(any('FOR UPDATE' in query for query in DB.asked))
+
+    def test_what_was_opened_is_written_down_also_a_refused_try(self):
+        self.call('record', doctype='Sales Invoice', name='SI-A')
+        self.call('ledger')
+        self.refused('outside_closed', self.call, 'record', doctype='Sales Invoice', name='SI-B')
+        DB.commit()
+        rows = DB.all('Outside Access Event', fields=['user', 'act', 'about', 'record', 'code'])
+        self.assertEqual([(row.act, row.record, row.code) for row in rows], [('record', 'SI-A', None), ('ledger', None, None), ('refused', 'SI-B', 'outside_closed')])
+        self.assertEqual({row.user for row in rows}, {MEENA})
+
+    def test_monday(self):
+        self.call('record', doctype='Sales Invoice', name='SI-A')
+        self.call('take_out', how='print', doctype='GL Entry')
+        CLOCK[0] = START + timedelta(days=30)
+        self.as_('Administrator')       # as every job of the scheduler
+        self.service.tick()
+        lines = self.service.report_lines(START - timedelta(days=1), START + timedelta(days=40))
+        self.assertEqual([(line[1], line[2].get('count'), line[2].get('approved'), line[2].get('opened'), line[2].get('taken')) for line in lines],
+                         [('line_outside_in', 1, ADMIN, None, None), ('line_outside_out', None, None, 1, 1)])
+        self.assertEqual(self.service.report_lines(START - timedelta(days=9), START - timedelta(days=2)), [])
+
+    def test_every_field_named_here_is_one_of_the_kind(self):
+        """Over the sources of the installed apps: no bank account, no mail address, no telephone number, nothing misspelt."""
+        found = kinds()
+        if 'Sales Invoice' not in found:
+            self.skipTest('OUTSIDE_APPS is not set')
+        for doctype, spec in {**self.rules.TYPES, 'GL Entry': {'head': self.rules.LEDGER, 'day': 'posting_date', 'whole': (), 'line': (), 'rows': None}}.items():
+            fields = {field['fieldname']: field for field in found[doctype]['fields']}
+            for name in (spec['day'], *spec['head'], *spec['whole'], 'project'):
+                self.assertIn(name, fields, doctype)
+                self.assertNotRegex(name, 'bank|iban|contact|mobile|email|phone|address|remarks')
+            if spec['rows']:
+                self.assertLessEqual({*spec['line'], 'project'} - {'idx'}, {field['fieldname'] for field in found[spec['rows']]['fields']}, doctype)
+
+
+class Attachments(Records):
+    def setUp(self):
+        super().setUp()
+        for name, about, url in (('f1', 'SI-A', '/private/files/a.png'), ('f2', 'SI-B', '/private/files/a.png'), ('f3', 'SI-MIX', '/private/files/a.png'),
+                                 ('f4', 'SI-A', 'https://elsewhere.example/a.png'), ('f5', 'SI-A', '/private/files/a.xlsx'), ('f6', 'SI-A', '/private/files/a.pdf')):
+            DB.put('File', name=name, attached_to_doctype='Sales Invoice', attached_to_name=about, is_folder=0, file_name=url.rsplit('/', 1)[1], file_url=url, file_size=10)
+        DB.commit()
+
+    def test_only_of_records_that_are_seen_as_a_whole(self):
+        self.assertEqual([each['file'] for each in self.call('record', doctype='Sales Invoice', name='SI-A')['attachments']], ['f1', 'f6'])
+        self.assertEqual(self.call('record', doctype='Sales Invoice', name='SI-MIX')['attachments'], [])
+        self.assertNotIn('/files/', json.dumps(self.call('record', doctype='Sales Invoice', name='SI-A')))
+        for name, file in (('SI-A', 'f2'), ('SI-A', 'f4'), ('SI-A', 'f5'), ('SI-MIX', 'f3'), ('SI-B', 'f2'), ('SI-A', None)):
+            self.refused('outside_closed', self.call, 'attachment', doctype='Sales Invoice', name=name, file=file)
+
+    def test_a_page_is_a_picture_with_the_address_over_it(self):
+        try:
+            from PIL import Image, ImageChops
+        except ImportError:
+            self.skipTest('Pillow is not here')
+        Image.new('RGB', (900, 500), 'white').save(FILES + '/a.png')
+        found = self.call('attachment', doctype='Sales Invoice', name='SI-A', file='f1')
+        self.assertTrue(found['picture'].startswith('data:image/jpeg;base64,'))
+        data, count = self.pages.page(Path(FILES, 'a.png').read_bytes(), 0, MEENA)
+        picture = Image.open(io.BytesIO(data))
+        self.assertEqual((picture.format, picture.size, count), ('JPEG', (900, 500), 1))
+        self.assertIsNotNone(ImageChops.invert(picture.convert('L')).point(lambda v: 255 if v > 20 else 0).getbbox(), 'the address is there')
+        self.assertGreater(picture.convert('L').resize((1, 1)).getpixel((0, 0)), 200, 'and faint')
+        for bad in (b'', b'<svg onload=x>', b'%PDF-1.4 broken', b'GIF89a'):
+            with self.assertRaises(self.rules.Refused):
+                self.pages.page(bad, 0, MEENA)
+        with self.assertRaises(self.rules.Refused):
+            self.pages.page(Path(FILES, 'a.png').read_bytes(), 1, MEENA)
+
+    def test_a_pdf_page(self):
+        try:
+            import PIL  # noqa: F401
+            import pypdfium2
+        except ImportError:
+            self.skipTest('pypdfium2 is not here')
+        paper = pypdfium2.PdfDocument.new()
+        paper.new_page(595, 842)
+        paper.new_page(595, 842)
+        paper.save(FILES + '/a.pdf')
+        found = self.call('attachment', doctype='Sales Invoice', name='SI-A', file='f6', page=1)
+        self.assertEqual(found['pages'], 2)
+        self.refused('file_not_shown', self.call, 'attachment', doctype='Sales Invoice', name='SI-A', file='f6', page=2)
+
+    def test_a_file_outside_the_folders_is_not_read(self):
+        with self.assertRaises(self.rules.Refused):
+            self.pages.read(FILES + '/../x', (FILES,))
+        with self.assertRaises(self.rules.Refused):
+            self.pages.read(FILES + '-other/x', (FILES,))
+        with self.assertRaises(self.rules.Refused):
+            self.pages.read(FILES + '/not-there.png', (FILES,))
+
+
+class Ending(Base):
+    def setUp(self):
+        super().setUp()
+        self.name = self.let_in()
+        self.during()
+
+    def test_by_itself(self):
+        CLOCK[0] = START + timedelta(days=30)
+        self.service.tick()
+        self.assertEqual((DB.get_value('Outside Access', self.name, 'state'), DB.get_value('User', MEENA, 'enabled'), self.signin.people[MEENA]['active']), ('Ended', 0, False))
+        self.assertIsNotNone(self.readers.reader(MEENA), 'it stays an outside account for good')
+        self.assertFalse(self.readers.reader(MEENA)['runs'])
+
+    def test_stopped_by_the_head_or_an_administrator_and_by_nobody_else(self):
+        for user in (HER, 'other@x', MEENA):
+            self.as_(user)
+            with self.assertRaises(Refusal):
+                self.api.stop(self.name)
+        self.as_(ADMIN2)
+        self.assertEqual(self.api.stop(self.name), {'code': 'done'})
+        self.assertEqual(TOLD[-1][0], [HEAD])
+        self.refused('outside_ended', self.door, '/api/method/' + self.guards.API + 'mine')
+
+    def test_stopped_here_also_when_the_signin_service_is_away(self):
+        self.signin.away = True
+        self.as_(HEAD)
+        self.assertEqual(self.api.stop(self.name), {'code': 'signin_service_follows'})
+        self.refused('outside_ended', self.door, '/api/method/' + self.guards.API + 'mine')
+        self.signin.away = False
+        self.as_('Administrator')
+        self.service.tick()
+        self.assertFalse(self.signin.people[MEENA]['active'])
+        self.assertEqual(DB.get_value('Outside Access', self.name, 'close_waits'), 0)
+
+    def test_a_second_access_begins_when_the_first_ends(self):
+        CLOCK[0] = START + timedelta(days=5)
+        second = self.let_in(first='2030-01-25', last='2030-01-30')
+        self.assertEqual(self.signin.people[MEENA]['case'], self.name, 'the running one is not cut short')
+        self.assertEqual(self.readers.reader(MEENA)['case'], self.name)
+        CLOCK[0] = datetime(2030, 1, 21, 0, 1, tzinfo=timezone.utc)
+        self.as_('Administrator')
+        self.service.tick()
+        self.assertEqual((self.signin.people[MEENA]['case'], DB.get_value('User', MEENA, 'enabled')), (second, 1))
+        self.assertFalse(self.readers.reader(MEENA)['runs'])
+
+    def test_somebody_who_is_hired_is_released_by_an_administrator_when_nothing_is_open(self):
+        self.as_(ADMIN)
+        self.refused('address_reads_already', self.api.release, MEENA)
+        self.api.stop(self.name)
+        self.as_(HEAD)
+        with self.assertRaises(Denied):
+            self.api.release(MEENA)
+        self.as_(ADMIN)
+        self.refused('outside_closed', self.api.release, LEELA)
+        self.api.release(MEENA)
+        FRAPPE.local.outside_roles = None
+        self.assertIsNone(self.readers.reader(MEENA))
+        self.assertEqual((DB.get_value('User', MEENA, 'enabled'), FRAPPE.get_roles(MEENA)), (0, []))
+        self.guards.employee(Doc(doctype='Employee', user_id=MEENA))
+
+    def test_what_was_changed_at_the_signin_service_is_put_right(self):
+        ends = self.signin.people[MEENA]['ends']
+        self.signin.people[MEENA]['ends'] += 86400
+        self.service.compare()
+        self.assertEqual(self.signin.people[MEENA]['ends'], ends)
+        CLOCK[0] = START + timedelta(days=30)
+        self.as_('Administrator')
+        self.service.tick()
+        self.signin.people[MEENA]['active'] = True
+        self.service.compare()
+        self.assertFalse(self.signin.people[MEENA]['active'])
+        self.assertEqual(self.signin.calls[-1], ('tidy',))
+
+    def test_the_head_hears_three_days_before_once(self):
+        TOLD.clear()
+        CLOCK[0] = datetime(2030, 1, 16, 12, tzinfo=timezone.utc)
+        self.service.soon()
+        self.assertEqual(TOLD, [])
+        CLOCK[0] = datetime(2030, 1, 17, 12, tzinfo=timezone.utc)
+        self.service.soon()
+        self.service.soon()
+        self.assertEqual([people for people, _ in TOLD], [[HEAD]])
+
+    def test_a_new_link_only_from_an_administrator(self):
+        self.as_(HEAD)
+        with self.assertRaises(Denied):
+            self.api.invite_again(self.name, MEENA)
+        self.as_(ADMIN)
+        self.refused('outside_closed', self.api.invite_again, self.name, LEELA)
+        self.api.invite_again(self.name, MEENA)
+        self.assertEqual(self.signin.calls[-1], ('invite', MEENA, True))
+        self.assertIn(MEENA, self.ended)
+
+
+class Hooks(unittest.TestCase):
+    def test_the_guide_names_every_code_call_and_setting(self):
+        guide = (ROOT / 'docs/guides/outside-access.md').read_text(encoding='utf-8')
+        here = ROOT / 'erpnext_drive_integrations'
+        code = ''.join(p.read_text(encoding='utf-8') for p in [*(here / 'outside_access').glob('*.py'), here / 'custom_hr/account_names.py'])
+        said = set(re.findall(r"(?:_refuse|_refused|refuse|refused|Refused|_no|_deny|deny|AuthenticationError|_once|_words)\(\s*'([a-z]+(?:_[a-z]+)+)'", code))
+        said |= {name for name in re.findall(r"'((?:outside|signin_service|too_many|no_more|file)_[a-z_]+)'", code) if name not in ('outside_access', 'outside_roles', 'outside_reader', 'file_name', 'file_url', 'file_size')}
+        self.assertGreater(len(said), 25)
+        self.assertEqual(sorted(name for name in said if f'`{name}`' not in guide), [])
+        calls = re.findall(r'^def ([a-z]\w*)', (here / 'outside_access/api.py').read_text(encoding='utf-8'), re.M)
+        self.assertEqual([name for name in calls if f'`{name}`' not in guide], [])
+
+    def test_the_door_is_always_loaded_after_every_signin(self):
+        source = (ROOT / APP / 'hooks.py').read_text(encoding='utf-8')
+        always = source[source.index('_ALWAYS = {'):source.index('for _feature in')]
+        self.assertIn('"outside_access": "erpnext_drive_integrations.outside_access.hooks"', always)
+        self.assertLess(always.index('"owner":'), always.index('"outside_access":'))
+        self.assertIn('"owner", "outside_access"):', source)
+
+
+if __name__ == '__main__':
+    unittest.main()

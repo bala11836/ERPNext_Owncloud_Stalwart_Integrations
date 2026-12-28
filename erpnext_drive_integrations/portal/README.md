@@ -282,7 +282,7 @@ only by the owner, refusal `owner_only`):
 | `downloads_check_seconds` | 4 | 2 to 60 | How often the Desk looks for new downloads while the web window is open (also on every return to the front) |
 | `handover_max_mb` | 100 | 1 to 100 | The largest Drive file a person may add to the web browser |
 | `name_on_screen` | on | off, on | The name of the person signed in, the date and the time stand faintly over the whole Desk ([The Desk](../../docs/guides/desk-portal.md)) |
-| `name_on_screen_strength` | 2 | 1 to 3 | 1 faint, 2 middle, 3 strong |
+| `name_on_screen_strength` | 1 | 1 to 3 | 1 faint, 2 middle, 3 strong |
 | `locale` | India | India, United Kingdom (refusal `locale_not_offered`) | The site's locale (owner, 22 December 2026): System Settings' date format, number format (India `#,##,###.##`) and first day of the week while untouched, and the office editor's region (India en-IN); `site_locale.py`, `tests/test_site_locale.py`, guide `docs/guides/office-editor.md` |
 
 `tests/test_desk_web_app.py`.

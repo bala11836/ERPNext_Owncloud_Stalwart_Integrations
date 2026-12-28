@@ -50,7 +50,7 @@
       "fieldname": "name_on_screen_strength",
       "fieldtype": "Int",
       "label": "Strength",
-      "default": "2",
+      "default": "1",
       "description": "1 to 3: 1 faint, 2 middle, 3 strong. Only the owner changes it."
     },
     {

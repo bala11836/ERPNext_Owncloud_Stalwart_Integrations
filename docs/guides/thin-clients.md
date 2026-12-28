@@ -4694,7 +4694,7 @@ captured and shown on admin panel so admin can add it"), then "go", and "can you
 
 | Who | Does |
 |:--|:--|
-| Admin (System Manager) | opens **Websites** (until 26 December 2026 "Web sites on thin clients") on the Desk's menu (`/thin-client-web-sites`): adds a site (name, address), removes one, ticks **Camera and microphone**, adds the other addresses a site needs (**Add an address it needs**, shown indented beneath it, each with **Remove**), and presses **Save** |
+| Admin (System Manager) | opens **Websites** (until 26 December 2026 "Web sites on thin clients"), a tab of Admin (`/thin-client-web-sites`): adds a site (name, address), removes one, ticks **Camera and microphone**, adds the other addresses a site needs (**Add an address it needs**, shown indented beneath it, each with **Remove**), and presses **Save** |
 | The ERP | checks the list (the same limits as the thin client), keeps it, and sends it to the settings publisher; answers "Saved. Thin clients use it within a minute." or, when the publisher did not take it, "Not saved. Nothing was changed. Try again." (nothing is kept then). An address that is not one: "This is not a web address: {text}." |
 | Settings publisher (on the settings server, next to the signing key) | merges the list into the profile's settings, checks it as the thin client will, signs it with `sign_settings.py` (the key never leaves that host), publishes it with a new serial, then sends every online thin client a signed nudge |
 | Thin client | on the nudge fetches the settings at once (as at start, and every `settings_interval_minutes`, 5; once nudges arrive, every `settings_safety_minutes`, 60, as a safety net), checks the signature as always, and applies it |
@@ -4727,8 +4727,8 @@ now, Later; section 10) stays. With nobody signed in, the PC switches at its nex
 - ERP: `erpnext_drive_integrations/thinclient_sessions/web_sites.py` (the rules: addresses, ids, limits, the agreed
   texts, merging blocked counts, the alert line, the publisher's site config), `web_sites_api.py` (`get`, `save`,
   `ignore`; guest `blocked` with the Work session's ticket, at most 600 calls a minute), the page
-  `www/thin-client-web-sites.html` with `public/thin_client_sessions/web_sites.js`, the Desk menu entry in
-  `thinclient_sessions/desk.py`; doctypes **Thin Client Web Sites** (single, changes logged), **Thin Client Web Site**,
+  `www/thin-client-web-sites.html` with `public/thin_client_sessions/web_sites.js`, the tab of Admin in
+  `admin_board/desk.py`; doctypes **Thin Client Web Sites** (single, changes logged), **Thin Client Web Site**,
   **Thin Client Web Address** (state Address, Blocked or Ignored). Site config `cloud_thinclient_settings_publisher`:
   `{"url": "http://<the settings server's private address>:<port>", "token": "<32 to 200 letters, digits, ._~->"}`;
   plain `http://` only to a private address (the private network's 100.64.0.0/10 included), else `https://`; no path. Without it the page shows the list but Save answers "Not saved".

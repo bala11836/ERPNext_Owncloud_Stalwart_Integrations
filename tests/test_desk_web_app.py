@@ -77,12 +77,12 @@ class Settings(unittest.TestCase):
     def test_the_name_on_the_screen_is_on_until_it_is_switched_off(self):
         # nothing stored (a new site, or one whose page is older than the setting) and a value that is not allowed: on, middle
         for stored in ({}, {'handover_max_mb': '50'}, {'name_on_screen': None}, {'name_on_screen': 7}):
-            self.assertEqual(load_web_app(stored)[0].name_for_desk('Asha Rao')['strength'], 2, stored)
+            self.assertEqual(load_web_app(stored)[0].name_for_desk('Asha Rao')['strength'], 1, stored)
         for stored in ({'name_on_screen': 0}, {'name_on_screen': '0', 'name_on_screen_strength': 3}):
             self.assertIsNone(load_web_app(stored)[0].name_for_desk('Asha Rao'), stored)
         fields = {f['fieldname']: f.get('default') for f in json.loads((SETTINGS_DIR / 'desk_web_settings.json').read_text(encoding='utf-8'))['fields']}
-        self.assertEqual((fields['name_on_screen'], fields['name_on_screen_strength']), ('1', '2'))
-        for stored, strength in (({'name_on_screen': 1}, 2), ({'name_on_screen': '1', 'name_on_screen_strength': 3}, 3), ({'name_on_screen': 1, 'name_on_screen_strength': 9}, 2)):
+        self.assertEqual((fields['name_on_screen'], fields['name_on_screen_strength']), ('1', '1'))
+        for stored, strength in (({'name_on_screen': 1}, 1), ({'name_on_screen': '1', 'name_on_screen_strength': 3}, 3), ({'name_on_screen': 1, 'name_on_screen_strength': 9}, 1)):
             web_app, _ = load_web_app(stored)
             out = web_app.name_for_desk('A' * 100)
             self.assertEqual((out['name'], out['strength']), ('A' * 60, strength))
@@ -126,6 +126,23 @@ class Settings(unittest.TestCase):
             sso.newest_signin_name = {'asha@x': 'asha'}.get
             self.assertEqual([web_app.person_on_screen(u, 'Ravi Kumar', here=False) for u in ('asha@x', 'ravi@x')], ['Ravi Kumar (asha)', 'Ravi Kumar (ravi@x)'])
         self.assertIn('web_app.name_for_desk(web_app.person_on_screen(frappe.session.user, fullname))', CODE)
+
+    def test_a_strength_nobody_chose_becomes_faint_and_a_chosen_one_stays(self):
+        path = ROOT / 'erpnext_drive_integrations/portal/patches/name_strength.py'
+        changed = lambda field: json.dumps({'changed': [[field, '3', '2']]})
+        for stored, versions, wanted in (('2', [], 1), ('2', [changed('handover_max_mb'), None], 1), ('2', [changed('name_on_screen_strength')], None),
+                                         ('2', ['not json'], None), ('3', [], None), ('1', [], None), (None, [], None)):
+            kept = []
+            frappe = types.ModuleType('frappe')
+            frappe.db = types.SimpleNamespace(get_singles_dict=lambda _d: {} if stored is None else {'name_on_screen_strength': stored},
+                                              set_single_value=lambda *a: kept.append(a))
+            frappe.get_all = lambda doctype, **_k: versions
+            spec = importlib.util.spec_from_file_location('name_strength', path)
+            module = importlib.util.module_from_spec(spec)
+            with mock.patch.dict(sys.modules, {'frappe': frappe}):
+                spec.loader.exec_module(module)
+                module.execute()
+            self.assertEqual(kept, [('Desk Web Settings', 'name_on_screen_strength', 1)] if wanted else [], (stored, versions))
 
     def test_only_people_allowed_the_web_app_get_it(self):
         web_app, frappe = load_web_app()
@@ -186,8 +203,8 @@ class Settings(unittest.TestCase):
         self.assertEqual(thrown, ['web_setting_out_of_range'])
         # the name on the screen: the owner alone, compared with what the database holds
         doc.handover_max_mb = 50
-        for held, sent, changes in (({}, (0, 2), True), ({}, (1, 3), True), ({}, (1, 2), False), ({'name_on_screen': '0'}, (1, 2), True),
-                                    ({'name_on_screen': '0'}, (0, 2), False), ({'name_on_screen_strength': '3'}, (1, 2), True),
+        for held, sent, changes in (({}, (0, 1), True), ({}, (1, 3), True), ({}, (1, 1), False), ({'name_on_screen': '0'}, (1, 1), True),
+                                    ({'name_on_screen': '0'}, (0, 1), False), ({'name_on_screen_strength': '3'}, (1, 2), True),
                                     ({'name_on_screen_strength': '3'}, (1, 3), False), ({'name_on_screen_strength': '3'}, (1, None), True)):
             stored.clear()
             stored.update(held)

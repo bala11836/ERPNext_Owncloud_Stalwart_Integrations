@@ -305,7 +305,7 @@ class MailboxesScreenTest {
         assertEquals(0, asked.size + sent.size)
         tap("Open")
         shown("Done. Meena sees it next to their own mailbox in about a minute. Meena can read it until 27-Mar-27, 10:15.")
-        assertEquals(listOf("$ASK_READ Reason: Her open orders"), asked)
+        assertEquals(listOf("$ASK_READ $takesOver Reason: Her open orders"), asked)
         val one = sent.single()
         assertEquals(
             """{"emergency":"0","mailbox":"priya@example.com","reader":"meena@example.com","reason":"Her open orders","request_id":"${one.id}","successor":"1"}""", SignedDecision.body(one.args),
@@ -583,7 +583,7 @@ class MailboxesScreenTest {
         val one = sent.single()
         assertEquals(Mailboxes.EXTEND, one.method)
         assertEquals("""{"id":"l1","reason":"Still open orders","request_id":"${one.id}"}""", SignedDecision.body(one.args))
-        assertEquals(listOf("Why does Meena still need this mailbox? Reason: Still open orders"), asked)
+        assertEquals(listOf("Priya's mailbox. Why does Meena still need this mailbox? Reason: Still open orders"), asked)
         tap("Done")
         shown(LEFT_ROW)
     }

@@ -986,6 +986,10 @@ function paint(){hits=commandMatches(all,find.value);at=0;listBox.replaceChildre
   el.addEventListener('pointerdown',e=>e.preventDefault());el.addEventListener('click',()=>run(i));return el;}));none.textContent=hits.length?'':'No command found.';find.setAttribute('aria-expanded',String(!!hits.length));mark();}
 function open(){if(ownWindow)return;if(box.open){box.close();return;}closePops();all=commands();find.value='';paint();box.showModal();find.focus();}
 deskKeys.commands=open;find.addEventListener('input',paint);
+/* What was typed between Alt+Space in the thin client's Browser and the box (its word "typed"): plain text, put before what stands in the
+   box by then. It only searches. Without the box in front it is dropped and kept nowhere. */
+deskKeys.typed=text=>{if(typeof text!=='string'||!box.open||[...document.querySelectorAll('dialog[open]')].some(d=>d!==box&&d.matches(':modal')))return;const add=Array.from(text.slice(0,400).replace(/\p{Cc}/gu,'')).slice(0,100).join('');if(!add)return;
+ const from=find.selectionStart,to=find.selectionEnd;find.value=add+find.value;find.setSelectionRange(from+add.length,to+add.length);paint();};
 find.addEventListener('keydown',e=>{if(e.isComposing||e.ctrlKey||e.altKey||e.metaKey)return;const n=hits.length;if(e.key==='Enter'){e.preventDefault();run(at);}else if(n&&(e.key==='ArrowDown'||e.key==='ArrowUp')){e.preventDefault();at=(at+(e.key==='ArrowDown'?1:-1)+n)%n;mark();}});
 box.addEventListener('pointerdown',e=>{if(e.target===box){const r=box.getBoundingClientRect();if(e.clientX<r.left||e.clientX>r.right||e.clientY<r.top||e.clientY>r.bottom)box.close();}});}
 /* Links to our own pages open here, in the running Desk (CONTRACT.md, section 10): the Windows client's event
@@ -995,7 +999,7 @@ wcCall('on','open-link',d=>{if(!openLink(d))sayIt(NO_APP);});
 /* The thin client closed a window whose page is not allowed (its message "blocked", without an address);
    the Desk says so (text agreed 25 December 2026). */
 if(thinClient&&!ownWindow){const hello=()=>window.postMessage({source:'desk',type:'hello',can:['open-link','blocked','upload-off','download-off','uploaded','download','keys-1228','over-1228']},location.origin);
- addEventListener('message',e=>{const d=e.data;if(e.source!==window||e.origin!==location.origin||d?.source!=='thinclient')return;if(d.type==='hello')hello();else if(d.type==='key'){if(hostCan('keys-1228'))deskKeys.thin?.(d.key);}else if(['blocked','upload-off','download-off','download','uploaded'].includes(d.type)){if(webForSwitch.event)webForSwitch.event(d);else if(d.type==='blocked')sayIt('That page is not allowed on this thin client.');}else if(d.type==='open-link'){
+ addEventListener('message',e=>{const d=e.data;if(e.source!==window||e.origin!==location.origin||d?.source!=='thinclient')return;if(d.type==='hello')hello();else if(d.type==='key'){if(hostCan('keys-1228'))deskKeys.thin?.(d.key);}else if(d.type==='typed'){if(hostCan('keys-1228'))deskKeys.typed?.(d.text);}else if(['blocked','upload-off','download-off','download','uploaded'].includes(d.type)){if(webForSwitch.event)webForSwitch.event(d);else if(d.type==='blocked')sayIt('That page is not allowed on this thin client.');}else if(d.type==='open-link'){
   /* answered at once, before anything is opened or waits: without an answer in 2 seconds the thin client loads the Desk again */
   const ok=!!deskLink(d,apps,location.origin)||deskOwn(d,location.origin);window.postMessage({source:'desk',type:'open-link',ok},location.origin);if(ok)openLink(d);else sayIt(NO_APP);}});hello();}
 /* P236 (owner, 13 December 2026): Work and Personal on a thin client, and the session log. The thin client's start
@@ -1183,8 +1187,8 @@ try{await within(wcWeb.over(false));}catch(_){}if(my===layTurn)body.classList.re
 /* The thin client ("over-1228"): its Browser is a window of its own, so the open box is drawn again in one small window, which the thin
    client puts above the Browser, at the place asked for, and gives the keyboard. It holds a picture of the box and no script: what is
    pressed or clicked there is done to the box in this page, and the picture follows the box. Anything else than a yes within
-   2.5 seconds: the Browser goes away meanwhile, as before. The thin client keeps the keys from the website for 3 seconds after the
-   Desk's key; so it is decided 2.6 seconds after asking at the latest, the keyboard's second included. The thin client closes the window when something else is chosen: cancel. */
+   2.5 seconds: the Browser goes away meanwhile, as before. The thin client keeps the keys from the website for 4 seconds after the
+   Desk's key; all is decided 3.65 seconds after it at the latest, the second for the keyboard included. The thin client closes the window when something else is chosen: cancel. */
 let small=null,smallNo=0;
 function askOver(id,on,box){return new Promise(done=>{const end=ok=>{clearTimeout(timer);removeEventListener('message',hear);done(ok);},timer=setTimeout(()=>end(false),2500),
  hear=e=>{const d=e.data;if(e.source===window&&e.origin===location.origin&&d?.type==='thinclient-over'&&d.id===id)end(d.ok===true);};
@@ -1192,7 +1196,7 @@ function askOver(id,on,box){return new Promise(done=>{const end=ok=>{clearTimeou
 function smallEnd(byThem){const s=small;if(!s)return;small=null;clearInterval(s.watch);s.follow?.disconnect();document.removeEventListener('focusin',s.draw);removeEventListener('pagehide',s.gone);
  if(!byThem){try{s.win?.close();}catch(_){}void askOver(s.id,false);}}
 async function layThin(on){const el=on?openNow()[0]:null;if(on?small?.el===el:!small)return;smallEnd();laid=on;if(!on)return;
- const r=el.getBoundingClientRect(),box={x:Math.round(r.left),y:Math.round(r.top),width:Math.ceil(r.width),height:Math.ceil(r.height)},s=small={id:'o'+(++smallNo),el,asked:Date.now()};
+ const r=el.getBoundingClientRect(),box={x:Math.round(r.left),y:Math.round(r.top),width:Math.ceil(r.width),height:Math.ceil(r.height)},s=small={id:'o'+(++smallNo),el};
  const ok=await askOver(s.id,true,box);if(small!==s)return;
  if(ok)try{s.win=window.open('','ph-over-'+s.id,'popup,width='+box.width+',height='+box.height);}catch(_){}
  if(!s.win){smallNot();return;}
@@ -1210,7 +1214,7 @@ function smallDraw(s){const w=s.win,d=w.document,el=s.el,style=d.createElement('
  const clean=n=>{for(const x of n.querySelectorAll('script,iframe,object,link'))x.remove();for(const x of[n,...n.querySelectorAll('*')]){for(const a of[...x.attributes])if(/^on|^(href|srcset|formaction)$/i.test(a.name))x.removeAttribute(a.name);if(x.tagName==='IMG'){const u=x.src;if(u&&!u.startsWith(location.origin+'/')&&!u.startsWith('data:image/'))x.remove();}}return n;};
  s.draw=()=>{if(small!==s||w.closed)return;same(root,d.documentElement);d.body.className=body.className;same(el,shell);const at=document.activeElement;from=[el];to=[shell];
   for(const n of[...shell.childNodes])if(n!==field)n.remove();
-  for(const n of el.childNodes){if(n.nodeType===1&&n.id==='ph-cmd-find'){if(!field){field=d.importNode(n,false);shell.append(field);}else same(n,field);if(field.value!==n.value)field.value=n.value;from.push(n);to.push(field);continue;}
+  for(const n of el.childNodes){if(n.nodeType===1&&n.id==='ph-cmd-find'){if(!field){field=d.importNode(n,false);shell.append(field);field.setSelectionRange(n.selectionStart,n.selectionEnd);}else same(n,field);if(field.value!==n.value){const rest=field.value.length-field.selectionStart;field.value=n.value;const to=Math.max(0,field.value.length-rest);field.setSelectionRange(to,to);}from.push(n);to.push(field);continue;}
    const c=d.importNode(n,true);if(n.nodeType===1){from.push(n,...n.querySelectorAll('*'));to.push(c,...c.querySelectorAll('*'));if(at&&at!==n&&!n.contains(at));else to[from.indexOf(at)]?.classList.add('ph-at');clean(c);}shell.append(c);}
   shell.querySelector('[aria-selected=true],.ph-at')?.scrollIntoView({block:'nearest'});};
  s.draw();
@@ -1230,7 +1234,7 @@ function smallDraw(s){const w=s.win,d=w.document,el=s.el,style=d.createElement('
  s.follow=new MutationObserver(s.draw);s.follow.observe(el,{subtree:true,childList:true,characterData:true,attributes:true});s.follow.observe(root,{attributes:true});document.addEventListener('focusin',s.draw);
  /* A window that came too late for the thin client stands behind the Browser: it never has the keyboard. */
  let had=false;const since=Date.now();s.gone=()=>smallEnd();addEventListener('pagehide',s.gone);
- s.watch=setInterval(()=>{if(small!==s)return;if(w.closed){smallEnd(true);layEnded();return;}if(helpCover.on()){place();return;}had=had||d.hasFocus();if(!had&&Date.now()>=Math.min(since+1000,s.asked+2600))smallNot();},100);
+ s.watch=setInterval(()=>{if(small!==s)return;if(w.closed){smallEnd(true);layEnded();return;}if(helpCover.on()){place();return;}had=had||d.hasFocus();if(!had&&Date.now()-since>=1000)smallNot();},100);
  (field||w).focus();}
 /* The client ended it by itself: the box closes. */
 function layEnded(){if(!laid)return;laid=false;layTurn++;body.classList.remove('ph-over');deskKeys.cancel?.();closePops();for(const e of openNow())if(LAID.has(e.id)&&e.open)e.close();}

@@ -460,13 +460,80 @@ if(click){for(const e of[new PointerEvent('pointerdown',o),new MouseEvent('click
                 page.wait_for_timeout(20)
             self.assertEqual((len(page.context.pages), page.evaluate('WEBNOW.said'), page.locator('#ph-commands').is_visible()), (1, ['hide'], True), what)
 
+    TYPED = "text=>postMessage({source:'thinclient',type:'typed',text},location.origin)"
+
+    def test_what_was_typed_on_the_way_to_the_command_box(self):
+        page = self.outside()
+        small = self.over(page, 'commands')
+        both = lambda: (small.wait_for_timeout(60), page.input_value('#ph-cmd-find'), small.input_value('#ph-cmd-find'))[1:]
+        small.keyboard.type('ve')
+        page.evaluate(self.TYPED, 'dri')
+        self.assertEqual(both(), ('drive', 'drive'), 'before what was typed directly')
+        small.keyboard.type('x')
+        self.assertEqual(both(), ('drivex', 'drivex'), 'the caret stays behind it')
+        small.keyboard.press('Backspace')
+        small.wait_for_timeout(40)
+        self.assertEqual((small.locator('[role=option]').first.inner_text(), page.evaluate(self.FRONT)[0]), ('Drive', True), 'found, not started')
+
+    def test_it_comes_before_the_small_window_is_there(self):
+        page = self.outside()
+        page.evaluate('TC=null')
+        self.tell(page, 'commands')
+        page.evaluate(self.TYPED, 'dri')
+        page.wait_for_timeout(40)
+        with page.expect_popup() as found:
+            page.evaluate("id=>postMessage({type:'thinclient-over',id,ok:true},location.origin)", self.to_thin(page)[0]['id'])
+        found.value.wait_for_timeout(40)
+        found.value.keyboard.type('ve')
+        found.value.wait_for_timeout(40)
+        self.assertEqual(page.input_value('#ph-cmd-find'), 'drive')
+
+    def test_it_comes_with_the_box_in_the_page(self):
+        page = self.outside()
+        page.evaluate("TC={ok:false,code:'not_now'}")
+        self.tell(page, 'commands')
+        page.wait_for_timeout(40)
+        page.keyboard.type('ve')
+        page.evaluate(self.TYPED, 'd\n\tri\x00')
+        page.wait_for_timeout(40)
+        page.keyboard.type('!')
+        self.assertEqual(page.input_value('#ph-cmd-find'), 'drive!')
+        page.fill('#ph-cmd-find', '')
+        page.evaluate(self.TYPED, '<b>' + 'x' * 200)
+        page.wait_for_timeout(40)
+        self.assertEqual((page.input_value('#ph-cmd-find'), page.locator('#ph-commands b').count()), ('<b>' + 'x' * 97, 0))
+
+    def test_it_is_dropped_without_the_box_and_from_anywhere_else(self):
+        page = self.outside()
+        value = lambda: (page.wait_for_timeout(40), page.input_value('#ph-cmd-find'))[1]
+        page.evaluate(self.TYPED, 'secret')
+        self.assertEqual(value(), '')
+        self.over(page, 'commands')
+        self.assertEqual(value(), '', 'not kept for later')
+        for wrong in (None, 5, {'a': 1}, ''):
+            page.evaluate(self.TYPED, wrong)
+        page.evaluate("(()=>{const f=document.createElement('iframe');document.body.append(f);f.contentWindow.eval(\"parent.postMessage({source:'thinclient',type:'typed',text:'forged'},'*')\");})()")
+        self.assertEqual(value(), '', 'a frame says it')
+        page.evaluate("document.getElementById('ph-say').showModal()")
+        page.evaluate(self.TYPED, 'secret')
+        self.assertEqual(value(), '', 'another box is in front')
+        page = self.outside()
+        self.over(page, 'app-next')
+        page.evaluate(self.TYPED, 'secret')
+        self.assertEqual(value(), '', 'the popup is open')
+        self.assertNotIn('secret', page.content())
+        page = self.outside(can=('over-1228',))
+        page.evaluate("document.getElementById('ph-commands').showModal()")
+        page.evaluate(self.TYPED, 'secret')
+        self.assertEqual(value(), '', 'a thin client that does not name the words')
+
     def test_an_answer_after_two_seconds_still_counts(self):
         page = self.outside()
         page.evaluate('TC=null')
         self.tell(page, 'commands')
         page.wait_for_timeout(40)
         asked = self.to_thin(page)
-        page.clock.run_for(2300)
+        page.clock.run_for(2000)
         self.assertEqual(page.evaluate('WEBNOW.said'), [], 'still waiting')
         with page.expect_popup() as found:
             page.evaluate("id=>postMessage({type:'thinclient-over',id,ok:true},location.origin)", asked[0]['id'])
@@ -475,7 +542,7 @@ if(click){for(const e of[new PointerEvent('pointerdown',o),new MouseEvent('click
         self.assertEqual((page.evaluate('WEBNOW.said'), len(page.context.pages)), ([], 2))
 
     def test_all_is_decided_before_the_thin_client_gives_the_keys_back(self):
-        """3 seconds after its key; with no answer at all, and with a late one whose window gets no keyboard."""
+        """4 seconds after its key; with no answer at all, and with a late one whose window gets no keyboard."""
         for late in (False, True):
             page = self.outside()
             page.evaluate("()=>{const open=window.open;window.open=(...a)=>{const w=open(...a);w.document.hasFocus=()=>false;return w;};TC=null;}")
@@ -483,11 +550,12 @@ if(click){for(const e of[new PointerEvent('pointerdown',o),new MouseEvent('click
             page.clock.run_for(200)
             page.wait_for_timeout(40)
             asked = self.to_thin(page)
-            page.clock.run_for(2200)
+            page.clock.run_for(1900)
             if late:
                 page.evaluate("id=>postMessage({type:'thinclient-over',id,ok:true},location.origin)", asked[0]['id'])
                 page.wait_for_timeout(200)
-            page.clock.run_for(500)
+                self.assertEqual(page.evaluate('WEBNOW.said'), [])
+            page.clock.run_for(1550)
             page.wait_for_timeout(60)
             self.assertEqual((page.evaluate('WEBNOW.said'), page.locator('#ph-switcher').is_visible()), (['hide'], True), late)
 

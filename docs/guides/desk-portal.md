@@ -642,8 +642,9 @@ so both windows show the same.
 only when the program names it (`over-web`, `put-away`, `keys-1228`, `over-1228`).
 
 **The small window on a thin client.** The Desk asks with `{type:'thinclient-over-ask', id, on:true, box}` (the box in the page's pixels) and opens one empty window only after
-`{type:'thinclient-over', id, ok:true}`; no answer within 2.5 seconds or another one, no window, or one without the keyboard a second later: the Browser goes away meanwhile. All of it is decided 2.6 seconds after asking at
-the latest: the thin client keeps typed keys from the website for 3 seconds. The window holds a picture of the box, names as text, and
+`{type:'thinclient-over', id, ok:true}`; no answer within 2.5 seconds or another one, no window, or one without the keyboard a second later: the Browser goes away meanwhile. All of it is decided 3.65 seconds after
+the key at the latest: the thin client keeps typed keys from the website for 4 seconds. What was typed between Alt+Space and the command box comes as `{source:'thinclient', type:'typed', text}`
+and is put before what stands in the box by then: plain text, 100 characters at most, it only searches; without the box it is dropped and kept nowhere (`deskKeys.typed`). The window holds a picture of the box, names as text, and
 no script; it is given no way back to the Desk. A key or a click there is done to the same line of the box in the page, and to nothing else. It ends with the box (`on:false`),
 and when the thin client closes it, that is cancel. A quick press opens none. While a helper sees the screen it is not used. Code: `layThin`, `smallDraw`; test: `SmallWindow` in
 `tests/test_desk_over_web.py`, with a stand-in for the thin client.

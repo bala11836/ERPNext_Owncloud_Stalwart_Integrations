@@ -174,6 +174,23 @@ AI-assisted by Claude Code.
 - **Known limit:** whoever has full rights can run their own rules inside the sign-in service and so, in theory, use its key. New and changed rules are listed for the owner; that is told, not prevented.
 - **Where:** guide [full rights](guides/full-rights.md); `custom_hr/full_rights.py`, `full_rights_api.py`.
 
+### The way back for an owner without a phone: a late vote, an early refusal, no password in any log (28 December 2026, P398)
+
+Repairs inside what the owner had already decided ("24 hour wait", "the old phone or any administrator can stop it").
+
+- **The owner's request lives until a day after its 24 hours.** Before, a last vote that came late started a wait that ended after
+  the request itself had closed. A vote for a request that has ended is refused.
+- **An owner who also administers the sign-in service is refused at the first step,** not after 24 hours. When the sign-in service
+  does not answer, the way goes on and the last step asks again.
+- **The master password, the codes and the phone's signature stay out of everything Frappe keeps of a request.** Frappe's Recorder,
+  which only the built-in Administrator can switch on, kept them as sent.
+- **Taking a naming back names the person,** and the server compares under its lock.
+- **The list of roles that go before an owner confirms is exact,** and comes whenever no owner is confirmed, also when it is empty.
+- **"No account" at the sign-in service counts as locked only while another owner or administrator is visible there;** the lookup
+  takes the mail address first and the kept sign-in name only when no account has that address.
+- **Where:** `custom_hr/owner_recovery.py`, `custom_hr/ownership.py`, `custom_hr/signin_service.py`, `custom_hr/API.md`; guide
+  `docs/guides/owner-and-administrators.md`. AI-assisted by Claude Code.
+
 ### Jobs every minute, no advertisement in our mails, the webmail's source readable (28 December 2026, P198, P398)
 
 - **Decided** (design; found in the trial on the test site): the ERP stack sets `scheduler_tick_interval` to 60, and the

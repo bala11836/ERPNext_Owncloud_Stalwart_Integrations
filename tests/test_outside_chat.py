@@ -1163,6 +1163,19 @@ class Rooms(Site):
             if len(silent) == 1:
                 self.assertEqual(set(asked[0]) | set(asked[1]), set(every), 'the second run reads what the first did not')
 
+    def test_the_run_after_one_that_took_too_long_begins_after_the_room_it_stopped_at(self):
+        asked = []
+
+        def read(chat, room, values, done):
+            asked.append(room['name'])
+            raise TooLong('the job ran too long')
+
+        with mock.patch.object(rooms, '_pull_room', read):
+            for _ in range(3):
+                with self.assertRaises(TooLong):
+                    rooms.pull()
+        self.assertEqual(asked, [room['name'] for room in service.rooms_list()][:3])
+
     def test_a_chat_server_that_does_not_answer_is_asked_once_in_a_run_a_room_it_refuses_stops_no_other(self):
         for status, all_asked in ((None, False), (403, True)):
             asked = []

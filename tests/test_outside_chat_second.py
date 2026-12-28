@@ -765,18 +765,88 @@ class Notify(Second):
         self.assertEqual([r['tries'] for r in rows], [1] * 5)
         self.assertEqual(len(TG[0].sent(who[0])), 1, 'the silence was waited for once')
 
-    def test_a_silent_telegram_is_asked_twice_a_run_and_every_message_keeps_its_minutes(self):
+    def test_a_silent_telegram_costs_two_waits_a_minute_and_every_message_ends_in_its_minutes(self):
         names = self.waiting(*self.people())
-        TG[0].fail = 'silent'
+        TG[0].fail, asked = 'silent', []
         for minutes in range(1, 6):
             TG[0].calls.clear()
             service.heal()
             service.heal()
-            self.assertEqual(len(TG[0].calls), 2 if minutes == 5 else 4)      # at the end nothing waits for the second job
+            service.flush(contact_of(5012)['name'])     # as after each message that comes in
+            self.assertEqual(len(TG[0].calls), 2)
+            asked += [payload['chat_id'] for _, payload in TG[0].calls]
             rows = [TABLES[rules.MESSAGE][name] for name in names]
-            self.assertEqual([r['tries'] for r in rows], [minutes] * 4, 'one behind the silent ones waits longer than the guide says')
+            self.assertEqual([r['tries'] for r in rows], [minutes] * 4)
             self.assertEqual({r['delivery'] for r in rows}, {rules.FAILED if minutes == 5 else rules.WAITING})
             base.next_minute()
+        self.assertEqual(set(asked[:4]), {5001, 5010, 5011, 5012}, 'each has a real try of its own')
+
+    def test_two_silent_people_in_front_keep_the_reachable_ones_back_for_a_minute_only(self):
+        who = self.people()
+        names = self.waiting(*who)
+        TG[0].silent = set(who[:2])
+        for minute_ in range(6):
+            service.heal()
+            service.heal()
+            if minute_ == 1:
+                self.assertEqual([TABLES[rules.MESSAGE][n]['delivery'] for n in names], [rules.WAITING] * 2 + [rules.DELIVERED] * 2)
+            base.next_minute()
+        self.assertEqual([TABLES[rules.MESSAGE][n]['delivery'] for n in names], [rules.FAILED] * 2 + [rules.DELIVERED] * 2)
+        self.assertEqual([p['chat_id'] for p in TG[0].sent()].count(who[2]), 1)
+
+    def test_no_message_fails_without_a_real_try_of_its_own(self):
+        """One try allowed, and twelve people: whoever was not asked goes on waiting; the end comes for all, two a minute."""
+        SINGLES[rules.SETTINGS_DOCTYPE] = {'delivery_tries': 1}
+        self.supplier()
+        who = [5001] + list(range(5020, 5031))
+        for each in who[1:]:
+            hook(message(each, '/start'))
+        names, asked = self.waiting(*who), set()
+        TG[0].fail = 'silent'
+        for minutes in range(1, 7):
+            TG[0].calls.clear()
+            service.heal()
+            asked |= {p['chat_id'] for p in TG[0].sent()}
+            self.assertEqual({w for w, n in zip(who, names) if TABLES[rules.MESSAGE][n]['delivery'] == rules.FAILED}, asked)
+            self.assertEqual(len(asked), 2 * minutes)
+            base.next_minute()
+
+    def test_what_the_members_could_not_be_told_is_said_later_once(self):
+        self.supplier()
+        self.stranger()
+        sent = write('PUR', 'asha.d', 'On Monday.', 5001)
+        row = log(direction='Out', text='Purchase: On Monday.')[0]
+        words = 'Not delivered on Telegram (the person has blocked or not started the bot). The outsider has not received this message.'
+        for silent in ({'all'}, None):
+            text = 'On Tuesday.' if silent else 'On Wednesday.'
+            CHAT[0].say(room_id('PUR'), '@asha.d:' + SERVER, rules.thread_content(text, thread_of(5001, 'PUR')['root_event']))
+            TG[0].fail = 'blocked'
+            with base.mock.patch.object(service, 'flush', lambda *a: 0):
+                rooms.pull()
+            CHAT[0].silent, CHAT[0].down = silent or set(), not silent        # no answer; or an answer that refuses
+            before = [t for _, t in said('PUR', 5001)].count(words)
+            service.flush()
+            failed = log(direction='Out', text='Purchase: ' + text)[0]
+            self.assertEqual((failed['delivery'], failed['room_copy']), (rules.FAILED, rules.COPY_WAITING))
+            CHAT[0].silent, CHAT[0].down = set(), False
+            for _ in range(3):
+                base.next_minute()
+                service.flush()
+            self.assertEqual(TABLES[rules.MESSAGE][failed['name']]['room_copy'], rules.COPY_POSTED)
+            self.assertEqual([t for _, t in said('PUR', 5001)].count(words), before + 1)
+        # Two other rooms were silent in the run in which a removal reached the outsider: said later too.
+        TG[0].fail = None
+        remove_ = lambda silence: service._notice(silence, fake.get_doc(rules.MESSAGE, row['name']))  # noqa: E731
+        silence = service.Silence()
+        silence.note(service.CHAT, 'ACC', False)
+        silence.note(service.CHAT, 'HR', False)
+        TABLES[rules.MESSAGE][row['name']]['kind'] = rules.KIND_DELETED
+        remove_(silence)
+        self.assertNotIn(rules.DELETED_DONE, [t for _, t in said('PUR', 5001)])
+        service.flush()
+        service.flush()
+        self.assertEqual([t for _, t in said('PUR', 5001)].count(rules.DELETED_DONE), 1)
+        self.assertTrue(sent)
 
     def test_a_silent_chat_server_is_waited_for_twice_at_most_whatever_there_is_to_say(self):
         """Messages into rooms, the bot's words about failed ones, and the copies for the rooms, in one run."""
@@ -808,6 +878,10 @@ class Notify(Second):
         self.assertEqual(len(TG[0].calls), 1)
         self.assertEqual([(TABLES[rules.MESSAGE][n]['delivery'], int(TABLES[rules.MESSAGE][n].get('tries') or 0)) for n in names], [(rules.WAITING, 0)] * 4)
         self.assertEqual(LOGGED, [])
+        TG[0].calls.clear()
+        with self.assertRaises(base.TooLong):
+            service.flush()
+        self.assertEqual([p['chat_id'] for p in TG[0].sent()], [5010], 'the next run begins after the one the time ran out at')
         TG[0].fail = None
         service.flush()
         self.assertEqual({TABLES[rules.MESSAGE][n]['delivery'] for n in names}, {rules.DELIVERED})

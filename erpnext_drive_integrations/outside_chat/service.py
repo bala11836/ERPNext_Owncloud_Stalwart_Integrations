@@ -636,15 +636,25 @@ def _edit(contact, update, values):
 CHAT, TELEGRAM = 'chat', 'telegram'
 NOT_ASKED = 0           # as an answer's status: we did not ask, so it says nothing about the service
 SILENT_AFTER = 2        # so many different rooms, or people on Telegram, without an answer: the whole service is silent
+AFTER, SILENT = 'outside-chat:after:', 'outside-chat:silent:'     # the marks of `Silence` for the next runs
 TRY_SECONDS = 50        # two jobs a minute and one at each message pass on what waits; within this time they are one try
 
 
 class Silence:
-    """Who gave no answer at all in this run. A room or person that did not is not asked again, and neither is anybody else of
-    a service that is silent: each would wait as long. Not asked counts as not reached, so the tries stay minutes."""
+    """Who gave no answer at all in this run. A room or person that did not is not asked again in it, and neither is anybody
+    else of a service that is silent: each would wait as long. The next run begins after those, and within the same minute a
+    silent service is not asked by another job. Not asked counts as a minute, but no message fails for it."""
 
-    def __init__(self):
-        self.who, self.row = set(), {CHAT: 0, TELEGRAM: 0}
+    def __init__(self, contact=None):
+        self.began, self.everybody = time.monotonic(), contact is None
+        self.who, self.last = set(), {}
+        self.row = {service: SILENT_AFTER if marked(SILENT + service) else 0 for service in (CHAT, TELEGRAM)}
+        self.after = {service: marked(AFTER + service) if self.everybody else None for service in (CHAT, TELEGRAM)}
+
+    def turn(self, service, who):
+        """Where this room or person comes in the run: by name, round from the one the last silence ended at."""
+        after = self.after[service]
+        return (0, '') if after is None else (int(str(who) <= after), str(who))
 
     def skips(self, service, who):
         return (service, who) in self.who or self.row[service] >= SILENT_AFTER
@@ -654,21 +664,38 @@ class Silence:
             self.row[service] = 0
         elif (service, who) not in self.who:
             self.who.add((service, who))
+            self.last[service] = str(who)
             self.row[service] += 1
+
+    def remember(self):
+        left = int(TRY_SECONDS - (time.monotonic() - self.began))
+        for service, who in self.last.items():
+            if self.everybody:
+                mark(AFTER + service, who, 600)
+            if self.row[service] >= SILENT_AFTER and left > 0:
+                mark(SILENT + service, 1, left)
 
 
 def flush(contact=None):
     """Pass on what waits: an outsider's messages into their thread, messages to an outsider to Telegram. Oldest
     first; each one is settled and saved by itself, so a failure never repeats one that went through. A run that took too
     long stops: that is no message's error."""
+    silence = Silence(contact)
+    try:
+        return _flush(contact, silence)
+    finally:
+        silence.remember()
+
+
+def _flush(contact, silence):
     if not feature_on():
         return 0
     filters = {'delivery': rules.WAITING}
     if contact:
         filters['outsider'] = contact
-    rows = frappe.get_all(rules.MESSAGE, filters=filters, fields=['name', 'creation'])
-    done, silence = 0, Silence()
-    for row in sorted(rows, key=lambda r: (r.get('creation'), r['name'])):
+    rows = frappe.get_all(rules.MESSAGE, filters=filters, fields=['name', 'creation', 'direction', 'room', 'telegram_chat_id'])
+    done = 0
+    for row in sorted(rows, key=lambda r: (*silence.turn(*_goes_to(r)), r.get('creation'), r['name'])):
         try:
             done += 1 if _deliver(row['name'], silence) else 0
         except telegram.too_long():
@@ -687,17 +714,21 @@ def heal():
     return flush()
 
 
+def _goes_to(row):
+    """The service and the room or person a waiting message goes to."""
+    return (CHAT, row.get('room')) if row.get('direction') == rules.IN else (TELEGRAM, row.get('telegram_chat_id'))
+
+
 def _deliver(name, silence):
     from erpnext_drive_integrations.chat_rooms.matrix import ChatError
     from erpnext_drive_integrations.outside_chat import rooms
     doc = frappe.get_doc(rules.MESSAGE, name, for_update=True)
     if doc.delivery != rules.WAITING:
         return False
-    failure, permanent = None, False
-    where = (CHAT, doc.room) if doc.direction == rules.IN else (TELEGRAM, doc.telegram_chat_id)
+    failure, permanent, asked, where = None, False, True, _goes_to(doc)
     try:
         if silence.skips(*where):
-            failure = 'chat_failed' if doc.direction == rules.IN else telegram.UNREACHABLE
+            failure, asked = 'chat_failed' if doc.direction == rules.IN else telegram.UNREACHABLE, where in silence.who
         elif doc.direction == rules.IN:
             doc.matrix_event_id = rooms.post_inbound(doc)
         else:
@@ -719,37 +750,61 @@ def _deliver(name, silence):
                 doc.telegram_message_id = str(telegram.send_message(chat, doc.text, markup))
     except telegram.TelegramError as error:
         failure, permanent = error.code, error.code in telegram.PERMANENT
-        if error.code == telegram.UNREACHABLE and error.status != NOT_ASKED:
-            silence.note(*where, answered=error.status is not None)
+        if error.code == telegram.UNREACHABLE:
+            asked = error.status != NOT_ASKED
+            if asked:
+                silence.note(*where, answered=error.status is not None)
     except rules.OutsideChatError as error:
         failure = error.code
     except ChatError as error:
         failure = 'chat_failed'
         silence.note(*where, answered=error.status is not None)
+    except telegram.too_long():
+        silence.note(*where, answered=False)
+        raise
     if not failure:
         silence.note(*where, answered=True)
     elif not permanent and not _once('try-' + doc.name, TRY_SECONDS):
-        return False    # tried a moment ago already: the same minute's try, which is counted and saved
+        if asked and not doc.failure:
+            doc.failure = failure
+            _save(doc)
+        return False    # tried a moment ago already: the same minute's try, which is counted
     doc.tries = int(doc.tries or 0) + 1
     if not failure:
         doc.delivery, doc.delivered_at, doc.failure = rules.DELIVERED, now_datetime(), None
     else:
-        doc.failure = failure
-        if permanent or doc.tries >= settings()['delivery_tries']:
+        # `failure` is written by a real try only, so without one the message goes on waiting whatever the count says.
+        doc.failure = failure if asked else doc.failure
+        if permanent or doc.failure and doc.tries >= settings()['delivery_tries']:
             doc.delivery = rules.FAILED
     _save(doc)
     if doc.delivery == rules.FAILED:
         _not_delivered(doc, silence)
     elif doc.delivery == rules.DELIVERED and doc.kind == rules.KIND_DELETED:
-        _notice(silence, doc, rules.DELETED_DONE, 'oc-d-')
+        _notice(silence, doc)
     return doc.delivery == rules.DELIVERED
 
 
-def _notice(silence, doc, text, key):
-    """The bot's word to the members about a message; a chat server that is silent in this run is not waited for again."""
+def _word(doc):
+    """What the members are told about how their own message (or the bot's) ended, and the key it is said once under."""
+    if doc.delivery == rules.DELIVERED:
+        return rules.DELETED_DONE, 'oc-d-' + doc.name
+    words = (rules.DELETE_FAILED if doc.kind == rules.KIND_DELETED
+             else rules.NOT_DELIVERED if int(doc.version or 1) == 1 else rules.EDIT_FAILED)
+    return words.format(reason=rules.REASONS.get(doc.failure, 'Telegram refused it')), 'oc-f-' + doc.name
+
+
+def _notice(silence, doc):
+    """Say it now, or let `_tell_rooms` say it later: the chat server is silent in this run, or did not take it. The chat
+    server keeps one message per key, so it stands there once."""
     from erpnext_drive_integrations.outside_chat import rooms
+    said = None
     if not silence.skips(CHAT, doc.room):
-        silence.note(CHAT, doc.room, answered=rooms.notice(doc.room, text, key + doc.name, doc.thread))
+        said = rooms.notice(doc.room, *_word(doc), doc.thread)
+        silence.note(CHAT, doc.room, answered=said is not False)
+    if not said:
+        doc.room_copy = rules.COPY_WAITING
+        _save(doc)
 
 
 def _not_delivered(doc, silence):
@@ -765,10 +820,7 @@ def _not_delivered(doc, silence):
                 _consent_undelivered(doc.name)
         closing = doc.kind == rules.KIND_CONSENT_ASKED and not first   # the buttons stayed; nothing was lost
         if doc.thread and doc.room_copy != rules.COPY_WAITING and not closing:   # (a room copy says it by itself)
-            reason = rules.REASONS.get(doc.failure, 'Telegram refused it')
-            words = (rules.DELETE_FAILED if doc.kind == rules.KIND_DELETED
-                     else rules.NOT_DELIVERED if first else rules.EDIT_FAILED)
-            _notice(silence, doc, words.format(reason=reason), 'oc-f-')
+            _notice(silence, doc)
         return
     alert('not-shown-' + str(doc.room or 'none'), 'critical', 'Outside chat: an outsider\'s message reached no room',
           f'A message is saved in the log but could not be put into its outside room ({doc.failure}). Open the log '
@@ -836,10 +888,10 @@ def _mail_fallback(doc):
 
 def _tell_rooms(silence):
     """Tell the departments' rooms about the messages the business system sent by itself, once each has arrived
-    or failed. Tried again every minute while the chat server is away; given up after a day, and the admin told."""
+    or failed, and what `_notice` could not say. Tried again every minute while the chat server is away; given up after a day, and the admin told."""
     rows = frappe.get_all(rules.MESSAGE, filters={'room_copy': rules.COPY_WAITING}, fields=['name', 'creation',
-                                                                                             'delivery'])
-    for row in sorted(rows, key=lambda r: (r.get('creation'), r['name'])):
+                                                                                             'delivery', 'room'])
+    for row in sorted(rows, key=lambda r: (*silence.turn(CHAT, r.get('room')), r.get('creation'), r['name'])):
         if row.get('delivery') not in (rules.DELIVERED, rules.FAILED):
             continue
         try:
@@ -859,14 +911,19 @@ def _tell_room(name, silence):
     doc = frappe.get_doc(rules.MESSAGE, name, for_update=True)
     if doc.room_copy != rules.COPY_WAITING or doc.delivery not in (rules.DELIVERED, rules.FAILED):
         return
-    by = person_name(doc.written_by if doc.kind == rules.KIND_MOVED else doc.triggered_by)
-    text = rules.room_copy_text(doc.kind, doc.version, doc.text, by,
-                                rules.about(doc.reference_doctype, doc.reference_name),
-                                doc.delivery == rules.DELIVERED, doc.failure, doc.fallback)
+    if doc.kind in (rules.KIND_ALERT, rules.KIND_CONSENT_ASKED, rules.KIND_MOVED):
+        by = person_name(doc.written_by if doc.kind == rules.KIND_MOVED else doc.triggered_by)
+        text, key = rules.room_copy_text(doc.kind, doc.version, doc.text, by,
+                                         rules.about(doc.reference_doctype, doc.reference_name),
+                                         doc.delivery == rules.DELIVERED, doc.failure, doc.fallback), 'oc-c-' + doc.name
+    else:
+        text, key = _word(doc)
+    if silence.skips(CHAT, doc.room) and (CHAT, doc.room) not in silence.who:
+        return      # not asked: its turn comes, and only a room that was asked is given up
     try:
         if silence.skips(CHAT, doc.room):
             raise rules.OutsideChatError('The chat server gives no answer.', 'chat_failed')
-        rooms.tell(doc.room, text, 'oc-c-' + doc.name, doc.thread)
+        rooms.tell(doc.room, text, key, doc.thread)
         doc.room_copy = rules.COPY_POSTED
         silence.note(CHAT, doc.room, answered=True)
     except (ChatError, rules.OutsideChatError) as error:

@@ -194,15 +194,15 @@ def tell(room, text, key, thread=None):
 
 
 def notice(room, text, key, thread=None, chat=None):
-    """The bot's own word to the members, in a thread or in the room. Never important enough to fail anything. False only
-    when the chat server gave no answer at all."""
+    """The bot's own word to the members, in a thread or in the room. Never important enough to fail anything. True: said, or
+    there is nothing to wait for. None: the chat server refused it. False: it gave no answer at all."""
     try:
         chat = chat or bot()
         root = thread and frappe.db.get_value(rules.THREAD, thread, 'root_event')
         content = rules.thread_content(text, root) if root else {'body': text}
         chat.send(_room_id(room), key, dict(content, msgtype='m.notice'))
     except ChatError as error:
-        return error.status is not None
+        return False if error.status is None else None
     except (rules.OutsideChatError, AttributeError):
         pass
     return True
@@ -238,6 +238,9 @@ def pull():
                 frappe.db.commit()
                 service.mark(PULL_AFTER, room['name'], 86400)
                 break
+        except service.telegram.too_long():
+            service.mark(PULL_AFTER, room['name'], 86400)
+            raise
         frappe.db.commit()
     done['sent'] = service.flush()
     return done

@@ -38,7 +38,7 @@ DONE, NOTHING, FAILED = 'done', 'nothing_to_do', 'failed'
 UNFINISHED = 'A block of a person was not finished. Open the app and block the person again.'
 TOKEN_LEFT = "Not done: this person's phone may still send waiting work. Block the person again."
 PHONE = 'Field Face Phone'
-MARK = presence.MARK
+MARK = 'Key Mark'   # as presence.MARK
 
 
 def text(value):

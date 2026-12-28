@@ -241,7 +241,8 @@ class TheExampleFile(unittest.TestCase):
             try:
                 chain = json.loads(base64.b64decode(case['file']).split(b'\n')[1])['chain']
                 steps = [(json.loads(base64.b64decode(link['list'])), link['approval'], link.get('second'), link.get('stop')) for link in chain]
-                late = rules.chain_moment(steps, case['known_phones'])[1]
+                now = datetime.datetime.fromisoformat(case['now'].replace('Z', '+00:00'))
+                late = rules.chain_moment(steps, now, case['known_phones'])[1]
             except (KeyError, ValueError, TypeError, IndexError):
                 continue        # a file that is broken in another way: never published
             looked += bool(steps)
@@ -249,7 +250,10 @@ class TheExampleFile(unittest.TestCase):
                 early.append(case['name'])
                 self.assertEqual(case['want'], 'chain_broken', case['name'])
         self.assertEqual(early, ["the new phone's own list, signed before it counted and read after",
-                                 'a second new phone, signed by the two before the first one counted'])
+                                 'a second new phone, signed by the two before the first one counted',
+                                 'a second new phone that the reader holds, signed before the first one counted',
+                                 'the same, and the reader holds its stop too',
+                                 'the reader knows a later list of the new phone, and one more signed before it counted'])
         self.assertGreater(looked, 30)
 
     def test_the_look_at_a_published_file(self):
@@ -266,7 +270,8 @@ class TheExampleFile(unittest.TestCase):
             with tempfile.TemporaryDirectory() as folder, contextlib.redirect_stdout(io.StringIO()) as said:
                 file = Path(folder, 'updates.list')
                 file.write_bytes(base64.b64decode(cases[name]['file']))
-                self.assertEqual(check_update_list.main([str(file)]), want, name)
+                with mock.patch.object(check_update_list, 'now', lambda: NOW):
+                    self.assertEqual(check_update_list.main([str(file)]), want, name)
                 self.assertEqual(check_update_list.main([str(file) + '.missing']), 2)
             self.assertNotRegex(said.getvalue(), r'MFkw|@|[0-9a-f]{32}')
 

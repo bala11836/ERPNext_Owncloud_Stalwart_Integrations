@@ -390,9 +390,9 @@ def _sees_somebody(but):
         try:
             signin_service.person_pk(each)
             return True
-        except signin_service.NoAccount:
+        except (signin_service.NoAccount, signin_service.NotKnown):
             continue
-        except signin_service.Unavailable:
+        except signin_service.Unavailable:      # no answer: the next one would wait as long
             return False
     return False
 

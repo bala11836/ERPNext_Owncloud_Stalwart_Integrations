@@ -7,12 +7,17 @@ one file and changes nothing. It checks no signature; the PCs do. Prints numbers
 
 Written with AI assistance (Claude)."""
 import base64
+import datetime
 import json
 import sys
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from erpnext_drive_integrations.desktop_updates import rules  # noqa: E402
+
+
+def now():
+    return datetime.datetime.now(datetime.timezone.utc)
 
 
 def look(data):
@@ -22,7 +27,7 @@ def look(data):
         raise ValueError(head)
     steps = [(json.loads(base64.b64decode(link['list'])), link['approval'], link.get('second'), link.get('stop'))
              for link in json.loads(line)['chain']]
-    return (len(steps), *rules.chain_moment(steps))
+    return (len(steps), *rules.chain_moment(steps, now()))
 
 
 def main(args):

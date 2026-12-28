@@ -273,19 +273,32 @@ def counts_from(*signed):
     return max(moments(each)[1] for each in signed) + datetime.timedelta(hours=RECOVERY_HOURS)
 
 
-def chain_moment(chain, first=None):
+def _near(data, signed, now):
+    """Whether the PCs take the time of this signature at all (the reader's `inTime`): not more than a day ahead of now, nor behind the serial."""
+    return _times(signed)[1] <= now + datetime.timedelta(hours=SERIAL_AHEAD_HOURS) and not serial_ahead(data['serial'], signed)
+
+
+def chain_moment(chain, now, first=None):
     """(since when the owner's phone at the end of the chain counts, whether a step was signed too early), as the PCs' `follow` judges.
     chain: [(list, approval, second approval or None, stop or None)], oldest first; first: the list before them. The moment begins with
-    an owner's new phone that the two put in, and stays while the same phone is the owner's; None: it always counted."""
-    since, owner, early = None, first and first[OWNER], False
+    an owner's new phone that the two put in, and stays while the same phone is the owner's; None: it always counted, or the step names a
+    time that no PC takes."""
+    since, owner, early, last = None, first and first[OWNER], False, 0
+    lists = {digest(written(first)): first} if first else {}
     for data, said, second, stop in chain:
-        if second:
+        if data['serial'] <= last:
+            continue        # a reader takes the first link with a list, and nothing older after it
+        last, before = data['serial'], lists.get(data.get('prev'))
+        lists[digest(written(data))] = data
+        # Over a list that the owner's phone had brought the two change nothing.
+        if second and (not before or before[OWNER] != data[OWNER] and all(before.get(each) == data.get(each) for each in (ADMIN, HELPER))):
             counts = counts_from(said['signed'], second['signed'])
             early |= bool(since) and counts - datetime.timedelta(hours=RECOVERY_HOURS) < since
             if not stop:
-                since, owner = counts, data[OWNER]
+                near = all(_near(data, each['signed'], now) for each in (said, second))
+                since, owner = counts if near else None, data[OWNER]
             continue
-        early |= bool(since) and moments(said['signed'])[1] < since
+        early |= not second and bool(since) and moments(said['signed'])[1] < since
         if data[OWNER] != owner:
             since, owner = None, data[OWNER]
     return since, early

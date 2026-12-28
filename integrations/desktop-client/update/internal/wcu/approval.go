@@ -360,13 +360,13 @@ func follow(t Trust, chain []Link, c Config, now time.Time, fresh bool) (Trust, 
 	if len(chain) > chainMax {
 		return t, Error("chain_broken")
 	}
+	t = t.learned(chain, now)
 	for _, link := range chain {
 		next, err := link.phones(c)
 		if err != nil {
 			return t, err
 		}
 		if next.Serial <= t.Phones.Serial { // older than what this PC knows, or the same
-			t.Since = t.since(link, next)
 			continue
 		}
 		if !next.valid(c) {
@@ -403,17 +403,66 @@ func follow(t Trust, chain []Link, c Config, now time.Time, fresh bool) (Trust, 
 	return t, nil
 }
 
-// since gives Since. Where it is missing (kept by an older updater, or the phones came with a setup file) the step that brought exactly
-// these phones still says it: the two who signed it stand in them too.
-func (t Trust) since(link Link, next Phones) time.Time {
-	if !t.Since.IsZero() || link.Second == nil || next.Sum() != t.Phones.Sum() {
-		return t.Since
+// learned gives Since where it is missing (the phones came with a setup file, or an older updater kept them). The file still says it: from
+// the known list back, over lists of the same owner, to the step that brought that phone; the two who signed it stand in it too. Each list
+// names the SHA-256 of the one before it, so nobody can slip in another. A step whose times no PC would take now teaches nothing, nor does
+// one that the two signed over a list which the owner's phone had brought.
+func (t Trust) learned(chain []Link, now time.Time) Trust {
+	if !t.Since.IsZero() {
+		return t
 	}
-	one, two, err := link.signedBy(next)
-	if err != nil {
-		return t.Since
+	steps := stepsOf(chain)
+	for sum := t.Phones.Sum(); ; {
+		step, there := steps[sum]
+		if !there || step.phones.Owner != t.Phones.Owner { // whoever got the place from the owner before always counted
+			return t
+		}
+		before, there := steps[step.phones.Prev]
+		if step.link.Second == nil || there && !step.phones.replaces(before.phones) {
+			sum = step.phones.Prev
+			continue
+		}
+		one, two, err := step.link.signedBy(step.phones)
+		if err != nil || inTime(one.at, step.phones.Serial, now, true) != nil || inTime(two.at, step.phones.Serial, now, true) != nil {
+			return t
+		}
+		t.Since = countsFrom(one, two)
+		return t.sound()
 	}
-	return countsFrom(one, two)
+}
+
+// sound drops a replacement that was signed before the owner's phone counted, held from a time when this PC did not know that moment.
+func (t Trust) sound() Trust {
+	if t.Recovery == nil || t.Since.IsZero() {
+		return t
+	}
+	next, err := t.Recovery.phones(Config{})
+	if err == nil {
+		var one, two signedAt
+		if one, two, err = t.Recovery.signedBy(next); err == nil && !countsFrom(one, two).Add(-recoveryWait).Before(t.Since) {
+			return t
+		}
+	}
+	t.Recovery, t.Wait = nil, Wait{}
+	return t
+}
+
+// step is a link that was read.
+type step struct {
+	link   Link
+	phones Phones
+}
+
+// stepsOf gives the chain's lists of phones by their sums; of two links with the same list the first, which is the one a reader takes.
+func stepsOf(chain []Link) map[string]step {
+	steps := map[string]step{}
+	for _, link := range chain {
+		p, err := link.phones(Config{})
+		if _, twice := steps[p.Sum()]; err == nil && !twice {
+			steps[p.Sum()] = step{link, p}
+		}
+	}
+	return steps
 }
 
 // ancestor says whether this list is one that this PC's own list comes from, or is that one. Each list names the SHA-256 of the one
@@ -422,19 +471,12 @@ func (t Trust) ancestor(sum string, now Phones, chain []Link) bool {
 	if sum == now.Sum() || sum == t.Phones.Sum() {
 		return true
 	}
-	lists := map[string]string{} // each list's sum, and the one it names
-	for _, link := range chain {
-		data, _ := decode(base64.StdEncoding, link.List)
-		var p Phones
-		if readExact(data, &p) {
-			lists[hexSum(data)] = p.Prev
-		}
-	}
+	lists := stepsOf(chain)
 	for at, steps := t.Phones.Prev, 0; at != "" && steps <= chainMax; steps++ {
 		if at == sum {
 			return true
 		}
-		at = lists[at]
+		at = lists[at].phones.Prev
 	}
 	return false
 }
@@ -534,8 +576,7 @@ func (t Trust) replaceOwner(link Link, next Phones, c Config, now time.Time, fre
 // phones of t.Phones may sign the stop, so nobody who was taken off before, and not the new phone.
 func (t Trust) verify(link Link, next Phones, now time.Time, fresh bool) (from, stopped time.Time, err error) {
 	p := t.Phones
-	if p.Admin == "" || p.Helper == "" || next.Admin != p.Admin || next.Helper != p.Helper || next.Owner == p.Owner ||
-		next.Prev != p.Sum() || link.Second == nil {
+	if !next.replaces(p) || next.Prev != p.Sum() || link.Second == nil {
 		return from, stopped, Error("chain_broken")
 	}
 	one, two, err := link.signedBy(next) // next has the same two as p
@@ -555,6 +596,11 @@ func (t Trust) verify(link Link, next Phones, now time.Time, fresh bool) (from, 
 		stopped = stop.early
 	}
 	return countsFrom(one, two), stopped, nil
+}
+
+// replaces: only the owner's phone is another one than in the list before.
+func (p Phones) replaces(before Phones) bool {
+	return before.Admin != "" && before.Helper != "" && p.Admin == before.Admin && p.Helper == before.Helper && p.Owner != before.Owner
 }
 
 // signedBy: when the administrator and the second one signed the owner's new phone.
@@ -604,6 +650,16 @@ func (t Trust) newer(o Trust, c Config) bool {
 		p, _ := t.Recovery.phones(c)
 		return t.Phones.Serial, p.Serial, t.Recovery.Stop != nil
 	}
+	taught := false
+	if t.Phones.Serial == o.Phones.Serial { // what one holds beside its phones counts only as far as it fits the moment that the other has learned
+		taught = o.Since.IsZero() && !t.Since.IsZero()
+		if taught {
+			o.Since = t.Since
+		} else if t.Since.IsZero() {
+			t.Since = o.Since
+		}
+		t, o = t.sound(), o.sound()
+	}
 	a, b, stopped := rank(t)
 	x, y, was := rank(o)
 	switch {
@@ -614,7 +670,7 @@ func (t Trust) newer(o Trust, c Config) bool {
 	case stopped != was:
 		return stopped
 	}
-	return t.Wait.Waited > o.Wait.Waited || (t.Wait.Waited == o.Wait.Waited && o.Since.IsZero() && !t.Since.IsZero())
+	return t.Wait.Waited > o.Wait.Waited || (t.Wait.Waited == o.Wait.Waited && taught)
 }
 
 // inTime: nothing from the future, neither by the phone's clock nor by the serial.

@@ -1424,7 +1424,7 @@ class SigninService(unittest.TestCase):
                                     ('no subject kept', {'chief': dict(there, uid='')}, dict(kept, userid=None)),
                                     ('another address', {'chief': dict(there, email='other@x')}, kept)):
             with self.subTest(name):
-                self.assertEqual(look(accounts, row), 'Unavailable')
+                self.assertEqual(look(accounts, row), 'NotKnown')
 
     def test_a_kept_key_is_asked_about_at_every_use(self):
         asked, cached = self.held(False), signin_service._key_cache('pm@x')

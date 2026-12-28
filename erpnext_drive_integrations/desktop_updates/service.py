@@ -715,10 +715,10 @@ def _again():
 
 
 def _steps(rows):
-    """(the steps after the first list, the first list), for `rules.chain_moment`."""
+    """(the steps after the first list, now, the first list), for `rules.chain_moment`."""
     first, *later = rows
     return [(json.loads(row['list_text']), *(json.loads(row[each]) if row[each] else None for each in (
-        'approval', 'second_approval', 'stop_approval'))) for row in later], json.loads(first['list_text'])
+        'approval', 'second_approval', 'stop_approval'))) for row in later], _utc(), json.loads(first['list_text'])
 
 
 def _may_sign(key, product, phones_row, phones, waiting, data, new):

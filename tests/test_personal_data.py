@@ -2130,6 +2130,15 @@ class Windows(OwnerSite):
                     administrators.finish_lifts()
                 self.assertEqual(len(logged), lines, 'once an hour; nobody at all is seen there when our account may see nobody')
 
+    def test_one_person_who_is_not_known_there_does_not_end_the_look_for_others(self):
+        from erpnext_drive_integrations.custom_hr import signin_service
+        unsure, none, away = signin_service.NotKnown('x'), signin_service.NoAccount('x'), signin_service.Unavailable('away')
+        self.assertIsInstance(unsure, signin_service.Unavailable)
+        for answers, seen, asked in (([unsure, 5], True, 2), ([none, 5], True, 2), ([away, 5], False, 1), ([unsure] * 9, False, None)):
+            with mock.patch.object(signin_service, 'person_pk', side_effect=answers) as asks:
+                self.assertIs(administrators._sees_somebody(B), seen)
+            self.assertEqual(asks.call_count, asked or len({*ownership.users(), *self.state()['admins']} - {B}))
+
     def test_a_line_that_was_rolled_back_is_written_again(self):
         from erpnext_drive_integrations.custom_hr import signin_service
         logged = []

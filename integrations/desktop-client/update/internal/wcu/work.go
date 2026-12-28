@@ -181,7 +181,7 @@ func (s *Store) trust(c Config) Trust {
 			t.Recovery, t.Wait = nil, Wait{}
 		}
 	}
-	return t
+	return t.sound()
 }
 
 func (s *Store) keepPhones(c Config, t Trust) error {

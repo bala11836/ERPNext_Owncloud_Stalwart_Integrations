@@ -571,6 +571,52 @@ func TestTwoReplacementsAtOnce(t *testing.T) {
 	code(t, "the owner's own change without a stop", err, "chain_broken")
 }
 
+// A PC whose phones came with a setup file does not know since when the owner's new phone counts. What it holds beside them has to fit once a
+// file says it, also on the disk.
+func TestTheMomentIsLearnedLater(t *testing.T) {
+	w := newLost(t)
+	now, second := w.at.Add(5*waits), NewPhone()
+	p := w.new.Next(w.at.Add(time.Hour).Unix(), second, w.admin, w.helper)
+	early := NewOwner(p, w.admin.ApproveNewOwner(p, w.at.Add(time.Hour)), w.helper.ApproveNewOwner(p, w.at.Add(time.Hour)), nil)
+	held, err := w.once(Trust{Phones: w.new}, w.admin, now, early) // the file left out the step before
+	code(t, "without the step before", err, "ok")
+	if held = waited(held, now); held.now(w.c, now).Owner != second.Public() {
+		t.Fatal("the example does not hold the second phone")
+	}
+	learned, err := w.once(held, w.fresh, now, w.step(nil))
+	code(t, "the step before comes", err, "ok")
+	w.want("the step before comes", learned, now, w.fresh)
+	if learned.Recovery != nil || !learned.Since.Equal(w.at.Add(waits)) {
+		t.Error("the held step is still there, or the moment is not")
+	}
+	s := &Store{Root: t.TempDir()}
+	for _, disk := range []Trust{held, {Phones: held.Phones, Since: learned.Since, Recovery: held.Recovery, Wait: held.Wait}} {
+		if err := s.writeJSON(phonesIn, disk); err != nil {
+			t.Fatal(err)
+		}
+		if err := s.keepPhones(w.c, learned); err != nil {
+			t.Fatal(err)
+		}
+		if got := s.trust(w.c); got.Recovery != nil || !got.Since.Equal(learned.Since) {
+			t.Error("the disk still holds it")
+		}
+	}
+	if held.newer(learned, w.c) {
+		t.Error("what holds the early step counts as newer")
+	}
+	// What was signed in time stays held.
+	later := now.Add(-2 * time.Hour)
+	p = w.new.Next(later.Unix(), second, w.admin, w.helper)
+	good := NewOwner(p, w.admin.ApproveNewOwner(p, later), w.helper.ApproveNewOwner(p, later), nil)
+	held, err = w.once(Trust{Phones: w.new}, w.admin, now, good)
+	code(t, "a good one", err, "ok")
+	learned, err = w.once(held, w.fresh, now, w.step(nil), good)
+	code(t, "a good one, and the step before", err, "ok")
+	if learned.Recovery == nil || learned.Since.IsZero() || !learned.newer(held, w.c) {
+		t.Error("the good one is gone")
+	}
+}
+
 func TestClocks(t *testing.T) {
 	w := newLost(t)
 	start := Trust{Phones: w.first}

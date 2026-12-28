@@ -67,6 +67,7 @@ The business system's part (`portal/sso.py`) goes first or together: without it 
 | 5. The other tools again | `app-keys`, `browser-block`, `thinclient-only`, `outside-reader`, the fingerprint of `full-rights` | each one's `check`; `app-keys` names `cloud-signin` as gated; then `check(profile)` here is `[]`; when it names the steps, `apply` here again, so that no refusal stands behind the end of somebody's login | each its own |
 | 6. Try it alone | `https://<sign-in service>/if/flow/cloud-signin/` in a private window, with a phone | signed in | close it |
 | 7. Everybody | `switch_on(profile)`; it refuses while step 4 or 5 is open | `check(profile)` is `[]` | `switch_off(profile)`: the old page at once |
+| 8. Watch it | whoever installs it sets up `check(profile)` on a schedule, at least daily, with a message to an administrator when it is not `[]` | the schedule has run once and said so | end the schedule |
 
 Then in a browser: sign in by QR; close the QR window, "Show QR"; "Use email instead"; the phone app signs out and in; an outside reader signs in; Guest on a thin
 client asks for the passkey once.
@@ -91,13 +92,13 @@ reading, make sure that:
   rule that looks at `device` alone is not the same;
 - it only reads. It is asked three times in one sign-in, twice just before a held login ends (here and on the old flow's step) and once at the login step: one that counts, uses up a token or asks another service could say yes and then
   no, and the held login would be gone;
-- its own texts are not shown on the new page, for one may be the text of an error; the refusal says its own words. In the old flow authentik still shows them.
+- when it refuses, its own texts are not shown on the new page, for one may be the text of an error; the refusal says its own words. In the old flow authentik still shows them.
 
 The tool refuses on its own what is always different or hidden: the request, the address, `auth_method`, the typed name, the flow's own steps, `ak_call_policy`.
 
-A rule put on the old login step later holds here at once: our step asks that step live, too. Every other new rule or step of the old flow holds here only after `apply`.
+A rule put on the old login step later is asked here at once, for our step asks that step live, too; whether it means the same here is only known once it was read (`login_rules`). Every other new rule or step of the old flow holds here only after `apply`.
 **So on production `check(profile)` runs on a schedule, at least daily, and once more after any tool has changed the flow; when it names a difference, `apply` again.** Nothing here
-sets that schedule up. Without a login step in the old flow nobody gets in here either.
+sets that schedule up: it is step 8 above. When the old flow is renamed, deleted or left without a login step, nobody gets in here either: `switch_off` does not help then, bring the old flow back.
 
 While another tool's step stands between ours and the login step and would come, the page refuses where somebody's login would have ended; `apply` puts the order right.
 

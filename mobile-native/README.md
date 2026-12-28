@@ -101,13 +101,13 @@ tap leads to a finished screen. This folder currently holds the foundation every
     5 s, 15 s, 60 s and then every 5 minutes while something on screen still fails; at most one every 2 s, nothing
     while locked. A pass reads again what could not be read for the connection (Cockpit and its figures, the bar's
     numbers, Inbox, Tasks, HR, attendance and team, away-day incidents, number checks, other sign-ins, sign-up
-    checks, faces of the team), asks `request_status` for a check-in or mark whose answer was lost (settled once it
+    checks, faces of the team, an approval's whole document), asks `request_status` for a check-in or mark whose answer was lost (settled once it
     arrived, never sent twice), and looks for the place again (a rough fix or outside the site: every 3 s for 20 s;
     location off: every 3 s; no fix: at the pass). The waits are shared by all screens: one pass serves every screen,
     and while any screen still fails, all wait the same steps. "Try again" shows only after the fast tries, or after a
     minute of failing (a network the phone never marks validated), as a quiet text button. Refusals keep their card and
     are never read again by themselves (core `Recovery` R11, R13) where the screen knows the reason: Cockpit's figures,
-    HR, number checks, away-day incidents, other sign-ins (by `Why`), Tasks' list and the faces' agreement and workers
+    HR, number checks, away-day incidents, other sign-ins (by `Why`), Tasks' list, an approval's whole document and the faces' agreement and workers
     (by the answer's code, R13). Cockpit's attendance, My attendance, My team, Inbox, approvals and sign-up checks do
     not yet carry the reason out of their reads: a refusal there is read again at the passes (a read only; cleanup row).
     Nothing that decides, approves, pays or signs is automatic. One write is (OUT-2, MD 8 Dec): an own check-in or

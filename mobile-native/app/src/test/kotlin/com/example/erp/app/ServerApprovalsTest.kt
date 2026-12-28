@@ -629,6 +629,19 @@ class ServerApprovalsTest {
         tap("Back to the approval")
         tap("Show the whole document")
         waitFor(ApprovalDocument.UNREADABLE)
+        shown(com.example.erp.core.Recovery.BY_ITSELF)
+        absent("Try again") // the app reads it again by itself; the button comes once its own tries have slowed down
+        var tries = 0
+        while (!Recover.slow && tries++ < 10) {
+            val at = Recover.clock() + 20_000
+            Recover.clock = { at }
+            Recover.tick(open = true)
+            androidx.compose.runtime.snapshots.Snapshot.sendApplyNotifications()
+            waitFor(ApprovalDocument.UNREADABLE)
+            compose.waitForIdle()
+        }
+        assertTrue(Recover.slow)
+        waitFor("Try again")
         documentReply = null
         tap("Try again")
         waitFor("Supplier: Supplier A")
@@ -655,12 +668,29 @@ class ServerApprovalsTest {
         noReadingByItself("the document stands there: nothing is read")
     }
 
+    /** The table agreed on 28 Dec 2026: a server that asked to wait is not "no connection"; it is read again shortly, by itself. */
+    @Test
+    fun aBusyServersWholeDocumentIsReadAgainShortly() {
+        documentReply = Reply.Answer(429)
+        showDocument()
+        waitFor(com.example.erp.core.Why.SLOW_DOWN.sentence)
+        shown(com.example.erp.core.Recovery.BY_ITSELF_SOON)
+        absent("no connection")
+        absent(com.example.erp.core.Recovery.BY_ITSELF)
+        absent("Try again")
+        documentReply = null
+        passNow()
+        waitFor("Supplier: Supplier A")
+    }
+
     /** P2 D5: a refusal is not asked again by itself, also one that keeps its "Try again". */
     @Test
     fun aRefusedWholeDocumentIsNotReadByItself() {
         documentReply = Reply.Answer(403)
         showDocument()
         waitFor("You may not open this, or it no longer waits.")
+        absent("It is read again by itself")
+        absent("Try again")
         noReadingByItself("refused")
     }
 
@@ -670,6 +700,7 @@ class ServerApprovalsTest {
         showDocument()
         waitFor(ApprovalDocument.UNREADABLE)
         shown("Try again")
+        absent("It is read again by itself")
         noReadingByItself("refused")
     }
 
@@ -685,6 +716,7 @@ class ServerApprovalsTest {
             showDocument()
             waitFor(ApprovalDocument.UNREADABLE)
             shown(ApprovalDocument.KEPT)
+            absent("It is read again by itself")
             documentReply = null
             noReadingByItself("held")
             box.forget()

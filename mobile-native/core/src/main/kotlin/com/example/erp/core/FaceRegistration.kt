@@ -87,11 +87,11 @@ sealed interface Enrolled {
 data class People(val list: List<FacePerson>?, val off: Boolean = false, val unread: Unread? = null)
 
 /**
- * A reading of the faces page that failed: [why], and [retry]: for the connection or a server failure, so read again by
+ * A reading that failed (the faces page, an approval's whole document): [why], and [retry]: for the connection or a server failure, so read again by
  * itself (b42, Recovery R13), never a refusal.
  */
 data class Unread(val why: Why, val retry: Boolean) {
-    /** What the page says: [what] could not be loaded, and why. Only no connection asks for signal. */
+    /** What the faces page says: [what] could not be loaded, and why. Only no connection asks for signal. */
     fun sentence(what: String): String = "$what ${if (why == Why.NO_CONNECTION) FaceRegistration.NEEDS_SERVER else why.sentence}"
 
     companion object {

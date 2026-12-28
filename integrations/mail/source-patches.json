@@ -29,7 +29,7 @@
     {
       "why": "P198 (register WEBMAIL-7): the mailbox of a colleague who has left stands beside the own one as \"Priya (left)\", not as an address",
       "from": "  private mapRawMailbox(mb: JMAPMailbox, accountId: string): Mailbox {",
-      "to": "  /** P198 (register WEBMAIL-7): accounts whose name on the mail server ends with \" (left)\" are shown by it. */\n  private leftNames: Record<string, string> = {};\n\n  private async readLeftNames(accountIds: string[]): Promise<void> {\n    const others = accountIds.filter((id) => id !== this.accountId);\n    if (others.length === 0) return;\n    const owners = await this.getAccountOwners(others);\n    if (Object.keys(owners).length === 0) return;\n    this.leftNames = {};\n    for (const [id, owner] of Object.entries(owners)) {\n      if (owner.description?.endsWith(' (left)')) this.leftNames[id] = owner.description;\n    }\n  }\n\n  private mapRawMailbox(mb: JMAPMailbox, accountId: string): Mailbox {"
+      "to": "  /** P198 (register WEBMAIL-7): accounts whose name on the mail server ends with \" (left)\" are shown by it. */\n  private leftNames: Record<string, string> = {};\n  /** P369 (register WEBMAIL-8): how the mail server names each account, and of which kind it is. */\n  private cloudOwners: Record<string, Principal> = {};\n\n  private async readLeftNames(accountIds: string[]): Promise<void> {\n    const others = accountIds.filter((id) => id !== this.accountId);\n    if (others.length === 0) return;\n    const owners = await this.getAccountOwners(accountIds);\n    if (Object.keys(owners).length === 0) return;\n    this.leftNames = {};\n    this.cloudOwners = owners;\n    for (const [id, owner] of Object.entries(owners)) {\n      if (id !== this.accountId && owner.description?.endsWith(' (left)')) this.leftNames[id] = owner.description;\n    }\n  }\n\n  private mapRawMailbox(mb: JMAPMailbox, accountId: string): Mailbox {"
     },
     {
       "why": "P198 (register WEBMAIL-7): the mailbox of a colleague who has left stands beside the own one as \"Priya (left)\", not as an address",
@@ -40,6 +40,21 @@
       "why": "P198 (register WEBMAIL-7): the mailbox of a colleague who has left stands beside the own one as \"Priya (left)\", not as an address",
       "from": "      accountName: account?.name || (isPrimary ? this.username : accountId),\n      isShared: !isPrimary,\n    } as Mailbox;",
       "to": "      accountName: this.leftNames[accountId] || account?.name || (isPrimary ? this.username : accountId),\n      isShared: !isPrimary,\n    } as Mailbox;"
+    },
+    {
+      "why": "P369 (register WEBMAIL-8): the mailboxes this sign-in reaches, and to notice when one is given or taken away",
+      "from": "  async getAccountOwners(ids: string[]): Promise<Record<string, Principal>> {",
+      "to": "  cloudBoxes(): Array<{ id: string; address: string; name: string; own: boolean; group: boolean | null; readOnly: boolean }> {\n    return Object.entries(this.accounts).map(([id, account]) => {\n      const owner = this.cloudOwners[id];\n      return { id, address: account.name || id, name: owner?.description || '', own: id === this.accountId,\n        group: owner ? owner.type === 'group' : null, readOnly: account.isReadOnly === true };\n    });\n  }\n\n  /** Called when an account was given to this sign-in or taken away. */\n  cloudAccountsChanged: (() => void) | null = null;\n  private cloudLooking = false;\n\n  /** Reads the session again; upstream reads it at sign-in only. */\n  async cloudLook(): Promise<void> {\n    if (this.cloudLooking || !this.session || this.intentionallyDisconnected) return;\n    this.cloudLooking = true;\n    try {\n      const before = Object.keys(this.accounts).sort().join();\n      await this.refreshSession();\n      if (Object.keys(this.accounts).sort().join() !== before) {\n        if (this.sseWanted) this.startSecondaryAccountPoll();\n        this.cloudAccountsChanged?.();\n      }\n    } catch {\n      // The next answer, or the next look, tries again.\n    } finally {\n      setTimeout(() => { this.cloudLooking = false; }, 3000);\n    }\n  }\n\n  /** Every answer of the server names the session it was given in (RFC 8620, 3.4). */\n  private cloudNote(answer: unknown): void {\n    const now = (answer as { sessionState?: unknown } | null)?.sessionState;\n    const known = (this.session as { state?: unknown } | null)?.state;\n    if (this.cloudAccountsChanged && typeof now === 'string' && known && now !== known) void this.cloudLook();\n  }\n\n  async getAccountOwners(ids: string[]): Promise<Record<string, Principal>> {"
+    },
+    {
+      "why": "P369 (register WEBMAIL-8): an answer from another session: the accounts are read again",
+      "from": "      reportMethodErrors(methodCalls, parsed);",
+      "to": "      reportMethodErrors(methodCalls, parsed);\n      this.cloudNote(parsed);"
+    },
+    {
+      "why": "P369 (register WEBMAIL-8): the same for the regular question whether something changed",
+      "from": "      if (Array.isArray(data?.methodResponses)) responses.push(...data.methodResponses);",
+      "to": "      if (Array.isArray(data?.methodResponses)) responses.push(...data.methodResponses);\n      this.cloudNote(data);"
     }
   ],
   "components/email/email-viewer.tsx": [
@@ -64,6 +79,69 @@
       "why": "P397 (register WEBMAIL-5): beside a mail with a file link, whether its sender was asked to upload the file to us",
       "from": "{phishingMarked && <PhishingMarkBanner className=\"px-4\" />}",
       "to": "{phishingMarked && <PhishingMarkBanner className=\"px-4\" />}\n      <CloudFileRequest emailId={email.id} messageId={email.messageId} />"
+    }
+  ],
+  "components/mail/mail-app.tsx": [
+    {
+      "why": "P369 (register WEBMAIL-8): the sender of a mail being written stays when another mailbox is opened: upstream chose again as long as nobody had picked one",
+      "from": "  const composerSourceEmail = usePinnedPerSession(composerSessionId, selectedEmail);",
+      "to": "  const composerSourceEmail = usePinnedPerSession(composerSessionId, selectedEmail);\n  const composerFromEmail = usePinnedPerSession(composerSessionId, resolveComposeAccountEmail(\n    mailboxes,\n    selectedMailbox,\n    useAccountStore\n      .getState()\n      .getAccountById(viewingAccountId ?? activeAccountId ?? '')?.email,\n  ));"
+    },
+    {
+      "why": "P369 (register WEBMAIL-8): the same, handed to the composer",
+      "from": "        composeFromAccountEmail={resolveComposeAccountEmail(\n          mailboxes,\n          selectedMailbox,\n          useAccountStore\n            .getState()\n            .getAccountById(viewingAccountId ?? activeAccountId ?? '')?.email,\n        )}",
+      "to": "        composeFromAccountEmail={composerFromEmail}"
+    },
+    {
+      "why": "P369 (register WEBMAIL-8): a new folder is made in the mailbox shown",
+      "from": "createMailbox(client, name, undefined, accountId)",
+      "to": "createMailbox(client, name, undefined, accountId ?? useShownStore.getState().alone ?? undefined)"
+    },
+    {
+      "why": "P369 (register WEBMAIL-8): a new folder is made in the mailbox shown",
+      "from": "import { usePinnedPerSession } from \"@/hooks/use-pinned-per-session\";",
+      "to": "import { usePinnedPerSession } from \"@/hooks/use-pinned-per-session\";\nimport { useShownStore } from \"@/stores/cloud-shown-store\";"
+    }
+  ],
+  "components/layout/sidebar.tsx": [
+    {
+      "why": "P369 (register WEBMAIL-8): the pane shows the mailbox of the open tab alone",
+      "from": "import { hiddenSharedMailIds, isSharedMailAccountVisible, setSharedMailAccountHidden } from \"@/lib/shared-mail-visibility\";",
+      "to": "import { hiddenSharedMailIds, isSharedMailAccountVisible, setSharedMailAccountHidden } from \"@/lib/shared-mail-visibility\";\nimport { paneTree } from \"@/lib/cloud-mailbox-tabs\";\nimport { useShownStore } from \"@/stores/cloud-shown-store\";"
+    },
+    {
+      "why": "P369 (register WEBMAIL-8): the pane shows the mailbox of the open tab alone",
+      "from": "  const mailboxTree = useMemo(() => buildMailboxTree(mailboxes), [mailboxes]);",
+      "to": "  const cloudShown = useShownStore();\n  const mailboxTree = useMemo(() => paneTree(buildMailboxTree, mailboxes, cloudShown), [mailboxes, cloudShown]);"
+    },
+    {
+      "why": "P369 (register WEBMAIL-8): its own Scheduled row, not that of the own mailbox",
+      "from": "    if (!showScheduledMailbox) return null;\n    const accountId = account?.accountId;",
+      "to": "    if (!showScheduledMailbox) return null;\n    const accountId = account?.accountId ?? cloudShown.alone ?? undefined;"
+    }
+  ],
+  "app/(main)/[locale]/layout.tsx": [
+    {
+      "why": "P369 (register WEBMAIL-8): the messages with the Desk",
+      "from": "import { MainWindowOnly } from \"@/components/popout/main-window-only\";",
+      "to": "import { MainWindowOnly } from \"@/components/popout/main-window-only\";\nimport { CloudMailboxTabs } from \"@/components/cloud-mailbox-tabs\";"
+    },
+    {
+      "why": "P369 (register WEBMAIL-8): the messages with the Desk",
+      "from": "                    <ImpersonationReconciler />",
+      "to": "                    <CloudMailboxTabs />\n                    <ImpersonationReconciler />"
+    }
+  ],
+  "stores/email-store.ts": [
+    {
+      "why": "P369 (register WEBMAIL-8): \"mark all read\" marks the mailbox shown, not the own one behind it",
+      "from": "    return markReadAskingPlugins(client, {}, undefined, (actionClient) => actionClient.markAllAsRead());",
+      "to": "    const shown = useShownStore.getState().alone ?? undefined;\n    return markReadAskingPlugins(client, {}, shown, (actionClient) => actionClient.markAllAsRead(undefined, shown));"
+    },
+    {
+      "why": "P369 (register WEBMAIL-8): \"mark all read\" marks the mailbox shown, not the own one behind it",
+      "from": "import { isSharedOut } from '@/lib/mailbox-shared-out';",
+      "to": "import { isSharedOut } from '@/lib/mailbox-shared-out';\nimport { useShownStore } from '@/stores/cloud-shown-store';"
     }
   ]
 }

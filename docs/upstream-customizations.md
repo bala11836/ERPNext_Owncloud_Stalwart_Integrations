@@ -1137,7 +1137,7 @@ Made against: v16.60.2 (`2df0425`).
 
 ### FRAPPE-OUTSIDE-READERS An account that opens six calls and nothing else; the name of an account (P409)
 
-- **What:** the last check of who is calling refuses every address but ours for an outside reader; `has_permission` and `permission_query_conditions` for
+- **What:** the last check of who is calling (`custom_hr/administrators.py`, `check_request`, in `auth_hooks`) refuses every address but ours for an outside reader; `has_permission` and `permission_query_conditions` for
   `*` give such an account no record and no row; `doc_events` for `*` and `before_job` refuse saving and jobs. `User.validate` sets the one role and
   `Website User` after Frappe chose the kind of account, and writes the name of every account; `Employee.on_update` writes HR's name into the account.
 - **How:** `outside_access/hooks.py`, `outside_access/guards.py`, `custom_hr/account_names.py`, root `hooks.py`.

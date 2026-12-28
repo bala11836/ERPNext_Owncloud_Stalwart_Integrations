@@ -8,8 +8,9 @@
 
 The account itself: only the one role, no key, no employee record, and it cannot be renamed, deleted or turned into another (`account`).
 """
+import html
+
 import frappe
-from frappe.model.document import Document
 
 from erpnext_drive_integrations.outside_access import readers, rules, texts
 
@@ -34,7 +35,7 @@ def request():
         mine = readers.reader(user)
     except readers.NotKnown:
         # The record cannot be read. The people of the company go on working; whoever may be an outside reader does not.
-        if readers.of_the_company(user):
+        if readers.let_on(user):
             return
         refuse('outside_not_known')
     if mine is None:
@@ -135,29 +136,16 @@ def account(doc, method=None, *args, **_kwargs):
 def _known(user):
     try:
         return str(user or '').lower() in readers.everybody()
-    except Exception:  # noqa: BLE001 - in doubt it is one: its account is not changed
-        return True
+    except Exception:  # noqa: BLE001 - as at the door: the company goes on, any other account stays as it is
+        if not frappe.db.exists('User', user) or readers.let_on(user):
+            return False
+        refuse('outside_not_known')
 
 
 def employee(doc, method=None):
     """Employee: an outside reader is never linked to a staff record, or the staff's rules would open pay and papers for them."""
-    if doc.get('user_id') and _known(doc.get('user_id')):
-        refuse('outside_account_fixed')
-
-
-class Kept(Document):
-    """Records that only this module writes. A form, an import or a call that saves one is refused, for an administrator too."""
-
-    def validate(self):
-        if not self.flags.outside_access or self.doctype == rules.EVENT and not self.is_new():
-            refuse('server_only')
-
-    def on_trash(self):
-        refuse('server_only')
-
-    def before_rename(self, *_args, **_kwargs):
-        refuse('server_only')
-
-    def on_update(self):
-        if self.doctype == rules.CASE:
-            readers.forget()
+    address = str(doc.get('user_id') or '').lower()
+    if address and _known(address):
+        # A job, because what is written here is undone by the refusal.
+        frappe.enqueue('erpnext_drive_integrations.outside_access.service.ask_release', address=address)
+        refuse('release_first', address=html.escape(address))

@@ -2,7 +2,10 @@
 
 For the outside reader, and the only ones open to such an account (guards.CALLS): `mine`, `records`, `record`, `ledger`, `attachment`,
 `take_out`. Each takes the access from the session, never from the caller, and writes down what was opened.
-For the company: `ask`, `confirm`, `withdraw`, `refuse`, `approve`, `stop`, `invite_again`, `release`, `cases`.
+For the company: `ask`, `question`, `withdraw`, `stop`, `invite_again`, `release`, `cases`.
+A yes is given on the key phone with its signature, never here: `question` only draws the code the phone scans (custom_hr/computer_changes.py).
+`invite_again` and `release` pass the guard of every approval. `stop` and `withdraw` only take something away and work at once, on every
+signed-in device.
 """
 import base64
 import csv
@@ -10,6 +13,8 @@ import io
 
 import frappe
 
+from erpnext_drive_integrations.custom_hr import presence
+from erpnext_drive_integrations.custom_hr.computer_changes import limited
 from erpnext_drive_integrations.outside_access import guards, pages, readers, reading, rules, service
 
 
@@ -159,9 +164,11 @@ def ask(people=None, firm=None, projects=None, kinds=None, first=None, last=None
 
 
 @frappe.whitelist(methods=['POST'])
-def confirm(name=None):
-    service.confirm(name)
-    return {'code': 'done'}
+@limited(30, 'POST')
+def question(name=None):
+    """The yes of the head or of an administrator, as a QR code on their computer for the app on their key phone; `computer_change_status` and
+    `computer_change_cancel` follow it."""
+    return service.question(name)
 
 
 @frappe.whitelist(methods=['POST'])
@@ -171,31 +178,22 @@ def withdraw(name=None):
 
 
 @frappe.whitelist(methods=['POST'])
-def refuse(name=None):
-    service.refuse(name)
-    return {'code': 'done'}
-
-
-@frappe.whitelist(methods=['POST'])
-def approve(name=None):
-    service.approve(name)
-    return {'code': 'done'}
-
-
-@frappe.whitelist(methods=['POST'])
 def stop(name=None):
-    """`code`: done, or signin_service_follows when the access is closed here and the sign-in service did not answer."""
+    """A no to a request that waits, or the end of an access that runs. It only takes away, so it needs no signature. `code`: done, or
+    signin_service_follows when the access is closed here and the sign-in service did not answer."""
     return {'code': 'done' if service.stop(name) else 'signin_service_follows'}
 
 
 @frappe.whitelist(methods=['POST'])
 def invite_again(name=None, person=None):
+    presence.guard('approve', rules.CASE, name)
     service.invite_again(name, person)
     return {'code': 'done'}
 
 
 @frappe.whitelist(methods=['POST'])
 def release(person=None):
+    presence.guard('approve')
     service.release(person)
     return {'code': 'done'}
 

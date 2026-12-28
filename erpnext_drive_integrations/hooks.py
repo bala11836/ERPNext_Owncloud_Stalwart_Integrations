@@ -32,7 +32,9 @@ _OFF_UNLESS_ON = ("file_links", "outside_chat")
 
 def _feature_enabled(name, configured):
     """cloud_features switch for one feature; `custom_hr` was called `field` before, and that key still counts.
-    A feature in `_OFF_UNLESS_ON` loads only when its switch is true."""
+    A feature in `_OFF_UNLESS_ON` loads only when its switch is true. What closes the ERP to people from outside (P409) has no switch."""
+    if name == "outside_access":
+        return True
     if name in _OFF_UNLESS_ON:
         return configured.get(name) is True
     return configured.get(name, configured.get("field", True) if name == "custom_hr" else True) is not False
@@ -48,9 +50,7 @@ _ALWAYS = {"personal": "erpnext_drive_integrations.custom_hr.personal_hooks",
            "admin_record": "erpnext_drive_integrations.admin_record.hooks",
            # P398: the owner and the administrators. Last of these: its check of the caller runs after every hook that signs
            # one in (the phone app's token, the send-only token of presence_hooks).
-           "owner": "erpnext_drive_integrations.custom_hr.owner_hooks",
-           # P409: after it, for the same reason: an outside reader is known however they were signed in, and opens only our few calls.
-           "outside_access": "erpnext_drive_integrations.outside_access.hooks"}
+           "owner": "erpnext_drive_integrations.custom_hr.owner_hooks"}
 for _feature in ("portal", "custom_hr", "onboarding", "drive_store", "chat_rooms", "mobile_push", "notifications", "team_tasks", "admin_alerts", "thinclient_sessions", "phone_app", "file_links", "file_archive", "outside_chat", "support_help", "personal", "pay", "presence", "api_keys", "admin_record", "owner", "outside_access"):
     if _feature not in _ALWAYS and not _feature_enabled(_feature, _configured):
         continue

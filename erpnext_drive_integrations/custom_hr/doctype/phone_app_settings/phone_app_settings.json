@@ -957,7 +957,7 @@
    "fieldtype": "Int",
    "default": "8",
    "permlevel": 1,
-   "description": "Default 8; allowed 1 to 12. Counted from the sign-in, also while they work. The owner."
+   "description": "Default 8; allowed 1 to 8. Counted from the sign-in, also while they work. The owner."
   },
   {
    "fieldname": "outside_report_rows",

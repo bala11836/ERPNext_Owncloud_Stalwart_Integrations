@@ -97,6 +97,9 @@ CROSSED = {
         'custom_hr/face_service.py custom_hr/hr_writes.py custom_hr/mail_reach.py custom_hr/patches/hr_confirm_waiting.py custom_hr/personal_window.py custom_hr/phone_requests.py '
         'custom_hr/presence.py custom_hr/real_database_integration_tests.py custom_hr/send_token.py custom_hr/site_boundary_service.py '
         'custom_hr/site_zones.py custom_hr/teams.py'),
+    ('custom-hr', 'outside-access'): (
+        "the last check of who is calling starts with the door for people from outside; their team is confirmed with the code on the computer; outside-access "
+        "builds on custom-hr, so declaring it here would make a circle", 'custom_hr/administrators.py custom_hr/computer_changes.py'),
     ('custom-hr', 'phone-app-server'): (
         "the client of the sign-in service is kept there; the admin's settings pages take their limits from its rules",
         'custom_hr/admin_phone.py custom_hr/content_guard.py custom_hr/full_rights.py custom_hr/owner_recovery.py custom_hr/signin_service.py'),
@@ -116,7 +119,6 @@ CROSSED = {
     ('erp-addon-shell', 'notifications'): (FILL, 'settings_fill.py'),
     ('erp-addon-shell', 'onboarding'): (f'{SHELL}; {FILL}', 'bootstrap.py settings_fill.py'),
     ('erp-addon-shell', 'outside-chat'): (FILL, 'settings_fill.py'),
-    ('erp-addon-shell', 'outside-access'): (SHELL, 'hooks.py'),
     ('erp-addon-shell', 'phone-app-server'): (f'{SHELL}; {FILL}', 'hooks.py settings_fill.py'),
     ('erp-addon-shell', 'portal-sso'): (f'{SHELL}; {FILL}', 'hooks.py settings_fill.py'),
     ('erp-addon-shell', 'thinclient-sessions'): (FILL, 'settings_fill.py'),

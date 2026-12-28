@@ -10,8 +10,8 @@ from zoneinfo import ZoneInfo
 
 ROLE = 'Outside Reader'         # opens nothing by itself: no right on any kind of record hangs on it
 CASE, PERSON, PROJECT, EVENT = 'Outside Access', 'Outside Access Person', 'Outside Access Project', 'Outside Access Event'
-ASKED, CONFIRMED, APPROVED, REFUSED, WITHDRAWN, STOPPED, ENDED = 'Asked', 'Confirmed', 'Approved', 'Refused', 'Withdrawn', 'Stopped', 'Ended'
-WAITING, CLOSED = (ASKED, CONFIRMED), (REFUSED, WITHDRAWN, STOPPED, ENDED)
+ASKED, CONFIRMED, APPROVED, REFUSED, WITHDRAWN, STOPPED, ENDED, UNANSWERED = 'Asked', 'Confirmed', 'Approved', 'Refused', 'Withdrawn', 'Stopped', 'Ended', 'Unanswered'
+WAITING, CLOSED = (ASKED, CONFIRMED), (REFUSED, WITHDRAWN, STOPPED, ENDED, UNANSWERED)
 MOST_PEOPLE, MOST_PROJECTS, MOST_ROWS_OF_A_RECORD = 20, 50, 2000
 WARN_DAYS = 3
 MAIL = re.compile(r"[a-z0-9.!#$%&'*+/=?^_`{|}~-]{1,64}@[a-z0-9](?:[a-z0-9-]*[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]*[a-z0-9])?)+")

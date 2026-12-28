@@ -62,6 +62,7 @@ def _staff():
 
 def ask(people, firm, projects, kinds, first, last, reason):
     """The name of the request. By the head it is confirmed already."""
+    from erpnext_drive_integrations.custom_hr import computer_changes
     if not texts.AGREED:
         _refuse('not_open_yet')
     user = _staff()
@@ -70,7 +71,9 @@ def ask(people, firm, projects, kinds, first, last, reason):
         _refuse('no_head')
     try:
         people = rules.addresses(frappe.parse_json(people) if isinstance(people, str) and people.lstrip().startswith('[') else people)
-        firm, reason = rules.words(firm, 'firm_missing', 80), rules.words(reason, 'reason_missing', 500)
+        firm, reason = rules.words(firm, 'firm_missing', 80), computer_changes.typed_reason(rules.words(reason, 'reason_missing', 500))
+        if '<' in firm + reason or '>' in firm + reason:
+            raise Refused('firm_missing' if '<' in firm or '>' in firm else 'reason_missing')       # Frappe would change it when it is saved
         most = readers.setting('outside_days_most')
         try:
             first, last = rules.period(first, last, _today(), most)
@@ -91,8 +94,10 @@ def ask(people, firm, projects, kinds, first, last, reason):
                           'kinds': '\n'.join(kinds), 'first_day': str(first), 'last_day': str(last), 'reason': reason,
                           'asked_by': user, 'asked_at': _now(), **({'confirmed_by': user, 'confirmed_at': _now()} if head else {})})
     doc.flags.outside_access = True
+    if len(_asked(doc)) > computer_changes.VALUE_MAX:
+        _refuse('too_many_people')          # the key phone could not show it all
     doc.insert(ignore_permissions=True)
-    _tell(administrators() if head else heads_of(department), 'notice_ask_admin' if head else 'notice_ask_head', doc, by=user)
+    _tell(_others(user) if head else heads_of(department), 'notice_ask_admin' if head else 'notice_ask_head', doc, by=user)
     return doc.name
 
 
@@ -134,15 +139,62 @@ def _save(doc, **values):
     doc.save(ignore_permissions=True)
 
 
+# ---------- the yes, on the key phone ----------
+
+PAGE = 'outside_access'
+
+
+def _asked(doc):
+    """What the phone shows and its signature covers: the facts of the request and no words of ours (none are agreed for it). The reason stands
+    in its own place there."""
+    return '\n'.join([doc.firm, *(row.user for row in doc.people), *(row.project for row in doc.projects), ', '.join(rules.doctypes(doc.kinds.split())),
+                      f'{doc.first_day} - {doc.last_day}'])
+
+
+def question(name):
+    """The code on the computer: for the head while the request is asked, for another administrator when it is confirmed. Decides nothing."""
+    from erpnext_drive_integrations.custom_hr import computer_changes
+    doc = _case(name, *rules.WAITING)
+    _may_say_yes(_staff(), doc)
+    user, record = computer_changes.require_admin_computer(outside=doc.state == rules.ASKED)
+    return computer_changes.keep(user, record, PAGE, doc.name, '', _asked(doc), doc.reason)
+
+
+def _may_say_yes(user, doc):
+    if doc.state == rules.ASKED:
+        if not is_head(user, doc.department):
+            _refuse('head_only')
+        return
+    _administrator()
+    if _same(user, doc.asked_by) or _same(user, doc.confirmed_by):
+        _refuse('another_administrator')
+
+
+def about(change):
+    """`computer_changes.show`: (label, default, range). The label is the record's own name."""
+    from erpnext_drive_integrations.custom_hr import admin_phone
+    doc = frappe.get_doc(rules.CASE, change.setting_key) if frappe.db.exists(rules.CASE, change.setting_key) else None
+    if not doc or doc.state not in rules.WAITING or _asked(doc) != change.new_value or doc.reason != change.reason:
+        admin_phone.refuse_changed()
+    _may_say_yes(frappe.session.user, doc)
+    return rules.CASE, '', None
+
+
+def approve(change, user, note):
+    """`computer_changes.confirm`, after the person, the phone, the signature and the question were checked."""
+    about(change)
+    (_confirm if frappe.db.get_value(rules.CASE, change.setting_key, 'state') == rules.ASKED else _approve)(change.setting_key)
+    return {'code': 'done', 'page': change.setting_page, 'key': change.setting_key, 'value': change.new_value}
+
+
 # ---------- the head ----------
 
-def confirm(name):
+def _confirm(name):
     user = _staff()
     doc = _case(name, rules.ASKED)
-    if not is_head(user, doc.department):
-        _refuse('head_only')
+    _may_say_yes(user, doc)
     _save(doc, state=rules.CONFIRMED, confirmed_by=user, confirmed_at=_now())
-    _tell(administrators(), 'notice_ask_admin', doc, by=user)
+    _tell(_others(doc.asked_by, user), 'notice_ask_admin', doc, by=user)
 
 
 def withdraw(name):
@@ -153,10 +205,8 @@ def withdraw(name):
     _save(doc, state=rules.WITHDRAWN, closed_by=user, closed_at=_now(), closed_seconds=readers.clock())
 
 
-def refuse(name):
+def _say_no(doc, user):
     """The head before the confirmation, an administrator after it."""
-    user = _staff()
-    doc = _case(name, *rules.WAITING)
     if doc.state == rules.ASKED:
         if not is_head(user, doc.department):
             _refuse('head_only')
@@ -169,9 +219,24 @@ def refuse(name):
 # ---------- the administrator ----------
 
 def _administrator():
-    """On their own computer, signed in with their key: as for every act of an administrator with weight."""
-    from erpnext_drive_integrations.custom_hr import computer_changes
-    return computer_changes.require_admin_computer()[0]
+    """Whether this is one. That a yes comes from the key phone with its signature is checked before (computer_changes.confirm, api.py)."""
+    user = _staff()
+    if not any(_same(user, each) for each in administrators()):
+        _refuse('administrator_only')
+    return user
+
+
+def _others(*people):
+    """The administrators who may answer. Whoever asked or confirmed is not sent the question and sees no button (owner, 28 December 2026)."""
+    return [each for each in administrators() if not any(_same(each, one) for one in people)]
+
+
+def ask_release(address):
+    """HR wants to link a staff record to somebody who read here from outside: the administrators are asked, once a day for each person."""
+    if texts.AGREED and frappe.cache.set(frappe.cache.make_key(f'outside_release:{address}'), 1, nx=True, ex=86400):
+        from erpnext_drive_integrations.custom_hr import ownership
+        ownership.tell(set(administrators()), 'notice_outside', line=texts.text('notice_release', address=address))
+        frappe.db.commit()
 
 
 def _signin():
@@ -180,12 +245,11 @@ def _signin():
     return outside_signin
 
 
-def approve(name):
+def _approve(name):
     """One yes for the whole team. All of them are let in, or nobody."""
-    user = _administrator()
+    user = _staff()
     doc = _case(name, rules.CONFIRMED)
-    if _same(user, doc.asked_by) or _same(user, doc.confirmed_by):
-        _refuse('another_administrator')
+    _may_say_yes(user, doc)
     if not is_head(doc.confirmed_by, doc.department):
         _refuse('head_changed')       # who confirmed is no longer the head: the head of today must say it
     first, last = rules.day(doc.first_day), rules.day(doc.last_day)
@@ -232,9 +296,13 @@ def _account(user):
 # ---------- the end ----------
 
 def stop(name):
-    """At once: the record says so before anything else is asked, and every next request of these people is refused by it."""
+    """At once: the record says so before anything else is asked, and every next request of these people is refused by it. A request that still
+    waits is refused so."""
     user = _staff()
-    doc = _case(name, rules.APPROVED)
+    doc = _case(name, *rules.WAITING, rules.APPROVED)
+    if doc.state in rules.WAITING:
+        _say_no(doc, user)
+        return True
     head = is_head(user, doc.department)
     if not head:
         _administrator()
@@ -316,6 +384,12 @@ def tick():
     now = readers.clock()
     for name in frappe.get_all(rules.CASE, filters={'state': rules.APPROVED, 'ends': ['<=', now]}, pluck='name'):
         close(frappe.get_doc(rules.CASE, name, for_update=True), rules.ENDED)
+        frappe.db.commit()
+    # Nobody answered in time: such a request can no longer be approved, so it does not wait any longer.
+    for name in frappe.get_all(rules.CASE, filters={'state': ['in', list(rules.WAITING)], 'last_day': ['<', str(_today())]}, pluck='name'):
+        doc = frappe.get_doc(rules.CASE, name, for_update=True)
+        if doc.state in rules.WAITING:
+            _save(doc, state=rules.UNANSWERED, closed_at=_now(), closed_seconds=now)
         frappe.db.commit()
     for name in frappe.get_all(rules.CASE, filters={'close_waits': 1}, pluck='name'):
         follow(name)

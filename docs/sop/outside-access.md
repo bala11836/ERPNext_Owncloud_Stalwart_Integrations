@@ -18,11 +18,12 @@ An audit, an outside accountant, an inspection by a client or a bank.
 3. **Head:** call the firm on a number you already have, not one from the mail, and confirm the addresses. Then confirm the request.
 4. **Head:** check that the records of these projects carry their project. What has none is not shown. Give journal entries on paper: they are never
    shown, because wages may be among them.
-5. **Administrator:** compare the firm, the addresses, the projects and the period with the head's words. Then approve, or refuse.
+5. **Administrator** (not the one who asked or confirmed): compare the firm, the addresses, the projects and the period with the head's words. Then approve, or refuse.
 6. **The laptop is lost, or the link no longer works:** the person calls the department. The head confirms who is calling. An administrator makes a
    new link; the old passkey is gone from that moment.
 7. **The work is done earlier:** the head stops the access the same day.
-8. **The person is hired:** when the access has ended, an administrator releases the account. Then HR links the staff record as for everybody.
+8. **The person is hired:** when the access has ended, an administrator releases the account. HR links the staff record. An administrator switches the
+   account on. If HR links it first, the system refuses it and asks the administrators.
 
 ## Checks
 - Every person has a link of their own.

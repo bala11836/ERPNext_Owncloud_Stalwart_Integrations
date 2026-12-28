@@ -3,8 +3,8 @@ the door that keeps such an account to its few calls must never be missing while
 G = 'erpnext_drive_integrations.outside_access.guards.'
 S = 'erpnext_drive_integrations.outside_access.service.'
 
-# After every hook that signs somebody in; only the record of the administrators comes later (root hooks.py).
-auth_hooks = [G + 'request']
+# The door itself, guards.request, is called by custom_hr.administrators.check_request, the last check of who is calling: it runs after every hook
+# that signs somebody in. It changes nothing for the phone app, so the list of checks the app's contract counts stays as it is.
 before_job = [G + 'job']
 # '*': every kind of record, today's and later ones (Frappe asks these beside the ones of the kind itself).
 has_permission = {'*': G + 'may'}

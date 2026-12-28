@@ -324,7 +324,7 @@ SETTINGS = (
     Setting('outside_days_most', 90, 'number', 'Most days one access for outside readers may last', 'a request for more is refused; a longer time needs a new yes',
             1, 90, owner_only=True, phone=False),
     Setting('outside_session_hours', 8, 'number', 'Hours until an outside reader must sign in again', 'counted from the sign-in, also while they work',
-            1, 12, owner_only=True, phone=False),
+            1, 8, owner_only=True, phone=False),
     Setting('outside_report_rows', 1000, 'number', 'Most rows an outside reader sees, prints or exports in one report', 'a longer report is refused as a whole, never cut off',
             50, 5000, owner_only=True, phone=False),
     Setting('outside_takes_per_day', 20, 'number', 'Prints and exports of one outside reader in a day', 'both together, by the day of the site',

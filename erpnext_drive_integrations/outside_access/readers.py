@@ -82,7 +82,17 @@ def is_outside(user):
     try:
         return reader(user) is not None
     except NotKnown:
-        return not of_the_company(user)
+        return not let_on(user)
+
+
+def let_on(user):
+    """The record cannot be read: an account of the company goes on, and that is written down once in a request."""
+    if not of_the_company(user):
+        return False
+    if not getattr(frappe.local, 'outside_unread', False):
+        frappe.local.outside_unread = True
+        frappe.log_error(title='P409: the record of outside accesses cannot be read; the staff goes on working, outside readers are refused')
+    return True
 
 
 def of_the_company(user):

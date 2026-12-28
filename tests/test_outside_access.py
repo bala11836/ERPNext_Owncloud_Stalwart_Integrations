@@ -214,7 +214,8 @@ def make_frappe():
     frappe.PermissionError, frappe.AuthenticationError, frappe.ValidationError = Denied, NotSignedIn, Invalid
     frappe.db, frappe.names = DB, [0]
     cache = {}
-    frappe.cache = types.SimpleNamespace(get_value=cache.get, set_value=lambda key, value, **_: cache.__setitem__(key, value), delete_value=lambda key: cache.pop(key, None))
+    frappe.enqueue = lambda path, **values: getattr(__import__(path.rpartition('.')[0], fromlist=['x']), path.rpartition('.')[2])(**values)
+    frappe.cache = types.SimpleNamespace(make_key=str, set=lambda key, value, nx, ex: key not in cache and not cache.update({key: value}), get_value=cache.get, set_value=lambda key, value, **_: cache.__setitem__(key, value), delete_value=lambda key: cache.pop(key, None))
     frappe.session = Row(user='Guest', sid='sid')
     frappe.form_dict = {}
     frappe.local = types.SimpleNamespace(response={}, login_manager=types.SimpleNamespace(logout=lambda: OUT.append(frappe.session.user)))
@@ -339,23 +340,34 @@ class Base(unittest.TestCase):
         settings = types.ModuleType(f'{APP}.custom_hr.app_settings')
         self.settings = dict(SETTINGS)
         settings.value = self.settings.__getitem__
-        computer = types.ModuleType(f'{APP}.custom_hr.computer_changes')
+        self.head_is_admin, self.phone, self.signed = False, True, []
 
-        def require():
-            if FRAPPE.session.user not in (ADMIN, ADMIN2, HEAD if self.head_is_admin else None):
-                raise Denied('not_allowed')
-            return FRAPPE.session.user, {}
-        self.head_is_admin = False
-        computer.require_admin_computer = require
+        def guard(action, doctype=None, name=None):
+            if not self.phone:
+                raise Denied('phone_only')
+            self.signed.append((action, doctype, name))
+        self.codes = []
+
+        def typed_reason(reason):
+            if len(reason) < 5:
+                raise Denied('reason_needed')
+            return reason
+
+        def keep(user, record, page, key, before, after, reason):
+            self.codes.append(types.SimpleNamespace(user=user, setting_page=page, setting_key=key, new_value=after, reason=reason))
+            return {'qr': '<svg/>'}
+        computer = types.SimpleNamespace(VALUE_MAX=4000, typed_reason=typed_reason, limited=lambda *_: lambda work: work, keep=keep,
+                                         require_admin_computer=lambda outside=False: (FRAPPE.session.user, {}))
+        admin_phone = types.SimpleNamespace(refuse_changed=lambda: FRAPPE.throw('stale_decision', Denied))
         named = {'sso': sso, 'outside_signin': self.signin}
         portal = types.ModuleType(f'{APP}.portal')
         portal.__dict__.update(named)
         self.heads = {HEAD: {'Accounts'}}
         hr = types.ModuleType(f'{APP}.custom_hr')
-        parts = {'ownership': ownership, 'app_settings': settings, 'computer_changes': computer,
+        parts = {'ownership': ownership, 'app_settings': settings, 'presence': types.SimpleNamespace(guard=guard), 'computer_changes': computer, 'admin_phone': admin_phone,
                  'access': types.SimpleNamespace(works_here=lambda user: True),
                  'installed': types.SimpleNamespace(heads=lambda: self.heads),
-                 'administrators': types.SimpleNamespace(holders=lambda: [ADMIN, ADMIN2]),
+                 'administrators': types.SimpleNamespace(holders=lambda: [ADMIN, ADMIN2] + [HEAD] * self.head_is_admin),
                  'owner_rules': types.SimpleNamespace(one_account=lambda a, b: bool(a) and bool(b) and a.casefold() == b.casefold())}
         hr.__dict__.update(parts)
         modules.update({f'{APP}.portal': portal, f'{APP}.custom_hr': hr, **{f'{APP}.portal.{k}': v for k, v in named.items()},
@@ -382,6 +394,11 @@ class Base(unittest.TestCase):
     def as_(self, user):
         FRAPPE.session.user = user
 
+    def yes(self, name):
+        """As a person does it: the code on the computer, then the key phone (custom_hr/computer_changes.py, tests/test_computer_changes.py)."""
+        self.api.question(name)
+        self.service.approve(self.codes[-1], FRAPPE.session.user, '')
+
     def refused(self, code, work, /, *args, **kwargs):
         FRAPPE.local.response.clear()
         with self.assertRaises(Refusal) as caught:
@@ -395,9 +412,9 @@ class Base(unittest.TestCase):
     def let_in(self, **values):
         name = self.ask(**values)
         self.as_(HEAD)
-        self.api.confirm(name)
+        self.yes(name)
         self.as_(ADMIN)
-        self.api.approve(name)
+        self.yes(name)
         DB.commit()
         return name
 
@@ -430,16 +447,16 @@ class Asking(Base):
         name = self.ask(people=(MEENA, LEELA))
         self.assertEqual(TOLD[-1][0], [HEAD])
         self.as_(ADMIN)
-        self.refused('answered_already', self.api.approve, name)      # the head has not said yes
+        self.refused('head_only', self.yes, name)      # the head has not said yes
         for other in (HER, 'other@x', ADMIN):
             self.as_(other)
-            self.refused('head_only', self.api.confirm, name)
+            self.refused('head_only', self.yes, name)
         self.as_(HEAD)
-        self.api.confirm(name)
+        self.yes(name)
         self.assertEqual(TOLD[-1][0], [ADMIN2, ADMIN])
         self.assertIsNone(self.readers.reader(MEENA), 'no account before the approval')
         self.as_(ADMIN)
-        self.api.approve(name)
+        self.yes(name)
         for user in (MEENA, LEELA):
             doc = FRAPPE.get_doc('User', user)
             self.assertEqual((doc.first_name, doc.enabled, doc.user_type, [row.role for row in doc.roles]), (user, 1, 'Website User', ['Outside Reader']))
@@ -450,20 +467,87 @@ class Asking(Base):
         self.head_is_admin = True
         name = self.ask(by=HEAD)
         self.assertEqual(DB.get_value('Outside Access', name, 'state'), 'Confirmed', "the head's own request needs no second yes of the head")
+        self.assertEqual(TOLD[-1][0], [ADMIN2, ADMIN], 'not sent to whoever asked (owner, 28 December 2026)')
         self.as_(HEAD)
-        self.refused('another_administrator', self.api.approve, name)
+        self.assertEqual([(row['may_answer'], row['may_withdraw']) for row in self.api.cases()['items']], [(False, True)])
+        self.refused('another_administrator', self.yes, name)
         self.as_(HER)
-        with self.assertRaises(Denied):
-            self.api.approve(name)
+        self.refused('administrator_only', self.yes, name)
         self.as_(ADMIN)
-        self.api.approve(name)
-        self.refused('answered_already', self.api.approve, name)
+        self.yes(name)
+        self.refused('answered_already', self.yes, name)
+
+    def test_a_yes_is_given_on_the_key_phone_and_an_end_from_anywhere(self):
+        waits = self.ask()
+        self.phone = False
+        for call in (lambda: self.api.invite_again(waits, MEENA), lambda: self.api.release(MEENA)):
+            self.as_(ADMIN)
+            with self.assertRaisesRegex(Denied, 'phone_only'):
+                call()
+        self.assertFalse({'confirm', 'approve', 'refuse'} & set(vars(self.api)), 'a yes has no call of its own')
+        self.as_(HEAD)
+        self.api.question(waits)
+        self.assertEqual(DB.get_value('Outside Access', waits, 'state'), 'Asked')
+        self.as_(HER)
+        self.api.withdraw(waits)
+        self.phone = True
+        runs = self.ask(by=HEAD)
+        self.as_(ADMIN)
+        self.yes(runs)
+        self.phone = False
+        self.api.stop(runs)
+        self.assertFalse(self.readers.reader(MEENA)['runs'])
+
+    def test_what_the_key_phone_shows_and_what_it_covers(self):
+        name = self.ask()
+        self.as_(HEAD)
+        self.api.question(name)
+        code = self.codes[-1]
+        self.assertEqual(code.new_value, f'Audit firm\n{MEENA}\nA\nSales Order, Purchase Order, Sales Invoice, Purchase Invoice, Payment Entry, Purchase Receipt, Delivery Note\n2030-01-05 - 2030-01-20')
+        self.assertEqual(self.service.about(code), ('Outside Access', '', None))
+        for field, other in (('new_value', code.new_value.replace('Sales Order, ', '')), ('reason', 'something else'), ('setting_key', 'n999')):
+            wrong = types.SimpleNamespace(**{**vars(code), field: other})
+            with self.assertRaisesRegex(Denied, 'stale_decision'):
+                self.service.approve(wrong, HEAD, '')
+        for user in (HER, 'other@x'):
+            self.as_(user)
+            self.refused('head_only', self.service.approve, code, user, '')
+        self.as_(HEAD)
+        self.service.approve(code, HEAD, '')
+        self.refused('another_administrator' if self.head_is_admin else 'administrator_only', self.service.about, code)
+
+    def test_a_request_nobody_answered_closes_after_its_last_day(self):
+        name = self.ask()
+        CLOCK[0] = datetime(2030, 1, 20, 23, 0, tzinfo=timezone.utc)
+        self.service.tick()
+        self.assertEqual(DB.get_value('Outside Access', name, 'state'), 'Asked', 'its last day is not over')
+        CLOCK[0] = datetime(2030, 1, 21, 0, 1, tzinfo=timezone.utc)
+        self.service.tick()
+        self.assertEqual(DB.get_value('Outside Access', name, 'state'), 'Unanswered')
+        self.as_(HEAD)
+        self.refused('answered_already', self.yes, name)
+        self.assertIsNone(self.readers.reader(MEENA))
+
+    def test_a_record_that_cannot_be_read_stops_no_staff_and_changes_no_account(self):
+        def broken():
+            raise RuntimeError('no such table')
+        self.as_(HEAD)
+        with mock.patch.object(self.readers, 'everybody', broken):
+            LOGGED.clear()
+            self.assertFalse(self.readers.is_outside(HEAD))
+            self.readers.is_outside(HEAD)
+            self.assertEqual(len(LOGGED), 1, 'written down, once in a request')
+            doc = Doc(doctype='User', name=HEAD, roles=[{'role': 'Accounts User'}], user_type='System User')
+            self.guards.account(doc, 'validate')
+            self.assertEqual((doc.roles, doc.user_type), ([{'role': 'Accounts User'}], 'System User'), 'its roles stay')
+            self.guards.account(Doc(doctype='User', name='new@x', roles=[]), 'validate')
+            self.assertTrue(self.readers.is_outside('out@x'))
 
     def test_a_head_who_was_replaced_since_does_not_count(self):
         name = self.ask(by=HEAD)
         self.heads = {'other@x': {'Accounts'}}
         self.as_(ADMIN)
-        self.refused('head_changed', self.api.approve, name)
+        self.refused('head_changed', self.yes, name)
 
     def test_what_is_wrong_with_a_request(self):
         for code, values in (('address_wrong', {'people': ['meena']}), ('address_wrong', {'people': ['a@b']}), ('address_missing', {'people': []}),
@@ -483,24 +567,24 @@ class Asking(Base):
         DB.commit()
         self.signin.no = LEELA
         self.as_(ADMIN)
-        self.refused('signin_service_unavailable', self.api.approve, name)
+        self.refused('signin_service_unavailable', self.yes, name)
         self.assertEqual(DB.get_value('Outside Access', name, 'state'), 'Confirmed')
         self.assertFalse(DB.exists('User', MEENA))
         self.assertFalse(self.signin.people[MEENA]['active'])
         self.assertIsNone(self.readers.reader(MEENA))
         self.signin.no = None
-        self.api.approve(name)
+        self.yes(name)
         self.assertTrue(DB.exists('User', MEENA))
 
     def test_refused_and_taken_back(self):
         name = self.ask()
         self.as_('other@x')
-        self.refused('head_only', self.api.refuse, name)
+        self.refused('head_only', self.api.stop, name)
         self.refused('outside_closed', self.api.withdraw, name)
         self.as_(HEAD)
-        self.api.refuse(name)
+        self.api.stop(name)
         self.assertEqual(TOLD[-1][0], [HER])
-        self.refused('answered_already', self.api.confirm, name)
+        self.refused('answered_already', self.yes, name)
         again = self.ask()
         self.as_(HER)
         self.api.withdraw(again)
@@ -666,7 +750,11 @@ class Door(Base):
             self.refused('outside_account_fixed', self.guards.account, doc, event)
         self.refused('outside_account_fixed', self.guards.account, FRAPPE.get_doc('User', HEAD), 'before_rename', HEAD, MEENA)
         self.refused('outside_account_fixed', self.guards.account, Doc(doctype='User', name='new@x', roles=[{'role': 'Outside Reader'}]), 'validate')
-        self.refused('outside_account_fixed', self.guards.employee, Doc(doctype='Employee', user_id=MEENA.upper()))
+        self.refused('release_first', self.guards.employee, Doc(doctype='Employee', user_id=MEENA.upper()))
+        self.assertEqual(TOLD[-1][0], [ADMIN2, ADMIN], 'HR is not left alone with it')
+        told = len(TOLD)
+        self.refused('release_first', self.guards.employee, Doc(doctype='Employee', user_id=MEENA))
+        self.assertEqual(len(TOLD), told, 'once a day')
 
     def test_the_role_without_a_record_opens_nothing(self):
         DB.put('User', name='made@x', enabled=1, user_type='System User')
@@ -932,8 +1020,7 @@ class Ending(Base):
         self.refused('address_reads_already', self.api.release, MEENA)
         self.api.stop(self.name)
         self.as_(HEAD)
-        with self.assertRaises(Denied):
-            self.api.release(MEENA)
+        self.refused('administrator_only', self.api.release, MEENA)
         self.as_(ADMIN)
         self.refused('outside_closed', self.api.release, LEELA)
         self.api.release(MEENA)
@@ -967,8 +1054,7 @@ class Ending(Base):
 
     def test_a_new_link_only_from_an_administrator(self):
         self.as_(HEAD)
-        with self.assertRaises(Denied):
-            self.api.invite_again(self.name, MEENA)
+        self.refused('administrator_only', self.api.invite_again, self.name, MEENA)
         self.as_(ADMIN)
         self.refused('outside_closed', self.api.invite_again, self.name, LEELA)
         self.api.invite_again(self.name, MEENA)
@@ -982,18 +1068,27 @@ class Hooks(unittest.TestCase):
         here = ROOT / 'erpnext_drive_integrations'
         code = ''.join(p.read_text(encoding='utf-8') for p in [*(here / 'outside_access').glob('*.py'), here / 'custom_hr/account_names.py'])
         said = set(re.findall(r"(?:_refuse|_refused|refuse|refused|Refused|_no|_deny|deny|AuthenticationError|_once|_words)\(\s*'([a-z]+(?:_[a-z]+)+)'", code))
-        said |= {name for name in re.findall(r"'((?:outside|signin_service|too_many|no_more|file)_[a-z_]+)'", code) if name not in ('outside_access', 'outside_roles', 'outside_reader', 'file_name', 'file_url', 'file_size')}
+        said |= {name for name in re.findall(r"'((?:outside|signin_service|too_many|no_more|file)_[a-z_]+)'", code) if name not in ('outside_access', 'outside_roles', 'outside_reader', 'outside_unread', 'outside_release', 'file_name', 'file_url', 'file_size')}
         self.assertGreater(len(said), 25)
         self.assertEqual(sorted(name for name in said if f'`{name}`' not in guide), [])
         calls = re.findall(r'^def ([a-z]\w*)', (here / 'outside_access/api.py').read_text(encoding='utf-8'), re.M)
         self.assertEqual([name for name in calls if f'`{name}`' not in guide], [])
 
-    def test_the_door_is_always_loaded_after_every_signin(self):
+    def test_the_door_is_always_loaded_and_the_last_check_of_who_is_calling(self):
+        import ast
         source = (ROOT / APP / 'hooks.py').read_text(encoding='utf-8')
-        always = source[source.index('_ALWAYS = {'):source.index('for _feature in')]
-        self.assertIn('"outside_access": "erpnext_drive_integrations.outside_access.hooks"', always)
-        self.assertLess(always.index('"owner":'), always.index('"outside_access":'))
         self.assertIn('"owner", "outside_access"):', source)
+        tree, scope = ast.parse(source), {'_OFF_UNLESS_ON': ()}
+        exec(ast.unparse(next(n for n in tree.body if isinstance(n, ast.FunctionDef) and n.name == '_feature_enabled')), scope)  # noqa: S102 - our own code
+        self.assertTrue(scope['_feature_enabled']('outside_access', {'outside_access': False}), 'no switch turns it off')
+        self.assertFalse(scope['_feature_enabled']('drive_store', {'drive_store': False}))
+        body = next(n for n in ast.parse((ROOT / APP / 'custom_hr/administrators.py').read_text(encoding='utf-8')).body
+                    if isinstance(n, ast.FunctionDef) and n.name == 'check_request').body
+        self.assertEqual([ast.unparse(n) for n in body[1:3]], ['from erpnext_drive_integrations.outside_access import guards', 'guards.request()'], 'before anything can return')
+        owner = (ROOT / APP / 'custom_hr/owner_hooks.py').read_text(encoding='utf-8')
+        self.assertIn('A + "check_request"]\n', owner[owner.index('auth_hooks = ['):])
+        always = source[source.index('_ALWAYS = {'):source.index('for _feature in')]
+        self.assertGreater(always.index('"owner":'), max(always.index(f'"{each}":') for each in ('presence', 'api_keys', 'personal')), 'after what signs somebody in')
 
 
 if __name__ == '__main__':

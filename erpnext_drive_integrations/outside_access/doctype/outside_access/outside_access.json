@@ -65,7 +65,7 @@
    "fieldtype": "Select",
    "label": "State",
    "read_only": 1,
-   "options": "Asked\nConfirmed\nApproved\nRefused\nWithdrawn\nStopped\nEnded",
+   "options": "Asked\nConfirmed\nApproved\nRefused\nWithdrawn\nStopped\nEnded\nUnanswered",
    "reqd": 1,
    "search_index": 1,
    "in_list_view": 1

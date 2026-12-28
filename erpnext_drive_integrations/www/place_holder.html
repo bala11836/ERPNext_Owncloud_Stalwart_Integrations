@@ -1167,7 +1167,7 @@ if(thinClient&&!ownWindow){const hello=()=>window.postMessage({source:'desk',typ
    company knows who used its connection and when. This page then asks the server for a ticket for the session and
    hands it to the thin client's helper (127.0.0.1:8768), which writes the session's start, beats and end itself. For
    Personal the page then signs the person out at once: the Personal browser carries nothing of this sign-in. Only
-   who, which thin client, which profile and when is recorded. The notice "Your time here is recorded under your name"
+   who, which thin client, which profile and when is recorded. On screen Personal is "Guest" (owner, 28 December 2026). The notice "Your time here is recorded under your name"
    is no longer shown (P236 follow-up, owner, 15 December 2026): it moves into the user agreement (P269); the record
    itself goes on. */
 if(thinClient){let T={};try{T=JSON.parse(($('ph-tc-data')||{}).textContent||'{}')||{};}catch(_){}
@@ -1178,9 +1178,9 @@ const tcCall=async(path,data)=>{const init=data===undefined?{}:{method:'POST',he
 const r=await fetch(HELP+path,Object.assign({cache:'no-store',credentials:'omit'},init,{headers:tcHeaders(init.headers)}));let j={};try{j=(await r.json())||{};}catch(_){}
 if(!r.ok){const e=new Error(String(j.message||'the thin client answered '+r.status).slice(0,160));e.code=String(j.error||'');e.status=r.status;throw e;}return j;};
 /* P394: with the setting on (or watched) the server gives a word for this one session and the thin client's helper signs it;
-   an image that cannot sign yet sends none, and the server decides. */
+   an image that cannot sign yet sends none, and the server decides. For Guest always: only a proven thin client's session can keep anything. */
 const tcPost=(url,data)=>fetch(url,{method:'POST',credentials:'same-origin',cache:'no-store',headers:{'Content-Type':'application/json',Accept:'application/json','X-Frappe-CSRF-Token':String(T.csrf||'')},body:JSON.stringify(data)});
-const tcProof=async(profile,st)=>{if(T.proof!==true)return {};try{const who={session_id:st.next_id,device:st.device,profile},a=((await (await tcPost(TICKET.replace('api.ticket','ticket_proof.challenge'),who)).json())||{}).message||{};
+const tcProof=async(profile,st)=>{if(T.proof!==true&&profile!=='personal')return {};try{const who={session_id:st.next_id,device:st.device,profile},a=((await (await tcPost(TICKET.replace('api.ticket','ticket_proof.challenge'),who)).json())||{}).message||{};
 if(a.ok!==true)return {};const p=await tcCall('/session/proof',Object.assign({challenge:a.challenge},who));return {challenge:a.challenge,key:p.key,signature:p.signature};}catch(_){return {};}};
 const tcTicket=async(profile,st)=>{const proof=await tcProof(profile,st),r=await tcPost(TICKET,Object.assign({profile,session_id:st.next_id,device:st.device,tz:st.tz||''},typeof st.was==='string'&&st.was?{was:st.was}:{},proof));
 let j={};try{j=(await r.json())||{};}catch(_){}const m=j.message&&typeof j.message==='object'?j.message:j;
@@ -1193,7 +1193,7 @@ box.replaceChildren();const s=document.createElement('span');s.textContent=text;
 if(action){const b=document.createElement('button');b.type='button';b.textContent=action.label;b.style.cssText='font:inherit;padding:6px 12px;border-radius:6px;border:0;cursor:pointer';b.addEventListener('click',()=>{box.hidden=true;action.run();});box.append(b);b.focus();}
 else box._t=setTimeout(()=>{box.hidden=true;},9000);};
 const tcStatus=async()=>{const st=await tcCall('/session/status');return st&&st.available&&/^[0-9a-f]{32}$/.test(String(st.next_id||''))&&typeof st.device==='string'?st:null;};
-const PLAIN={tc_personal_off:'Personal is not offered on this computer.',tc_personal_not_for_you:'Personal is not open to you. Ask your administrator.',tc_personal_outside_hours:'Personal is not open at this hour.',tc_short_limit:'You have had all your short personal sessions for today.'};
+const PLAIN={tc_personal_off:'Guest is off on this computer.',tc_personal_not_for_you:'Guest is not open to you. Ask your administrator.',tc_personal_outside_hours:'Guest is closed at this hour.',tc_short_limit:'You have had all your short Guest sessions for today.'};
 /* Work: a ticket, then the thin client starts the session's record. A server or network that does not answer is asked
    again, waiting longer each time, for up to 5 minutes; the Desk is never held up. */
 const tcWork=async first=>{const t0=Date.now();let wait=5000,st=first;for(;;){try{st=st||await tcStatus();if(!st)return;const k=await tcTicket('work',st);
@@ -1204,8 +1204,8 @@ const tcUnproven=again=>notices.put({key:'tc-proof',bad:true,stay:'act',text:'Th
 /* Personal: the admin's rules are applied by the server (who, where, when); the thin client starts the Personal
    browser, then this page signs out without the usual notices (nothing of the person's work is open yet). */
 const tcPersonal=async st=>{try{const k=await tcTicket('personal',st);await tcCall('/session/begin',{session_id:st.next_id,ticket:k.ticket,profile:'personal',user:T.user});
-personalStarting=true;tcNote('Personal is starting. Nothing is saved.');setTimeout(finish,1500);}
-catch(e){if(e.code==='tc_not_proven'){tcUnproven(async()=>{let now=null;try{now=await tcStatus();}catch(_){}if(now)void tcPersonal(now);else tcUnproven(()=>void tcPersonal(st));});return;}tcNote((PLAIN[e.code]||('Personal could not start: '+e.message)),{label:'Continue to Work',run:()=>{tcWork(null);}},true);}};
+personalStarting=true;tcNote('Guest is starting.');setTimeout(finish,1500);}
+catch(e){if(e.code==='tc_not_proven'){tcUnproven(async()=>{let now=null;try{now=await tcStatus();}catch(_){}if(now)void tcPersonal(now);else tcUnproven(()=>void tcPersonal(st));});return;}tcNote((PLAIN[e.code]||('Guest could not start: '+e.message)),{label:'Continue to Work',run:()=>{tcWork(null);}},true);}};
 /* The thin client's browser extension hands this page the helper's token a moment after it loads (event thinclient-web-token); the first call waits for it, at most five seconds, or the helper would refuse it. */
 const tcTokenReady=()=>window.thinclientWebToken?Promise.resolve():new Promise(r=>{addEventListener('thinclient-web-token',r,{once:true});setTimeout(r,5000);});
 (async()=>{await tcTokenReady();let st;try{st=await tcStatus();}catch(_){return;}if(!st||typeof T.user!=='string'||!T.user)return;const cur=st.current;

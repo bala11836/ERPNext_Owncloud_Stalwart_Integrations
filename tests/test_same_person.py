@@ -448,8 +448,8 @@ class TheSignInOfAThinClientsSession(gates.Site):
 
     def test_signing_in_again_in_the_same_browser_is_no_other_computer(self):
         with sso.registry() as db:
-            db.execute("INSERT INTO sessions SELECT site,'again',browser,'o-again',user,created+60,sub,device,last_seen,last_address,apple_group,"
-                       "auth_time,amr,login,login_at,idp,way,gate,client,kind,signin_name,acting FROM sessions")
+            same = 'site,browser,user,sub,device,last_seen,last_address,apple_group,auth_time,amr,login,login_at,idp,way,gate,client,kind,signin_name,acting'
+            db.execute(f"INSERT INTO sessions(hash,oidc_sid,created,{same}) SELECT 'again','o-again',created+60,{same} FROM sessions")
         self.assertIs(self.ask(), True)
 
     def test_what_is_no_newer_computer(self):

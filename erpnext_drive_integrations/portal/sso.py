@@ -92,6 +92,7 @@ def init_state():
                        'auth_time INTEGER', 'amr TEXT', 'login TEXT', 'login_at INTEGER', 'idp TEXT', 'way TEXT', 'gate INTEGER',
                        'client TEXT',      # P347: which of our Windows clients it proved to be (support_help.devices)
                        'kind TEXT',        # the kind of device the browser said it ran on (browser_block.report)
+                       'passkey TEXT', 'asked INTEGER',      # P236: which passkey, and when Guest asked for this sign-in (guest_signin)
                        'signin_name TEXT', 'acting INTEGER'):      # same_person.py; acting: 0, or empty when the claim did not come
             add_column(db, 'sessions', column)
         # P172 (one computer session per person): why a browser was ended (ENDED_BY_NEWER_SIGNIN), so the computer it
@@ -186,6 +187,9 @@ def callback(code, state):
         frappe.cache.delete_value(fresh_key)
         if int(claims.get("auth_time") or 0) < int(requested_at) - FRESH_WINDOW:
             raise frappe.AuthenticationError("Fresh passkey authentication is required. Start sign-in again.")
+    guest_key = GUEST_KEY + digest(state)
+    frappe.flags.cloud_guest_asked = frappe.cache.get_value(guest_key)
+    frappe.cache.delete_value(guest_key)
     provider = get_oauth2_providers()["authentik"]
     response = session.get(provider["api_endpoint"], params=provider.get("api_endpoint_args"), timeout=10)
     response.raise_for_status()
@@ -396,6 +400,8 @@ def on_session_creation(login_manager):
                        (signin_username(claims), None if claims.get(ACTING_CLAIM) is None else 0, *row[:2]))
             db.execute("UPDATE sessions SET kind=? WHERE site=? AND hash=?",
                        (browser_block.kind_here(), *row[:2]))
+            db.execute("UPDATE sessions SET passkey=?, asked=? WHERE site=? AND hash=?",      # the newest columns last
+                       (claim_passkey(claims), frappe.flags.get("cloud_guest_asked"), *row[:2]))
         except sqlite3.OperationalError as error:
             if "no such column" not in str(error).lower():
                 raise
@@ -808,6 +814,16 @@ def claim_login(claims):
     return "passkey" if (claims or {}).get(LOGIN_CLAIM) == "passkey" else None
 
 
+PASSKEY_CLAIM = "unformat_passkey"
+GUEST_KEY = "cloud:guest-login:"
+
+
+def claim_passkey(claims):
+    """P236: which passkey this sign-in used (a SHA-256 the sign-in service makes), or None."""
+    value = (claims or {}).get(PASSKEY_CLAIM)
+    return value if claim_login(claims) and isinstance(value, str) and re.fullmatch(r"[0-9a-f]{64}", value) else None
+
+
 SESSION_CLAIM = "unformat_session"
 ACTING_CLAIM = "unformat_acting"      # an administrator of the sign-in service acts as this person: true or false (portal/same_person.py)
 
@@ -829,6 +845,26 @@ def passkey_signed_in_at():
     """P198: when this request's live passkey sign-in was made, by the token (epoch seconds), else None."""
     record = current_record() if signed_in_by_passkey() else None
     return record["login_at"] if record and "login_at" in record.keys() else None
+
+
+def guest_signin():
+    """P236: (which passkey, this one sign-in, when) for a live passkey sign-in through the thin clients' gate that was asked for after
+    Guest was chosen and is newer than that, so no login the sign-in service still held; else None."""
+    from .browser_block import THIN
+    if not signed_in_by_passkey():
+        return None
+    record = current_record()
+    keys = record.keys()
+    if not all(name in keys and record[name] for name in ("passkey", "asked", "login_at", "idp", "way")) \
+            or record["way"] != THIN:
+        return None
+    if record["login_at"] < record["asked"]:
+        early = int(record["asked"]) - int(record["login_at"])
+        if early <= 60:      # an older one is a login that was held, as it can happen
+            frappe.log_error(title="P236: Guest keeps nothing: the sign-in service's clock may be behind the ERP's", defer_insert=True,
+                             message=f"The passkey was used {early} s before Guest asked for it, by the two clocks. Compare their time; it can also be a login that was still held.")
+        return None
+    return record["passkey"], digest(f"{record['idp']}:{record['login_at']}"), record["login_at"]
 
 
 def signed_in_by_passkey():
@@ -1208,19 +1244,26 @@ def after_request(response, request):
 
 
 @frappe.whitelist(allow_guest=True, methods=["GET"])
-def start_signin():
+def start_signin(guest=None):
     """A deliberate sign-in requires a recent IdP authentication (FRESH_WINDOW).
 
     prompt=login with max_age=0 made authentik ask for the passkey twice (a login
     that took a second was already "too old"); max_age=FRESH_WINDOW asks once.
+
+    guest=1 (P236): the thin client after Guest was chosen. The passkey is asked for also when the sign-in service still holds a
+    login (prompt=login; our own sign-in page asks once, authentik's twice), and the time is kept with this sign-in (`guest_signin`).
     """
     url = get_oauth2_authorize_url("authentik", desk_page())
     parts = urlsplit(url)
     query = dict(parse_qsl(parts.query))
     query.pop("prompt", None)
-    query.update({"max_age": str(FRESH_WINDOW)})
+    query.update({"prompt": "login"} if guest == "1" else {"max_age": str(FRESH_WINDOW)})
+    if guest == "1":
+        query.pop("max_age", None)
     state = query.get("state")
     if not state:
         raise frappe.AuthenticationError("Unable to start secure sign-in")
     frappe.cache.set_value("cloud:fresh-login:" + digest(state), int(time.time()), expires_in_sec=600)
+    if guest == "1":
+        frappe.cache.set_value(GUEST_KEY + digest(state), int(time.time()), expires_in_sec=600)
     redirect(urlunsplit((parts.scheme, parts.netloc, parts.path, urlencode(query), parts.fragment)))

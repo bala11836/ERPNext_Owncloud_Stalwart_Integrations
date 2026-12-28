@@ -33,8 +33,8 @@ def well_formed(key):
     return isinstance(key, str) and bool(rules.THIN_KEY.fullmatch(key))
 
 
-def remember(node_name, machine_key, key, proof, until, after_failure=0):
-    """This thin client's key from now on; an older one of the same private-network identity goes. Never stops what it
+def remember(node_name, machine_key, key, proof, until, after_failure=0, machine='', kept='clear'):
+    """machine and kept (P236): which PC this is, by its TPM or its approved machine key, and how the key is kept there. This thin client's key from now on; an older one of the same private-network identity goes. Never stops what it
     follows: without a key the thin client only has no proof."""
     from frappe.utils import now_datetime
     try:
@@ -45,7 +45,7 @@ def remember(node_name, machine_key, key, proof, until, after_failure=0):
         if frappe.db.exists(RECORD, key):       # another thin client's: a copied stick; the first one keeps it
             return
         frappe.get_doc({'doctype': RECORD, 'public_key': key, 'node_name': node_name, 'machine_key': machine_key, 'proof': proof,
-                        'after_failure': after_failure, 'valid_until': until, 'kept_on': now_datetime()}).insert(ignore_permissions=True)
+                        'after_failure': after_failure, 'machine': machine, 'kept': kept, 'valid_until': until, 'kept_on': now_datetime()}).insert(ignore_permissions=True)
     except Exception:  # noqa: BLE001
         frappe.log_error(title='Thin client key: it was not kept')
 
@@ -55,7 +55,7 @@ def after_tpm(entry):
     if entry.get('session_key'):
         from erpnext_drive_integrations.custom_hr import app_settings
         remember(entry['name'], entry['machine_key'], entry['session_key'], TPM,
-                 _now() + datetime.timedelta(days=int(app_settings.value('thinclient_key_days'))))
+                 _now() + datetime.timedelta(days=int(app_settings.value('thinclient_key_days'))), machine=f'tpm:{entry["ek_id"]}', kept='tpm')
 
 
 def after_approval(entry, result):
@@ -66,7 +66,8 @@ def after_approval(entry, result):
         except ValueError:
             return      # an approval without an end gives no key without one
         remember(result['name'], entry['machine_key'], entry['renew_key'], APPROVAL, until.replace(tzinfo=None) + datetime.timedelta(days=1),
-                 1 if frappe.cache.get_value(FAILED + entry['renew_key']) else 0)
+                 1 if frappe.cache.get_value(FAILED + entry['renew_key']) else 0,
+                 machine=f'node:{entry["machine_key"]}', kept=entry.get('kept') or 'clear')
 
 
 def start_message(origin, challenge_id, machine_key, name, key):
@@ -105,6 +106,12 @@ def forget(node_name):
 
 def signer(key, signature, text, device):
     """The ground (TPM or Approval) on which this key signed `text` for `device`, or None."""
+    doc = signed_record(key, signature, text, device)
+    return doc.proof if doc else None
+
+
+def signed_record(key, signature, text, device):
+    """The record of this key when it signed `text` for `device`, else None."""
     from erpnext_drive_integrations.private_network import client_renewal
     if not well_formed(key) or not frappe.db.exists(RECORD, key):
         return None
@@ -112,4 +119,4 @@ def signer(key, signature, text, device):
     until = doc.valid_until if isinstance(doc.valid_until, datetime.datetime) else datetime.datetime.fromisoformat(str(doc.valid_until))
     if until <= _now() or doc.node_name != device:     # a PC and each of its desks have their own; none signs for another
         return None
-    return doc.proof if client_renewal.signed(doc.public_key, signature, text) else None
+    return doc if client_renewal.signed(doc.public_key, signature, text) else None

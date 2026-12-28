@@ -3362,7 +3362,12 @@ def full_rights_end(wc):
 def sign_in_again(wc):
     """"Sign in" on /admin-computer and /data-window leads the whole window to the sign-in service. What the person loses by it, for one who is back
     within 3 seconds and for one who takes 10, as with a passkey: measured and written down, so that nobody has to guess."""
-    here = "login" if "login" in sites.jobs else "desk"
+    # Somebody signed out just before this: what still ends with that is waited for.
+    sites.jobs.pop("login", None)
+    desk("setTimeout(() => { location.href = '/login' }, 100); 0")
+    until(lambda: "login" in sites.jobs)
+    time.sleep(8)
+    here = "login"
     for seconds in (0, 10):
         for who in ("chat", "call", "mail", "bank", "signin", FLOW):
             sites.jobs.pop(who, None)

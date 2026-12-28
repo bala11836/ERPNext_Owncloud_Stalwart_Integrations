@@ -55,6 +55,7 @@ UNSURE = 'full_rights_unsure'   # in the cache, which a refusal does not undo: t
 TOLD = 'full_rights_others'     # in the database: whom the owner was told of (`ownership.tell_once`)
 SILENT_MINUTES = 5              # a Desk that has the space open says so every minute; after this it counts as gone (a crash, sleep, a sign-in that ended).
                                 # A network that stands still for 3 minutes ends nothing: a minute before it, 3, and a new try with its answer after it
+JOB = 'erpnext_drive_integrations.custom_hr.full_rights.end_wanted'
 LOOKED = 'full_rights_looked'   # in the database: the last five-minute look. After a longer break of ours a silent Desk gets one more look first
 REST_MINUTES = 8
 
@@ -461,9 +462,12 @@ def finish(case):
 
 
 def _want_end(row):
-    """The sign-in service did not answer: `tick` ends it. Kept although the refusal that follows takes everything else back."""
-    _set(row.name, end_wanted=1)
-    frappe.db.commit()
+    """The sign-in service did not answer: a job of its own tries again and keeps that it is wanted, because the refusal that follows takes back
+    what this call writes."""
+    try:
+        frappe.enqueue(JOB, queue='short', enqueue_after_commit=False, case=row.name)
+    except Exception:  # noqa: BLE001 - the refusal says that the end could not be checked
+        frappe.log_error(title='Full rights: the end could not be asked for')
 
 
 # ---------- the space inside our own window (the Windows client) ----------
@@ -503,20 +507,20 @@ def signed_out(login_manager=None):
         rows = _rows({'state': OPEN, 'space_in': here}) if here else []
         for row in rows:
             _set(row.name, end_wanted=1)
-        if rows:
-            frappe.db.commit()                   # the sign-out may come by GET, which Frappe does not commit
-            frappe.enqueue('erpnext_drive_integrations.custom_hr.full_rights.end_wanted', queue='short')
+            # The sign-out may come by GET, which Frappe does not commit: so the job keeps it too.
+            frappe.enqueue(JOB, queue='short', enqueue_after_commit=False, case=row.name)
     except Exception:  # noqa: BLE001 - the person is signed out in any case; the silent Desk ends the window then
         frappe.log_error(title='Full rights: the end at a sign-out could not be asked for')
 
 
-def end_wanted():
-    """The job after a sign-out."""
-    for row in _rows({'state': OPEN, 'end_wanted': 1}):
+def end_wanted(case):
+    """The job after a sign-out, or after an end that failed."""
+    for row in _rows({'state': OPEN, 'name': case}):
+        _set(row.name, end_wanted=1)
         try:
-            _end(row, 'signed_out')
+            _end(row, 'finished')
         except signin_service.Unavailable:
-            return                               # `tick` tries again
+            pass                                 # `tick` tries again
 
 
 def _desk_gone(row):

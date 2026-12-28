@@ -204,7 +204,8 @@ class App {
     const out = this.outside, rights = this.rights && this.rights.view, there = out && this.deskInFront() ? this.rights.front || out.front : null, shown = this.siteShown && this.deskInFront(), from = top + this.state.bar;
     this.placeMark(shown && !whole ? { from, height: bottom - from } : null);
     const covered = !!there && !this.markOver(), front = covered ? null : there;      // no website without the name over it
-    if (covered !== this.webCovered) { this.webCovered = covered; this.webPage(); if (shown) this.focus(); }
+    const turned = covered !== this.webCovered;
+    if (turned) { this.webCovered = covered; this.webPage(); }
     put(slots.web && slots.web.view, 0, from, width, front ? BAR : bottom - from);
     if (slots.web) slots.web.view.setVisible(shown && !this.rights.shown);
     put(slots.rights && slots.rights.view, 0, from, width, BAR);
@@ -212,6 +213,7 @@ class App {
     if (out) for (const v of rights ? [...out.views, rights] : out.views) { v.setVisible(v === front); if (v === front) put(v, 0, from + BAR, width, bottom - from - BAR); }
     if (slots.find) put(slots.find.view, width - FIND - 20, (front ? from + BAR : top) + 4, FIND, BAR);
     this.stack(front, whole);
+    if (turned && shown) this.focus();      // only now: a view that is not to be seen yet takes no keyboard
     this.coverAgain();
   }
 

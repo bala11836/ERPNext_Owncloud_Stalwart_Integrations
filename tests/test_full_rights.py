@@ -841,7 +841,7 @@ class Windows(OwnerSite):
         self.signs_out()
         self.assertEqual(self.queued, ['erpnext_drive_integrations.custom_hr.full_rights.end_wanted'])
         self.assertEqual(self.row(case)['state'], 'Open', 'the sign-out itself waits for nothing')
-        full_rights.end_wanted()
+        full_rights.end_wanted(case)
         self.world.commit()
         self.assertEqual((self.row(case)['state'], self.service.state['state']), ('Ended', 'closed'))
 
@@ -851,7 +851,7 @@ class Windows(OwnerSite):
         self.says(case)
         self.service.down = True
         self.signs_out()
-        full_rights.end_wanted()
+        full_rights.end_wanted(case)
         self.world.commit()
         self.tick()
         self.assertEqual(self.row(case)['state'], 'Open')
@@ -932,6 +932,9 @@ class Windows(OwnerSite):
         self.act(A)
         self.assertEqual(self.code(full_rights.finish, case), 'signin_unavailable')
         self.world.rollback()
+        self.assertEqual(self.queued, [full_rights.JOB], 'the refusal takes back what the call wrote, not the job')
+        full_rights.end_wanted(case)
+        self.world.commit()
         self.service.down = False
         self.tick()
         self.assertEqual(self.row(case)['state'], 'Ended')

@@ -764,7 +764,7 @@ def view(ask=True):
         answer['list_to_confirm'] = bool(installed.waiting(state))
     if owner_now or answer['named']:
         answer['signin_administrator'] = owner_recovery.signin_administrator(user, ask)
-    if state and not confirmed(state) and (owner_now or answer['named']):
+    if state and not state['owner'] and (owner_now or answer['named']):   # also after the record was rebuilt, or taken back on the server
         from erpnext_drive_integrations.custom_hr import personal_roles
         answer.update(personal_roles.before_confirming(user, state))
     return answer

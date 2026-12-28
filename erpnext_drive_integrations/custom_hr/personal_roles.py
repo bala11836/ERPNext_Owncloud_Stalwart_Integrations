@@ -285,15 +285,25 @@ def tell_taken(found):
 
 def before_confirming(user, state):
     """For the person who is about to confirm as the owner: which administrators lose which roles by it, and whether nobody is HR Head then.
-    Their own account keeps what it holds, but not HR Manager while they are an administrator (`installed.separate`)."""
-    lose = {each: roles for each, roles in affected(state, unconfirmed=True).items() if not owner_rules.one_account(each, user)}
-    if owner_rules.among(user, state['admins']) and owner_rules.among(user, heads()):
-        lose[user] = [rules.HEAD]
-    from erpnext_drive_integrations.custom_hr import personal_texts
+    As `ownership.confirm` does it: `installed.separate` takes HR Manager from every administrator, also from this person and where the owner
+    gave it; `settle_now` the rest from all but this person. What a role profile of the account puts back at once is not lost."""
+    from erpnext_drive_integrations.custom_hr import installed, personal_texts
+    lose = {each: set(roles) for each, roles in affected(state, unconfirmed=True).items() if not owner_rules.one_account(each, user)}
+    for each in installed.holders():
+        if owner_rules.among(each, state['admins']):
+            lose.setdefault(next((known for known in lose if owner_rules.one_account(known, each)), each), set()).add(rules.HEAD)
+    lose = {each: sorted(roles - _by_profile(each)) for each, roles in lose.items()}
+    lose = {each: roles for each, roles in lose.items() if roles}
     nobody = not heads(but={each for each, roles in lose.items() if rules.HEAD in roles})
     return {'roles_to_go': [{'user': each, 'full_name': ownership.full_name(each), 'roles': roles,
                              'line': personal_texts.text('roles_to_go', name=ownership.full_name(each), roles=', '.join(roles))} for each, roles in sorted(lose.items())],
             'no_hr_head_then': nobody, 'no_hr_head_line': personal_texts.text('no_hr_head_then') if nobody else None}
+
+
+def _by_profile(user):
+    """The roles that this account's role profiles give it again at every save."""
+    profiles = frappe.get_all('User Role Profile', filters={'parent': user, 'parenttype': 'User'}, pluck='role_profile') or []
+    return set(frappe.get_all('Has Role', filters={'parent': ['in', profiles], 'parenttype': 'Role Profile'}, pluck='role') or []) if profiles else set()
 
 
 def heads(but=()):

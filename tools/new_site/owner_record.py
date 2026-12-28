@@ -587,7 +587,7 @@ def stops_a_takeover(way, others, pause):
         doc.flags.signup_service = True
         doc.insert(ignore_permissions=True)
         with ownership.change() as state:
-            state['recovery'] = owner_recovery._asked(doc, owner_recovery.BY_MAIL, start=owner_recovery._in_a_day())
+            state['recovery'] = owner_recovery._asked(doc, owner_recovery.BY_MAIL, start=owner_recovery._in_a_day(doc))
         return doc.name
     over, made, waited, traces = threading.Event(), [], [], []
 

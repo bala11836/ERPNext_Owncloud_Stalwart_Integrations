@@ -142,6 +142,10 @@ def prepare(source, profile):
         'trustForwardHeader':True,'authResponseHeaders':['X-authentik-username','X-authentik-groups',
                                                       'X-authentik-email','X-authentik-uid']}}
     middlewares['frame']={'headers':{'customResponseHeaders':{'X-Frame-Options':''}}}
+    # Every answer of the editor's address: the browser gives its pages a process of their own, so a document that is busy does
+    # not stop the Desk and Drive around it (same domain, else one process for all). The first page of the address decides.
+    # Production's twin: deployment/production/office-onlyoffice.traefik.yaml.
+    middlewares['office-own-process']={'headers':{'customResponseHeaders':{'Origin-Agent-Cluster':'?1'}}}
     middlewares['alt-svc-clear']={'headers':{'customResponseHeaders':{'Alt-Svc':'clear'}}}
     middlewares['dms-frame']={'headers':{'customResponseHeaders':{'X-Frame-Options':'',
         'Content-Security-Policy':"frame-ancestors 'self' https://"+hosts['erp']}}}
@@ -203,12 +207,12 @@ def prepare(source, profile):
     route('drive',hosts['drive'],'drive',middleware=['frame'])
     middlewares['drive-closed']={'ipAllowList':{'sourceRange':['127.0.0.1/32']}}
     route('drive-app-tokens',hosts['drive'],'noop@internal',400,DRIVE_CLOSED,middleware=['drive-closed'])
-    route('office',hosts['office'],'office',middleware=['frame'])
+    route('office',hosts['office'],'office',middleware=['frame','office-own-process'])
     # ONLYOFFICE 10 has no admin panel; its status page (/info) and cluster
     # interface (/internal), also under a /<version>/ prefix, stay private even if
     # its own localhost-only rule is ever opened (P92; Collabora's paths retired).
     route('office-admin',hosts['office'],'office',400,
-          'PathRegexp(`^(/[0-9]+[.][0-9]+[.][0-9]+[.-][A-Za-z0-9_]+)?/(info|internal)(/.*)?$`)',middleware=['private-admin'])
+          'PathRegexp(`^(/[0-9]+[.][0-9]+[.][0-9]+[.-][A-Za-z0-9_]+)?/(info|internal)(/.*)?$`)',middleware=['private-admin','office-own-process'])
     route('mail',hosts['mail'],'mail',middleware=['frame'])
     route('mail-jmap',hosts['mail'],'jmap',300,
           '(PathPrefix(`/jmap`) || PathPrefix(`/dav`) || PathPrefix(`/.well-known/`))')

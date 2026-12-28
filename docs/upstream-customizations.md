@@ -3540,6 +3540,22 @@ on the pinned image 26 November 2026).
   (24 December 2026).
 - **Workaround to retire:** yes, when ONLYOFFICE's filter keeps "MS" and "MS " apart (#4041).
 
+### OFFICE-13 The editor's pages in a browser process of their own (28 December 2026; re-check)
+
+- **What and why:** Desk, Drive and editor share one domain, so the browser ran them in one process: a document that works for long,
+  or waits for an answer that does not come, stopped the whole Desk. Every answer of the editor's address now carries
+  `Origin-Agent-Cluster: ?1`, which asks the browser for a process of its own. A choice of ours, not a fault of ONLYOFFICE's.
+- **How:** a proxy rule. Production: `deployment/production/office-onlyoffice.traefik.yaml` (`office-onlyoffice-own-process`); a site from the
+  templates: `tools/prepare_ingress.py` (`office-own-process`). ONLYOFFICE's own web server and service worker stand behind the proxy; the
+  service worker keeps no page that is asked with POST, and our start page, the first of the address, is. The first page decides for the window.
+- **Limits:** all open documents share that one process, so they still wait for one another. `alert()` and `confirm()` in a document stop the
+  whole window as before; ONLYOFFICE shows one when its parts have not loaded within 30 seconds (`main/index.html`, `requireTimeoutID`).
+  A browser that is short of memory may ignore the header. Cost: about 50 MB more memory in the trial.
+- **Relies on (re-check at every upgrade):** page and editor speak across addresses by `postMessage` only, and the editor uses no `document.domain`.
+- **Upgrade:** **re-check** with `integrations/onlyoffice/own-process-test/trial.py` and the new version's package.
+- **Tests:** `tests/test_editor_own_process.py`.
+- **Workaround to retire:** no.
+
 ## Stalwart mail
 
 Made against: 1.1.1; re-checked on 1.2.2 and moved to 1.2.3 (P163); moved to 1.2.4 and re-checked on the test site (P254, 14 December 2026); moved to 1.3.1 and re-checked on the test

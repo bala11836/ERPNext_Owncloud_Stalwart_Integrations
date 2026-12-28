@@ -225,6 +225,11 @@ function deskPaint(css){try{if(!deskSheet){deskSheet=new CSSStyleSheet({media:'s
   const signedOut = () => { try { if (winDesk()) window.desktopClient.signedOut(); } catch (_) { /* an older one */ } };
   if (location.pathname === '/login') signedOut();
   let awayCheck = 0;
+  // Coming back to a page asks the server at most once in 3 seconds: changing tabs quickly brought several questions a second. A
+  // sign-out seen in the cookies is never put off, and the clock below asks every 5 seconds anyway.
+  const ASK_AGAIN = 3000;
+  let askedAt = -Infinity;
+  const cameBack = () => { if (Math.abs(Date.now() - askedAt) >= ASK_AGAIN || pending() || changed()) check(); };
   const check = async () => {
     // P133: while this page is itself leaving for the sign-out (the Desk sets the flag before it navigates), the
     // new logout cookie must not send it to /signed-out: that would cancel the sign-in service's sign-out page
@@ -243,7 +248,7 @@ function deskPaint(css){try{if(!deskSheet){deskSheet=new CSSStyleSheet({media:'s
     // sign-in on another computer ends the lock as well (the Desk leaving ends the thin client's Work session).
     if ((document.visibilityState !== 'visible' && !thinDesk()) || location.pathname === '/login' || checking) return;
     if (document.visibilityState !== 'visible' && winDesk()) { if (Date.now() - awayCheck < 60000) return; awayCheck = Date.now(); }
-    checking = true;
+    checking = true; askedAt = Date.now();
     try {
       const r = await timedFetch('/api/method/erpnext_drive_integrations.portal.sso.session_status', { credentials: 'same-origin', cache: 'no-store' });
       const body = await r.json();
@@ -265,8 +270,8 @@ function deskPaint(css){try{if(!deskSheet){deskSheet=new CSSStyleSheet({media:'s
   setInterval(() => { if (pending() || changed()) check(); }, 500);
   setInterval(check, 5000);
   addEventListener('pageshow', check);
-  addEventListener('focus', check);
-  document.addEventListener('visibilitychange', check);
+  addEventListener('focus', cameBack);
+  document.addEventListener('visibilitychange', cameBack);
 
   // P01 idle recovery. The SSO proxy session in front of ERP (8 hours) can
   // expire while Frappe's own session is still valid. session_status bypasses

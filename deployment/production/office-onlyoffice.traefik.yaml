@@ -13,6 +13,8 @@ http:
       - https
       priority: 100
       service: office-onlyoffice
+      middlewares:
+      - office-onlyoffice-own-process
       tls:
         certResolver: letsencrypt
     office-onlyoffice-http:
@@ -24,6 +26,12 @@ http:
       middlewares:
       - office-onlyoffice-https
   middlewares:
+    # On every answer of this address: the browser gives the editor's pages a process of their own, so a busy document does not
+    # stop the Desk and Drive around it. The first page of the address decides (test's twin: tools/prepare_ingress.py).
+    office-onlyoffice-own-process:
+      headers:
+        customResponseHeaders:
+          Origin-Agent-Cluster: "?1"
     office-onlyoffice-https:
       redirectScheme:
         scheme: https

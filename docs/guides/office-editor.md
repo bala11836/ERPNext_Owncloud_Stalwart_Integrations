@@ -123,6 +123,9 @@ saves and recovers stuck files.
   spreadsheets and left of the language and zoom controls in documents and presentations; the top right keeps the
   ⋮ and the ✕ on every screen size.
 
+- **A document that works for long or waits does not stop the Desk** (28 December 2026). The editor's pages have a browser process
+  of their own (register OFFICE-13). All open documents share it, so they can still hold up one another; a message box of the browser
+  (`alert`) in a document still stops the whole window.
 - **The Open dialog is large, closes with Esc and lists files changed recently** (owner, 16 December 2026, "agreed,
   go"; P275, first version of P268). The size: about 75% of the screen (87% of its width and height; before, Drive's
   own 80% by 60%). "Changed", not "opened": Drive keeps no record of who opened a file, and its search has no
@@ -179,7 +182,8 @@ saves and recovers stuck files.
 | Tests | `tests/test_onlyoffice_editor.py`, `test_onlyoffice_private_views.py`, `test_onlyoffice_sheetview_filter.py`, `test_editor_safety.py`, `test_drive_open_dialog.py`, `test_site_locale.py` |
 | Locale (ERP and editor region) | `erpnext_drive_integrations/portal/site_locale.py`, Desk Web Settings, patch `portal/patches/locale_defaults.py` |
 | Date-filter correction, India typed dates (dd-mmm-yy) | `integrations/onlyoffice/patch_sdkjs.py`, run before the editor starts |
-| Upstream register | OFFICE-1 to OFFICE-11 |
+| The editor's own browser process | the header `Origin-Agent-Cluster: ?1` in `deployment/production/office-onlyoffice.traefik.yaml` and `tools/prepare_ingress.py`; `tests/test_editor_own_process.py`; trial with the real editor `integrations/onlyoffice/own-process-test/trial.py` |
+| Upstream register | OFFICE-1 to OFFICE-13 |
 
 **Settings:**
 

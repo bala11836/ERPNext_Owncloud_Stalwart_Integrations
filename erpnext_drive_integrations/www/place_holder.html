@@ -849,8 +849,9 @@ const tabBox=$('ph-tabswitch'),boxNow=()=>kind==='tab'?tabBox:kind==='app'?box:n
 function focusFront(){if(!current||webFront())return;if(deskTabs&&deskTabs.holds(current))deskTabs.paint(true);else giveFocus(frames.get(current));}
 /* The Desk holds the keyboard from the press on, in #ph-keys, before a popup is drawn: an arrow or Enter never lands in the page behind.
    Enter and Escape in a popup act at the press; the key's own repeats end here, and the page gets the keyboard when the key is let go
-   (hold), however long that takes. A release may never be seen here in two cases, and there 1.2 seconds without a repeat end it: a program or a page told
-   the key ("ctrl-up" ends it too), or the keyboard was elsewhere meanwhile, in another window or in a page that took it (away). A repeat
+   (hold), however long that takes. A release may never be seen here in three cases, and there 1.2 seconds without a repeat end it: a program or a page told
+   the key ("ctrl-up" ends it too), or the keyboard was elsewhere meanwhile, in another window or in a page that took it (away),
+   or the key was pressed in the small window over the thin client's Browser, which closes at once (its keys are not trusted ones). A repeat
    seen here means that the release will be seen too. Our own pages do nothing at an Enter that was pressed elsewhere (deskPopped). */
 const keeper=$('ph-keys');let hold='',holdTold=false,away=false,holdEnd=0,afterHold=null,cameFrom=null;
 stripOpen=()=>{const b=boxNow();return b&&!b.hidden?b:kind||hold?keeper:null;};
@@ -859,6 +860,7 @@ function giveKeys(){if(hold||kind)return;const on=document.activeElement;if(on==
 addEventListener('blur',()=>{if(hold)away=true;});addEventListener('focus',()=>{if(hold&&away)holdSoon();});
 function holdSoon(){clearTimeout(holdEnd);holdEnd=setTimeout(endHold,1200);}
 function holdOn(key,byHost){if(key)hold=key;holdTold=!!byHost;away=false;if(byHost)holdSoon();else clearTimeout(holdEnd);}
+deskKeys.smallGone=()=>{if(hold)holdSoon();};
 function endHold(){if(!hold)return;clearTimeout(holdEnd);hold='';const f=afterHold;afterHold=null;if(f)f();giveKeys();}
 deskKeys.focus=focusFront;deskKeys.cancel=()=>{if(kind)cancelSwitch();};
 /* true when the key did something here */
@@ -931,8 +933,8 @@ webForSwitch.cameBack=n=>{if(kind||asks())return;cameAt=Date.now();early=-n;swit
 document.addEventListener('pointermove',e=>{if(kind&&!e.ctrlKey&&idle)finishSwitch();},true);
 document.addEventListener('pointerdown',e=>{if(kind&&!boxNow().contains(e.target)){cancelSwitch();focusFront();}},true);
 document.addEventListener('keydown',e=>{const k=deskKey(e);if(k){e.preventDefault();e.stopPropagation();deskKeys.press(k,'page');return;}
- if(hold&&e.key===hold){e.preventDefault();e.stopPropagation();holdOn();return;}
- if(!kind)return;clearTimeout(idle);if(!Object.values(IN_POPUP).includes(e.key))return;e.preventDefault();e.stopPropagation();inPopup(e.key);},true);
+ if(hold&&e.key===hold){e.preventDefault();e.stopPropagation();holdOn();if(!e.isTrusted)holdSoon();return;}
+ if(!kind)return;clearTimeout(idle);if(!Object.values(IN_POPUP).includes(e.key))return;e.preventDefault();e.stopPropagation();inPopup(e.key);if(hold&&!e.isTrusted)holdSoon();},true);
 document.addEventListener('keyup',e=>{if(e.key==='Control')upAt=Date.now();if(hold&&(e.key===hold||(holdTold&&e.key==='Control'))){e.preventDefault();endHold();return;}if(kind&&(e.key==='Control'||!e.ctrlKey)){e.preventDefault();finishSwitch();}},true);
 /* The same keys from a page inside one of the Desk's frames. A page not yet updated still sends Ctrl+Tab in the older
    form ('app-switch' / 'ctrl-tab'): it means the tabs now. */
@@ -1209,7 +1211,7 @@ let small=null,smallNo=0;
 function askOver(id,on,box){return new Promise(done=>{const end=ok=>{clearTimeout(timer);removeEventListener('message',hear);done(ok);},timer=setTimeout(()=>end(false),2500),
  hear=e=>{const d=e.data;if(e.source===window&&e.origin===location.origin&&d?.type==='thinclient-over'&&d.id===id)end(d.ok===true);};
  if(on)addEventListener('message',hear);else end(true);window.postMessage(Object.assign({type:'thinclient-over-ask',id,on},on?{box}:{}),location.origin);});}
-function smallEnd(byThem){const s=small;if(!s)return;small=null;clearInterval(s.watch);s.follow?.disconnect();document.removeEventListener('focusin',s.draw);removeEventListener('pagehide',s.gone);
+function smallEnd(byThem){const s=small;if(!s)return;small=null;deskKeys.smallGone?.();clearInterval(s.watch);s.follow?.disconnect();document.removeEventListener('focusin',s.draw);removeEventListener('pagehide',s.gone);
  if(!byThem){try{s.win?.close();}catch(_){}void askOver(s.id,false);}}
 async function layThin(on){const el=on?openNow()[0]:null;if(on?small?.el===el:!small)return;smallEnd();laid=on;if(!on)return;
  const r=el.getBoundingClientRect(),box={x:Math.round(r.left),y:Math.round(r.top),width:Math.ceil(r.width),height:Math.ceil(r.height)},s=small={id:'o'+(++smallNo),el};

@@ -386,6 +386,72 @@ if(click){for(const e of[new PointerEvent('pointerdown',o),new MouseEvent('click
         self.assertTrue(self.ended(page))
         self.assertEqual((page.evaluate('WEBNOW.said'), page.evaluate(self.FRONT)[1]), (['hide'], ['drive']))
 
+    HAS = "(()=>{const a=document.activeElement;return a.tagName==='IFRAME'?a.name:a.id})()"
+    LET_GO = "k=>document.activeElement.dispatchEvent(new KeyboardEvent('keyup',{key:k,bubbles:true,cancelable:true}))"
+
+    def closed_by(self, key):
+        """The popup's small window, closed by this key at the press; the release is not seen here."""
+        page = self.outside()
+        # From here on the page's clock goes only with run_for: a busy computer does not use up the 1.2 seconds
+        page.clock.pause_at(page.evaluate('Date.now()') / 1000 + 30)
+        small = self.over(page, 'app-next')
+        if key == 'Enter':
+            small.keyboard.down('Control')
+            for _ in range(20):
+                if small.locator('[aria-selected=true]').inner_text() == 'Drive':
+                    break
+                small.keyboard.press('ArrowRight')
+                small.wait_for_timeout(30)
+        self.to_thin(page)
+        self.last(small, key)
+        self.assertTrue(self.ended(page))
+        return page
+
+    def drive_by_command(self, page):
+        """Escape leads back to the Browser: the next application opened is the one that needs the keyboard."""
+        small = self.over(page, 'commands')
+        self.to_thin(page)
+        small.keyboard.type('driv')
+        page.evaluate(self.TYPED, '')
+        page.wait_for_timeout(40)
+        self.last(small, 'Enter')
+        self.assertTrue(self.ended(page))
+        self.assertEqual(page.evaluate(self.FRONT)[1], ['drive'])
+
+    def test_a_key_of_the_small_window_whose_release_never_comes(self):
+        page = self.closed_by('Enter')
+        self.assertEqual(page.evaluate(self.FRONT)[1], ['drive'])
+        self.assertNotEqual(page.evaluate(self.HAS), 'place-holder-drive', 'Enter may still be down')
+        self.run_on(page, 2000)
+        self.assertEqual(page.evaluate(self.HAS), 'place-holder-drive')
+
+    def test_escape_in_the_small_window_whose_release_never_comes(self):
+        page = self.closed_by('Escape')
+        self.drive_by_command(page)
+        self.run_on(page, 2000)
+        self.assertEqual(page.evaluate(self.HAS), 'place-holder-drive')
+
+    def test_a_key_of_the_small_window_let_go(self):
+        page = self.closed_by('Enter')
+        self.assertNotEqual(page.evaluate(self.HAS), 'place-holder-drive')
+        page.evaluate(self.LET_GO, 'Enter')
+        page.clock.run_for(20)
+        self.assertEqual(page.evaluate(self.HAS), 'place-holder-drive', 'at once')
+        page = self.closed_by('Escape')
+        self.assertNotEqual(page.evaluate(self.HAS), 'ph-web')
+        page.evaluate(self.LET_GO, 'Escape')
+        page.clock.run_for(20)
+        self.assertEqual(page.evaluate(self.HAS), 'ph-web', 'what had the keyboard before has it again at once')
+
+    def test_a_key_of_the_small_window_that_stays_down(self):
+        page = self.closed_by('Enter')
+        page.keyboard.down('Enter')
+        self.run_on(page, 5000)
+        self.assertNotEqual(page.evaluate(self.HAS), 'place-holder-drive', 'a repeat was seen, so the release will be')
+        page.keyboard.up('Enter')
+        page.clock.run_for(20)
+        self.assertEqual(page.evaluate(self.HAS), 'place-holder-drive')
+
     def test_a_quick_swap_opens_no_window(self):
         page = self.outside()
         self.tell(page, 'app-next', 'ctrl-up')

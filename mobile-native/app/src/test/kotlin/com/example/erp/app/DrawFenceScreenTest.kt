@@ -1194,7 +1194,7 @@ class DrawFenceScreenTest {
         class Case(val size: IntSize, val left: Int, val scale: Float, val stay: Boolean = true)
         val cases = listOf(
             Case(IntSize(360, 775), 470, 1f), Case(IntSize(360, 775), 470, 2f), Case(IntSize(360, 640), 360, 1f), Case(IntSize(360, 640), 360, 2f), Case(IntSize(360, 650), 320, 2f), // each case another size or scale: another page
-            Case(IntSize(775, 336), 140, 1f), Case(IntSize(640, 360), 210, 2f), Case(IntSize(640, 360), 140, 2f, stay = false),
+            Case(IntSize(775, 336), 140, 1f), Case(IntSize(640, 360), 210, 2f), Case(IntSize(641, 360), 140, 2f, stay = false),
         )
         var now by mutableStateOf(cases.first())
         var high by mutableIntStateOf(now.size.height)

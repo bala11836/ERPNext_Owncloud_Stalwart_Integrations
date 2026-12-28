@@ -12,7 +12,7 @@ class ThinClientProfileSettings(Document):
         values = {key: self.get(key) for key in (*rules.SETTINGS, *rules.SWITCHES, 'log_reader_roles',
                                                   'extensions_allowed', 'extensions_blocked')}
         devices = [{'device': r.device, 'site': r.site, 'company': r.company} for r in self.get('devices') or []]
-        sites = [{'site': r.site, 'personal': r.personal} for r in self.get('sites') or []]
+        sites = [{'site': r.site, 'personal': r.personal, 'keep': r.keep} for r in self.get('sites') or []]
         restricted = [{'applies_to': r.applies_to, 'value': r.value, 'days': r.days, 'from_time': r.from_time,
                        'to_time': r.to_time} for r in self.get('restricted_hours') or []]
         office = [{key: r.get(key) for key in ('applies_to', 'company', 'site', 'from_time', 'to_time', *rules.OFFICE_TICKS)}

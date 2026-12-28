@@ -339,6 +339,11 @@ thinclient_sessions.api.sessions
 thinclient_sessions.api.ticket
 thinclient_sessions.api.totals
 thinclient_sessions.desktop_client_api.settings
+thinclient_sessions.guest_box.boxes
+thinclient_sessions.guest_box.empty
+thinclient_sessions.guest_box.kept
+thinclient_sessions.guest_box.open_box
+thinclient_sessions.guest_box.start_fresh
 thinclient_sessions.localsend_api.check_statement
 thinclient_sessions.localsend_api.peer_statement
 thinclient_sessions.localsend_api.report

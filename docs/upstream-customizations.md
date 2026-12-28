@@ -2759,8 +2759,9 @@ every authentik upgrade.**
   adds the scope mapping `unformat-login-claim` (scope `openid`) to the ERP's provider: `"unformat_login": "passkey"`, from the
   session's own login event, absent whenever it is not certain. Since 25 December 2026 also `unformat_session` (authentik's name for this session, so that a sign-out on the phone
   ends exactly that one through `core/authenticated_sessions`) and `unformat_gate` (the sign-in came from the thin clients' gate, `gate_addresses`). Object made live by the tool: `plan`, `apply` with a
-  receipt, `check`, `rollback`.
-- **Relies on (2026.8.7):** `authentik.events.signals.get_login_event`; the event's `action` `login`, `user.pk`, and in its
+  receipt, `check`, `rollback`. Since 28 December 2026 also `unformat_passkey`: which passkey, a hash of its credential id (P236).
+- **Relies on (2026.8.7):** `WebAuthnDevice.credential_id`; `prompt=login` asking for the passkey although a login is held, and giving a new `auth_time`
+  (Guest on the thin clients); `authentik.events.signals.get_login_event`; the event's `action` `login`, `user.pk`, and in its
   context `auth_method` (`auth_mfa`, `auth_webauthn_pwl`, `password`), `auth_method_args.mfa_devices` and `.device`, each a
   device as `{app, model_name, pk, name}` (`authentik_stages_authenticator_webauthn`, `webauthndevice`); `source`, `outpost`,
   `is_user_switch`; `http_request.path` with the flow's slug (`/api/v3/flows/executor/<slug>/`); a remembered second step
@@ -2772,6 +2773,7 @@ every authentik upgrade.**
   sign-in and a code give none; `unformat_session` is the uuid the sessions list shows, and deleting it signs Drive, mail and chat out. A renamed field is **silent**: no claim, so no renewal, and approvals run out after their days;
   it never lets one through. **The one thing that would let a wrong one through** is a remembered step or a code recorded as a
   passkey device: look at that first. Look too that a silent single sign-on does not give a new `auth_time`.
+- **Tests:** `tests/test_login_claim.py`; `integrations/authentik/login-claim/test_native.py` on a real authentik ("Real authentik").
 - **Workaround to retire** if authentik's `amr` names the second step itself.
 - **Files:** `integrations/authentik/login-claim/`, `erpnext_drive_integrations/portal/sso.py` (`claim_login`),
   `tests/test_login_claim.py`. The profile is in the private companion.

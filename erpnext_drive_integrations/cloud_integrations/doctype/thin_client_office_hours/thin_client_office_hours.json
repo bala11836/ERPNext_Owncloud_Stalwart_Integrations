@@ -14,7 +14,7 @@
      "depends_on": "eval:doc.applies_to=='Company'"},
     {"fieldname": "site", "fieldtype": "Autocomplete", "label": "Site", "in_list_view": 1, "length": 80,
      "depends_on": "eval:doc.applies_to=='Site'"},
-    {"fieldname": "free_time_only", "fieldtype": "Check", "label": "Limit Personal to free time", "default": "0",
+    {"fieldname": "free_time_only", "fieldtype": "Check", "label": "Limit Guest to free time", "default": "0",
      "in_list_view": 1},
     {"fieldname": "from_time", "fieldtype": "Time", "label": "Office hours from", "default": "09:00:00", "in_list_view": 1},
     {"fieldname": "to_time", "fieldtype": "Time", "label": "Office hours to", "default": "18:00:00", "in_list_view": 1},

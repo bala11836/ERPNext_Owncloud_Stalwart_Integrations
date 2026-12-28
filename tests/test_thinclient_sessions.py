@@ -178,7 +178,9 @@ def make_frappe():
     password.get_encryption_key = lambda: 'a test key, not a secret'
     utils.password = password
     frappe.utils = utils
-    sys.modules.update({'frappe': frappe, 'frappe.utils': utils, 'frappe.utils.password': password})
+    limiter = types.ModuleType('frappe.rate_limiter')
+    limiter.rate_limit = lambda **kw: (lambda f: f)
+    sys.modules.update({'frappe': frappe, 'frappe.utils': utils, 'frappe.utils.password': password, 'frappe.rate_limiter': limiter})
     return frappe
 
 
@@ -230,8 +232,9 @@ class Settings(unittest.TestCase):
         self.assertEqual({k: v[:3] for k, v in rules.SETTINGS.items()},
                          {'idle_minutes': (10, 2, 60), 'retention_days': (90, 30, 365), 'short_minutes': (5, 1, 30),
                           'short_per_day': (3, 1, 20), 'short_gap_minutes': (30, 0, 240),
-                          'localsend_retention_days': (365, 30, 3650), 'ticket_max_hours': (24, 1, 24)})
-        self.assertEqual({k: v[0] for k, v in rules.SWITCHES.items()}, {'short_sessions': True})
+                          'localsend_retention_days': (365, 30, 3650), 'ticket_max_hours': (24, 1, 24),
+                          'guest_stick_mb': (500, 100, 5000), 'guest_disk_mb': (5000, 500, 50000), 'guest_keep_days': (90, 7, 365)})
+        self.assertEqual({k: v[0] for k, v in rules.SWITCHES.items()}, {'guest_only_tpm': False, 'short_sessions': True})
         s = rules.clean({})
         self.assertTrue(s['short_sessions'])              # short sessions on by default
         self.assertEqual((s['sites'], s['restricted']), ({}, {}))   # every site on; no restricted hours
@@ -319,7 +322,7 @@ class Settings(unittest.TestCase):
         self.assertEqual(set(screen['field_order']), set(fields))
         self.assertNotIn('personal_enabled', fields)                    # no main switch: the role and the sites
         site = json.loads((folder / 'thin_client_site/thin_client_site.json').read_text())
-        self.assertEqual({f['fieldname']: f.get('default') for f in site['fields']}, {'site': None, 'personal': '1'})
+        self.assertEqual({f['fieldname']: f.get('default') for f in site['fields']}, {'site': None, 'personal': '1', 'keep': '1'})
         rows = json.loads((folder / 'thin_client_restricted_hours/thin_client_restricted_hours.json').read_text())
         self.assertEqual([f for f in rows['fields'] if f['fieldname'] == 'applies_to'][0]['options'], 'Company\nSite')
         self.assertFalse((folder / 'thin_client_personal_rule').exists())
@@ -810,7 +813,7 @@ class CallsBase(unittest.TestCase):
 class Calls(CallsBase):
 
     def test_offer_says_only_yes_or_no_and_until_when(self):
-        self.assertEqual(set(api.offer('thinclient-a1b2c3', 'UTC')), {'personal', 'until', 'ticket_proof'})
+        self.assertEqual(set(api.offer('thinclient-a1b2c3', 'UTC')), {'personal', 'until', 'keep', 'ticket_proof'})
         from erpnext_drive_integrations.thinclient_sessions import ticket_proof
         for mode, told in (('off', 'off'), ('watch', 'off'), ('on', 'on')):   # a guest never learns of 'watch'
             with mock.patch.object(ticket_proof, 'mode', return_value=mode):
@@ -856,7 +859,7 @@ class Calls(CallsBase):
         FRAPPE.roles['ann@example.com'] = ['Employee', ROLE]
         FRAPPE.single['sites'] = [{'site': 'Head office', 'personal': 0}]
         self.assertEqual(self.ticket('personal')['error'], 'tc_personal_off')
-        self.assertEqual(api.offer('thinclient-a1b2c3', 'UTC'), {'personal': False, 'until': None, 'ticket_proof': 'off'})
+        self.assertEqual(api.offer('thinclient-a1b2c3', 'UTC'), {'personal': False, 'until': None, 'keep': True, 'ticket_proof': 'off'})
         self.assertTrue(self.ticket('work')['ok'])          # Work is never refused by Personal's rules
 
     def test_removing_the_role_ends_a_running_session_at_its_next_beat(self):
@@ -869,7 +872,7 @@ class Calls(CallsBase):
 
     def test_restricted_hours_and_short_sessions_end_to_end(self):
         FRAPPE.single.update(restricted_hours=[hours('Site', 'Head office', '09:00', '17:00')], short_sessions=0)
-        self.assertEqual(api.offer('thinclient-a1b2c3', 'UTC'), {'personal': False, 'until': None, 'ticket_proof': 'off'})
+        self.assertEqual(api.offer('thinclient-a1b2c3', 'UTC'), {'personal': False, 'until': None, 'keep': True, 'ticket_proof': 'off'})
         self.assertEqual(self.ticket('personal')['error'], 'tc_personal_outside_hours')
         FRAPPE.single['short_sessions'] = 1
         self.assertTrue(api.offer('thinclient-a1b2c3', 'UTC')['personal'])
@@ -902,7 +905,7 @@ class Calls(CallsBase):
         FRAPPE.single.update(office_hours=[office('Company', 'Co A')], short_sessions=0)
         with mock.patch.object(free_time, 'dates', return_value=frozenset()), \
                 mock.patch.object(free_time, 'only_company', return_value=''):
-            self.assertEqual(api.offer('thinclient-a1b2c3', 'UTC'), {'personal': False, 'until': None, 'ticket_proof': 'off'})
+            self.assertEqual(api.offer('thinclient-a1b2c3', 'UTC'), {'personal': False, 'until': None, 'keep': True, 'ticket_proof': 'off'})
             self.assertEqual(self.ticket('personal')['error'], 'tc_personal_outside_hours')
             self.assertTrue(self.ticket('work', SID2)['ok'])
         with mock.patch.object(free_time, 'dates', return_value=frozenset({datetime.date(2026, 12, 14)})), \
@@ -983,8 +986,10 @@ class Role(unittest.TestCase):
 
     def test_the_hooks(self):
         from erpnext_drive_integrations.thinclient_sessions import hooks
-        self.assertEqual(hooks.doc_events, {'User': {'before_insert':
-                                                     'erpnext_drive_integrations.thinclient_sessions.setup.give_role'}})
+        box = 'erpnext_drive_integrations.thinclient_sessions.guest_box.'
+        self.assertEqual(hooks.doc_events, {'User': {'before_insert': 'erpnext_drive_integrations.thinclient_sessions.setup.give_role',
+                                                     'on_trash': box + 'user_deleted'}, 'Employee': {'on_update': box + 'employee_saved'}})
+        self.assertIn(box + 'purge', hooks.scheduler_events['daily'])
         self.assertIn('erpnext_drive_integrations.thinclient_sessions.setup.install', hooks.after_migrate)
 
     def test_removing_it_hides_personal(self):
@@ -1732,6 +1737,22 @@ class OnlyAThinClient(CallsBase):
         self.mode = 'on'
         self.assertEqual(self.event(got['ticket'], 'start', self.T0), {'ok': True, 'policy': {}}, 'its events are never asked')
 
+    def test_a_guest_session_is_looked_at_in_every_mode(self):
+        """The setting off: nobody is refused and the record says nothing, but the ticket names the proven key."""
+        self.mode = 'off'
+        self.assertEqual(self.ask()['code'], 'not_needed')
+        portal = types.ModuleType('erpnext_drive_integrations.portal')
+        portal.sso = types.SimpleNamespace(guest_signin=lambda: ('p1', 'i1', int(api.clock()) - 5), computer_session=lambda: None)
+        claim = lambda got: rules.read_ticket(api._key(), got['ticket'], int(api.clock()), 24).get('g')
+        with mock.patch.dict(sys.modules, {'erpnext_drive_integrations.portal': portal}):
+            proof = self.signed(self.ask(profile='personal')['challenge'], profile='personal')
+            self.assertEqual(claim(self.get(proof, profile='personal')), {'k': 'p1', 'i': 'i1', 'm': proof['key']})
+            self.assertIsNone(FRAPPE.store.rows[SID].get('proof'))
+            for wrong in (proof, {}, {**proof, 'signature': 'x'}):          # used once already, none, not one
+                self.assertIsNone(claim(self.get(wrong, profile='personal')))
+            with mock.patch.object(once, 'take', side_effect=OSError):
+                self.assertIsNone(claim(self.get(proof, profile='personal')))
+
     def test_an_older_image(self):
         for mode, proof in (('off', None), ('watch', 'none')):
             FRAPPE.store.rows.clear()
@@ -2182,7 +2203,7 @@ class DeskPage(unittest.TestCase):
         self.assertIn("context.thinclient_sessions = {'user': frappe.session.user, 'csrf': get_csrf_token(),", CODE)
         # P236 follow-up (owner, 15 December 2026): no "your time is recorded" notice; the record itself goes on
         self.assertNotIn('Your time here is recorded', BLOCK.split('*/', 1)[1])
-        self.assertIn("'Personal is starting. Nothing is saved.'", BLOCK)
+        self.assertIn("'Guest is starting.'", BLOCK)
         self.assertIn("credentials:'omit'", BLOCK)                   # no cookies to the thin client's helper
 
     @unittest.skipUnless(shutil.which('node'), 'needs node')
@@ -2203,11 +2224,12 @@ class DeskPage(unittest.TestCase):
         self.assertEqual(out['work']['headers'][1]['X-Frappe-CSRF-Token'], 'tok')
         self.assertEqual(out['work']['finished'], 0)
         self.assertEqual(out['same']['calls'], [['/session/status', None]])   # a reload: the session goes on
-        self.assertEqual(out['personal']['calls'][2],
+        self.assertEqual([c[0].rpartition('.')[2] for c in out['personal']['calls'][1:3]], ['challenge', 'ticket'])   # Guest always asks for the proof
+        self.assertEqual(out['personal']['calls'][3],
                          ['/session/begin', {'session_id': sid, 'ticket': 'TP', 'profile': 'personal',
                                              'user': 'ann@example.com'}])
         self.assertEqual(out['personal']['finished'], 1)                     # signed out of the Desk at once
-        self.assertEqual(out['refused']['note'], ['Personal is not open at this hour.', 'Continue to Work'])
+        self.assertEqual(out['refused']['note'], ['Guest is closed at this hour.', 'Continue to Work'])
         self.assertEqual(out['refused']['finished'], 0)
         self.assertEqual(out['afterContinue'][-2:], ['api.ticket', '/session/begin'])
         self.assertEqual(out['old']['calls'], [['/session/status', None]])   # an older image: nothing more

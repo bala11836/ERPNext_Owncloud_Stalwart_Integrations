@@ -172,14 +172,15 @@ def _refuse(code, message, status):
 
 @frappe.whitelist(allow_guest=True, methods=['GET'])
 def offer(device=None, tz=None, was=None):
-    """Whether this thin client shows Personal now: {personal, until}, and whether a session needs the thin client's proof:
+    """Whether this thin client shows Personal now: {personal, until}, whether its site keeps what people do there (keep), and whether a session needs the thin client's proof:
     ticket_proof 'on' or 'off' (P394; 'watch' is 'off' here: nobody is refused, so the thin client does nothing else).
     Nothing else is said. was: `rules.known_as`."""
     if not isinstance(device, str) or not rules.DEVICE.match(device):
         return {'personal': False, 'until': None}
     from erpnext_drive_integrations.thinclient_sessions import ticket_proof
     s = settings()
-    return {**rules.offer(s, rules.known_as(s, device, was), _now_in(tz)),
+    known = rules.known_as(s, device, was)
+    return {**rules.offer(s, known, _now_in(tz)), 'keep': rules.keeps(s, known),
             'ticket_proof': 'on' if ticket_proof.mode() == 'on' else 'off'}
 
 
@@ -196,10 +197,12 @@ def ticket(profile=None, session_id=None, device=None, tz=None, challenge=None, 
         rules.check_request(profile, session_id, device)
     except rules.Refused as exc:
         return _refuse(exc.code, exc.message, 400)
-    from erpnext_drive_integrations.thinclient_sessions import ticket_proof
+    from erpnext_drive_integrations.thinclient_sessions import guest_box, ticket_proof
     proof = ticket_proof.check(profile, session_id, device, challenge, key, signature, was)
     if proof == ticket_proof.NONE and ticket_proof.mode() == 'on':
         return _refuse('tc_not_proven', 'tc_not_proven', 403)
+    note = guest_box.note(proof, key) if profile == 'personal' else None
+    proof = None if ticket_proof.mode() == 'off' else proof
     tz = rules.tz_name(tz)
     s = settings()
     was = was if isinstance(was, str) and rules.DEVICE.match(was) and was != device else None
@@ -229,7 +232,7 @@ def ticket(profile=None, session_id=None, device=None, tz=None, challenge=None, 
             if row and row['user'] != user:
                 return taken()
     issued = row['started'] if row and row.get('started') else now
-    answer = {'ok': True, 'ticket': rules.make_ticket(_key(), session_id, user, profile, device, tz, issued, short, was),
+    answer = {'ok': True, 'ticket': rules.make_ticket(_key(), session_id, user, profile, device, tz, issued, short, was, note),
               'user': user, 'full_name': _full_name(user), 'profile': profile}
     if profile == 'personal':
         answer['short'] = short

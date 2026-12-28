@@ -4,10 +4,28 @@ What we decided and why, for anyone building a similar setup from scratch.
 Newest first. Each entry: **decision**, **why**, and where it lives. The
 discussion that led to a decision is not repeated here.
 
-### Thin clients: Personal without a time limit in free time (owner, 28 December 2026, P236)
+### Thin clients: "Guest" instead of "Personal", and it keeps what a person does there (owner, 28 December 2026, P236)
+
+- **The name (owner):** "ok, lets call this 'guest' instead of 'personal'". On every screen; the code, the record and the role keep the old word.
+- **It keeps things, only for that person, on that PC.** Replaces "nothing saved, memory only" of 13 December 2026. The box is a locked file on the
+  thin client; its key is only at the server and is given for one session. Not kept: beside Windows, without room, at a site where it is
+  switched off. Alternatives: boxes on our server (they follow the person, but we would hold private logins); remembering logins without a
+  lock (whoever has the stick has them).
+- **Who gets the key** (design): the person, after a passkey sign-in made anew for this Guest session, through the thin clients' gate, at an approved
+  thin client that proves itself. One sign-in, one key. The box belongs to the machine, not to its name.
+- **What deletes it:** "Start fresh"; the person has left or the account is deleted; 90 days without use (owner); an administrator. A switched-off
+  account deletes nothing, and what the server does not know is never "delete": a server put back from a backup would otherwise empty every PC.
+- **Outside the ERP's database** (design): Frappe's `get_password` shows a System Manager any stored password, so the keys are encrypted in the sign-in registry.
+- **Open:** what happens with a passkey the box does not know; whether only PCs with a TPM keep things (a switch, off). Limits: the guide, section 5.
+- **State:** the server's side is built; the thin client's side, a real sign-in service and a real thin client are not tried. The words of the settings
+  are not agreed.
+- **Where:** guide `docs/guides/thin-client-personal.md`, 4 and 5; SOP `docs/sop/thin-client-personal.md`; code `thinclient_sessions/guest_box.py`,
+  `portal/sso.py` (`guest_signin`), `integrations/authentik/login-claim/`; tests `tests/test_guest_box.py`.
+
+### Thin clients: Guest without a time limit in free time (owner, 28 December 2026, P236)
 
 - **Decided (owner):** "let admin give unrestricted usage of personal session during sundays and evening hours after office / build it as a
-  configurable choices". Per company or site: "Limit Personal to free time" (off at the start: open all day, as now), the office hours
+  configurable choices". Per company or site: "Limit Guest to free time" (off at the start: open all day, as now), the office hours
   (9:00 to 18:00), the days open all day (Sunday), and also on the company's holidays (on, from its Holiday List in ERPNext).
 - **What it adds to 13 December 2026:** then an administrator wrote each restricted window with its days by hand. Now the free time is
   chosen, holidays included. Nothing of 13 December is replaced: short sessions in office hours, the five-minute warning and the wipe when

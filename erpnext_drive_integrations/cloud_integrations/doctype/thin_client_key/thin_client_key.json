@@ -17,7 +17,9 @@
     "proof",
     "valid_until",
     "kept_on",
-    "after_failure"
+    "after_failure",
+    "machine",
+    "kept"
   ],
   "fields": [
     {
@@ -76,6 +78,22 @@
       "fieldtype": "Check",
       "label": "Approved after its TPM did not prove itself",
       "read_only": 1
+    },
+    {
+      "fieldname": "machine",
+      "fieldtype": "Data",
+      "label": "Machine",
+      "read_only": 1,
+      "hidden": 1,
+      "length": 80
+    },
+    {
+      "fieldname": "kept",
+      "fieldtype": "Data",
+      "label": "How it keeps the key",
+      "read_only": 1,
+      "hidden": 1,
+      "length": 10
     }
   ],
   "permissions": [

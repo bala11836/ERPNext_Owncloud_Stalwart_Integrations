@@ -145,14 +145,15 @@ def _logged(action, entry_id, fn):
 
 @_whitelist(allow_guest=True, methods=['POST'])
 @_limited
-def announce(code=None, machine_key=None, name=None, tpm=None, device=None, renew_key=None):
+def announce(code=None, machine_key=None, name=None, tpm=None, device=None, renew_key=None, kept=None):
     """A waiting thin client's message. Answers {"ok": true}; it never says whether an entry is new. tpm (P366): the
     six characters a PC with a TPM 2.0 adds to its code; the admin then types those. device (P198): a Windows client's PC name, a hint for the list;
-    renew_key (P198): the public half of its signing key, kept for its renewal once an admin approved it."""
+    renew_key (P198): the public half of its signing key, kept for its renewal once an admin approved it;
+    kept (P236): how a thin client keeps that key."""
     if not frappe.conf.get('cloud_thinclient_approval'):
         _refuse('Not available.', 'not_available')
     try:
-        fields = rules.announced(code, machine_key, name, tpm, device, renew_key)
+        fields = rules.announced(code, machine_key, name, tpm, device, renew_key, kept)
     except rules.RuleError as error:
         _refuse(str(error), error.code)
     now = time.time()

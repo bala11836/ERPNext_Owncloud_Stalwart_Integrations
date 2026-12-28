@@ -6,7 +6,7 @@ on:
   workflow_dispatch:      # by hand, when the path filters below skip a commit
   push:
     branches: ['p198/**', main]
-    paths: &paths ['integrations/authentik/full-rights/**', 'integrations/authentik/outside-reader/**', 'integrations/authentik/invite-recovery/native_recovery.py', 'deployment/stacks/identity.compose.json', '.github/workflows/full-rights-real.yml']
+    paths: &paths ['integrations/authentik/full-rights/**', 'integrations/authentik/outside-reader/**', 'integrations/authentik/login-claim/**', 'integrations/authentik/invite-recovery/native_recovery.py', 'deployment/stacks/identity.compose.json', '.github/workflows/full-rights-real.yml']
   pull_request:
     paths: *paths
 permissions:
@@ -32,7 +32,7 @@ jobs:
           docker run -d --name server --network ak -e AUTHENTIK_POSTGRESQL__HOST=db -e AUTHENTIK_POSTGRESQL__USER=ak -e AUTHENTIK_POSTGRESQL__NAME=ak \
             -e AUTHENTIK_POSTGRESQL__PASSWORD="$made_up" -e AUTHENTIK_SECRET_KEY="$made_up$made_up" \
             -e AUTHENTIK_ERROR_REPORTING__ENABLED=false -e AUTHENTIK_DISABLE_UPDATE_CHECK=true -e FULL_RIGHTS_THROWAWAY=yes -e OUTSIDE_READER_THROWAWAY=yes \
-            -v "$PWD/integrations/authentik/outside-reader:/outside-reader:ro" \
+            -v "$PWD/integrations/authentik/outside-reader:/outside-reader:ro" -v "$PWD/integrations/authentik/login-claim:/login-claim:ro" \
             -v "$PWD/integrations/authentik/full-rights:/full-rights:ro" -v "$PWD/integrations/authentik/invite-recovery:/invite-recovery:ro" "$(image server)" server
       - name: Wait until it runs (the first start makes the database)
         run: |
@@ -53,3 +53,8 @@ jobs:
         run: |
           docker exec server ak shell -c "exec(open('/outside-reader/test_native.py').read())" > outside.txt 2>&1 || true
           grep -v '^{' outside.txt; grep -q '^NATIVE_OK' outside.txt
+      - name: The claims of a sign-in, which passkey, asked again, the new time (P198, P236)
+        if: ${{ !cancelled() }}
+        run: |
+          docker exec server ak shell -c "exec(open('/login-claim/test_native.py').read())" > claims.txt 2>&1 || true
+          grep -v '^{' claims.txt; grep -q '^NATIVE_OK' claims.txt

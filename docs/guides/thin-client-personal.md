@@ -1,34 +1,39 @@
-# Work and Personal on thin clients, and the session log (P236)
+# Work and Guest on thin clients, and the session log (P236)
 
 **State:** built on its branch (13 December 2026) for the single update; the thin client's side tried in the virtual
 PC (section 7), not yet on a real office PC or on the test site's ERP. Development is assisted by AI agents (Claude
 Code).
 
+**The name:** since 28 December 2026 every screen says **Guest** (owner: "ok, lets call this 'guest' instead of 'personal'"), and so does this guide,
+also where it tells of earlier days. The code, the session record, the refusal codes and the role "Personal profile on thin clients" keep the
+old word. A thin client shows the new name with its next update.
+
 ## 1. What it is for, and who uses it
 
-The owner decided (13 December 2026) that a thin client may offer, next to the usual **Work** kiosk, a **Personal**
+The owner decided (13 December 2026) that a thin client may offer, next to the usual **Work** kiosk, a **Guest**
 profile: a full Chromium for the person's own use, with tabs, the address bar, windows, Chrome Web Store extensions and
-their own Google sign-in. It is sealed from the company (the internet only) and kept in memory only. The owner then
-asked that the admin knows who is on Personal and that a log keeps how long each person spent on Personal and Work
+their own Google sign-in. It is sealed from the company (the internet only). It was kept in memory only; since 28 December 2026 what a person
+does there can stay on that thin client, only for them (section 4). The owner then
+asked that the admin knows who is on Guest and that a log keeps how long each person spent on Guest and Work
 ("admin should be able to know whos on private profile. a log should be kept how lona a user spent on private and work
 profiles"). The final design of who may use it and when was given the go the same day ("ya go"): a role everyone has
 by default, a per-site switch that is on by default, restricted hours, and short sessions during them.
 
 | Role | Uses it for |
 |:--|:--|
-| Office staff | Work, as always; Personal where it is offered, after signing in with their company account |
+| Office staff | Work, as always; Guest where it is offered, after signing in with their company account |
 | Admin (System Manager) | takes the role away from a person; switches a site off; sets restricted hours and short sessions; idle time, extension lists, retention; names who may read the log |
-| Log readers (roles the admin names) | who is on Personal now; time per person per day and week; the latest sessions |
-| Operator | the machine settings of Personal (memory, ports, extension sources) in the thin clients' signed settings; builds the image with the block list |
+| Log readers (roles the admin names) | who is on Guest now; time per person per day and week; the latest sessions |
+| Operator | the machine settings of Guest (memory, ports, extension sources) in the thin clients' signed settings; builds the image with the block list |
 | Owner | which sites and hours; how a misuse report is handled |
 
 **What is recorded, for both profiles:** who, which thin client, which site, which profile, the start, the end, the
 duration and how it ended. **Never** the sites visited, page titles, searches, downloads or anything typed. The thin
 client has no record of them to send: the DNS filter counts refusals but keeps no names, and the profile is wiped. The
-start screen said under each button: "Your time here is recorded under your name."; Personal adds "Nothing is saved".
+start screen said under each button: "Your time here is recorded under your name."; Guest adds "Nothing is saved".
 **Replaced on 15 December 2026** (owner: the notices go into one user agreement, accepted at registration and once a
 month, which is not built yet; until then they are not shown, a known exception on the private record): the start
-screen, the Personal bar, the Personal start page and the Desk's note on a thin client no longer say that time or use
+screen, the Guest bar, the Guest start page and the Desk's note on a thin client no longer say that time or use
 is recorded. Personal still says "Nothing is saved". The record itself is unchanged. The Desk's part reaches the
 screen with the next ERP release; the thin client's part with the next thin-client update.
 
@@ -44,46 +49,48 @@ screen with the next ERP release; the thin client's part with the next thin-clie
    Profile Settings**, table **Devices**: each thin client's name as the Devices page shows it (`thinclient-xxxxxx`), its
    site, and its company if there are several.
 4. **Who may read the log:** **Log reader roles** (System Manager always may).
-5. **Where it is not wanted:** table **Sites**, the site with **Offer Personal here** off (a weak connection, for
+5. **Where it is not wanted:** table **Sites**, the site with **Offer Guest here** off (a weak connection, for
    example). Every site not listed offers it.
-6. **When it is not wanted:** a row per company or site with **Limit Personal to free time** on (SOP). Off at the start: open
+   **Where it must save nothing:** the same row with **Keep Guest here** off.
+6. **When it is not wanted:** a row per company or site with **Limit Guest to free time** on (SOP). Off at the start: open
    all day. The older table **Restricted hours** goes on working for other hours.
-7. Check on a thin client: the start screen shows **Work** and **Personal** within a minute.
+7. Check on a thin client: the start screen shows **Work** and **Guest** within a minute.
 
 ## 3. The workflow
 
 ### Starting
 
 1. The thin client starts on its start screen. Every minute, and at every start of the kiosk, it asks the ERP whether
-   Personal is offered here and now: its site is on, and either it is outside restricted hours, or short sessions are
+   Guest is offered here and now: its site is on, and either it is outside restricted hours, or short sessions are
    allowed. If not, the start screen goes straight to the Desk's sign-in, as before. If the offer ends while the choice
    is on screen (the hours begin, the site is switched off), the start screen goes on to the Desk's sign-in within five
    seconds.
    A stick that has just been approved by an administrator (its approval page opens the Desk itself) is sent back to the
-   start screen once when Personal is offered, so the choice is shown there too (`thinclient-tailnet`; found in the
+   start screen once when Guest is offered, so the choice is shown there too (`thinclient-tailnet`; found in the
    single update's test, 13 December 2026).
    **A slow answer** (single update, 13 December 2026): once the Desk answers, the start screen waits for the ERP's
-   answer on Personal, showing "Getting your options", at most `personal.offer_wait_seconds` (20 s by default). Without
+   answer on Guest, showing "Getting your options", at most `personal.offer_wait_seconds` (20 s by default). Without
    an answer by then it goes on to the Desk's sign-in (Work), and the thin client keeps asking every five seconds. When
-   the answer then offers Personal and nobody has signed in to Work yet, the start screen comes back with the choice.
+   the answer then offers Guest and nobody has signed in to Work yet, the start screen comes back with the choice.
    A Work session that has begun is never interrupted. An ERP without the offer call (an HTTP error) counts as an
    answer: "not offered", so such a site never waits.
-2. If it is, the start screen shows **Work** and **Personal**, each with its notice.
-3. Either way the person signs in to the Desk with their company account. The Desk asks the ERP for a **ticket** for
+2. If it is, the start screen shows **Work** and **Guest**, each with its notice.
+3. Either way the person signs in to the Desk with their company account. For Guest the passkey is asked for anew, also when the sign-in
+   service still holds a login (`start_signin?guest=1`). The Desk asks the ERP for a **ticket** for
    this session and hands it to the thin client; the thin client logs the start.
 4. **Work:** the Desk, as always.
-5. **Personal:** the ERP checks, in this order, the site, the person's role, and the hours: outside restricted hours a
+5. **Guest:** the ERP checks, in this order, the site, the person's role, and the hours: outside restricted hours a
    normal session; during them a **short session**, if short sessions are on, the person has not had the day's number
    of them, and the last one ended long enough ago. If they may, the Desk signs itself out at once (the personal
    browser gets nothing from that sign-in: no cookies, no tokens; it is another Linux user with its own empty profile)
-   and the personal browser opens on its own screen with the **Personal** bar: "Personal", the notice, the time left
-   near a planned end, and **End Personal**. If they may not, the Desk says why and offers to continue to Work.
+   and the personal browser opens on its own screen with the **Guest** bar: "Guest", the notice, the time left
+   near a planned end, and **End Guest**. If they may not, the Desk says why and offers to continue to Work.
 
 ### During
 
 - Every five minutes the thin client tells the ERP the session is still open (a "beat"). The answer can move or remove
-  a planned end, or end Personal at once when the admin has switched the site off or taken the person's role away.
-- Before a planned end the bar shows "Personal ends in N min": five minutes before restricted hours begin, one minute
+  a planned end, or end Guest at once when the admin has switched the site off or taken the person's role away.
+- Before a planned end the bar shows "Guest ends in N min": five minutes before restricted hours begin, one minute
   before a short session ends.
 - Downloads go to the session's own Downloads folder, in memory, and go with it.
 
@@ -91,12 +98,12 @@ screen with the next ERP release; the thin client's part with the next thin-clie
 
 | How it ends | Reason in the log | What happens |
 |:--|:--|:--|
-| Work: Sign out on the Desk | `sign-out` | the start screen again when Personal is offered here; else the sign-in page, as before |
-| Personal: **End Personal**, or its last window closed | `sign-out` | wiped; the start screen |
-| Personal: no key or mouse for the idle time | `idle` | wiped; the start screen |
-| Personal: restricted hours begin | `restricted-hours` ("restricted hours") | warning five minutes before; wiped at their start |
-| Personal: a short session's time is up | `short-session` ("short session ended") | warning one minute before; wiped |
-| Personal: the site switched off or the person's role taken away | `sign-out` | at the next beat (five minutes at most); wiped |
+| Work: Sign out on the Desk | `sign-out` | the start screen again when Guest is offered here; else the sign-in page, as before |
+| Guest: **End Guest**, or its last window closed | `sign-out` | wiped; the start screen |
+| Guest: no key or mouse for the idle time | `idle` | wiped; the start screen |
+| Guest: restricted hours begin | `restricted-hours` ("restricted hours") | warning five minutes before; wiped at their start |
+| Guest: a short session's time is up | `short-session` ("short session ended") | warning one minute before; wiped |
+| Guest: the site switched off or the person's role taken away | `sign-out` | at the next beat (five minutes at most); wiped |
 | The kiosk restarts, the PC shuts down or restarts | `restart` | wiped (a restart wipes everything anyway: it lives in memory) |
 | Power lost, network gone, a crash | `unknown` | the thin client closes it at its next start at the last beat; the ERP closes a session it has not heard from for 30 minutes, and opens it again at its next beat when nothing newer began and its sign-in still stands |
 
@@ -110,18 +117,23 @@ memory folder (profile, extensions, cache, downloads) is unmounted and removed, 
 | A role, "Personal profile on thin clients", given to everyone by default (new users as they are created, existing users once at the migrate); the admin removes it from anyone | owner, 13 December 2026 ("ya go") | default to allow; one place to keep a person out |
 | A per-site switch, on by default | owner, 13 December 2026 | turn it off at a site with a weak connection |
 | Restricted hours per company or site, several windows and days, none by default; the site's own rows win over the company's; the thin client's local time from its settings; overnight allowed | owner, 13 December 2026; "site's rows win" is the design's reading of "per company or site" | |
-| **Limit Personal to free time**, per company or site, off at the start: office hours (9:00 to 18:00), "Open all day on" (Sunday), "Also on company holidays" (on). In office hours only short sessions, outside them no time limit; the block list, the sealed network and the wipe when idle stay | owner, 28 December 2026 ("let admin give unrestricted usage of personal session during sundays and evening hours after office / build it as a configurable choices") | adds to the restricted hours of 13 December 2026, replaces nothing |
+| **Limit Guest to free time**, per company or site, off at the start: office hours (9:00 to 18:00), "Open all day on" (Sunday), "Also on company holidays" (on). In office hours only short sessions, outside them no time limit; the block list, the sealed network and the wipe when idle stay | owner, 28 December 2026 ("let admin give unrestricted usage of personal session during sundays and evening hours after office / build it as a configurable choices") | adds to the restricted hours of 13 December 2026, replaces nothing |
 | It makes the same rule underneath as restricted hours: the same warning and wipe when office hours begin, the same answer to the thin client, so no new stick. Older rows go on unchanged; both kinds for one name add up | design, 28 December 2026 | one rule, two ways to fill it in |
 | The site before the company: a site with any row of its own ignores its company's. A site's row with the limit off means open all day there, even where its company has the limit | owner, 13 December 2026 (site before company); the row that is off: design, 28 December 2026 | |
 | "Open all day" is the calendar day, midnight to midnight, also with overnight office hours | design, 28 December 2026 | |
 | Every full day in the company's holiday list counts, weekly days off too; a half day is an ordinary day. The list assigned in Frappe HR for that day comes first, then the Company's default list | design, 28 December 2026 | the same list as for leave |
 | No holiday list, one that ended, or no company known: holidays are ordinary days, and the settings page says so; no alert | design, 28 December 2026 | |
 | Short sessions during restricted hours: on, 5 minutes (1 to 30), at most 3 a day (1 to 20), 30 minutes between them (0 to 240); a 1-minute warning, then wiped ("short session ended") | owner, 13 December 2026 | a quick personal errand without opening the hours |
-| A normal session when restricted hours begin: a 5-minute warning, then wiped ("restricted hours"). The warning comes before they begin, so Personal never runs inside them; hours added while a session runs give it 5 minutes from then | owner, 13 December 2026; the timing is the design's reading | |
+| A normal session when restricted hours begin: a 5-minute warning, then wiped ("restricted hours"). The warning comes before they begin, so Guest never runs inside them; hours added while a session runs give it 5 minutes from then | owner, 13 December 2026; the timing is the design's reading | |
 | This replaces the earlier per-person and per-role allow rules and the company switch that was off by default | owner, 13 December 2026 ("ya go"; replaced the same day, before anything was built on the test site) | |
-| A company sign-in before Personal, only to record who and when; nothing of it carried into Personal | owner, 13 December 2026 | the company knows who used its connection |
+| A company sign-in before Guest, only to record who and when; nothing of it carried into Guest | owner, 13 December 2026 | the company knows who used its connection |
 | Sealed: the internet only (no office network, no private network, no company hosts) | owner, 13 December 2026 | a personal browser must never reach the company's systems |
-| Nothing saved: memory only, wiped at sign-out, idle (default 10 minutes, 2 to 60), a planned end, every restart | owner, 13 December 2026 | the next person finds nothing |
+| ~~Nothing saved: memory only, wiped at sign-out, idle (default 10 minutes, 2 to 60), a planned end, every restart~~ | owner, 13 December 2026; replaced by the next row, 28 December 2026 | the next person finds nothing |
+| What a person does in Guest stays on that thin client, in a locked box only their own passkey opens. The next person finds nothing. Nothing is kept beside Windows, on a stick without room, or where it is switched off; then all is wiped as before. Guest still ends when idle | owner, 28 December 2026 | people had to sign in to their own sites every time |
+| The key of the box is only at the server and given for one session: after a new passkey sign-in, to a thin client that proved itself. One sign-in gives one key | design, 28 December 2026 | a stolen stick, a login that is still open or a false device name opens nothing |
+| Deleted: at "Start fresh"; when the person has left or their account is deleted; after 90 days without use; by an administrator. An account that is only switched off loses nothing | owner (90 days), design, 28 December 2026 | a lost phone or a suspension lasts days |
+| A passkey the box does not know gets no key and deletes nothing. What happens later is **not decided yet** (`guest_box.new_passkey`) | open | it may be the person's new phone, or somebody who had the account recovered |
+| A thin client that keeps its own key in the clear keeps no box; "Keep only on PCs with a TPM" is off | design, 28 December 2026 | see the limits in section 5 |
 | A public block list (adult, gambling, malware) in a DNS filter | owner, 13 December 2026; DNS filter and list chosen in the decision log | the company's connection and name |
 | Extensions: every Web Store extension by default; the admin may allow only some or block some | owner, 13 December 2026 | "a full Chromium" |
 | One log for both profiles; never what the person does; kept 90 days by default (30 to 365) | owner, 13 December 2026 | time spent, not surveillance |
@@ -137,7 +149,10 @@ history records who changed what and when):
 
 | Setting | Default | Range |
 |:--|:--|:--|
-| `sites` (site, Offer Personal here) | none: every site on | each site once, 1 to 80 characters |
+| `sites` (site, Offer Guest here, Keep Guest here) | none: every site on, and keeping | each site once, 1 to 80 characters |
+| `guest_stick_mb`, `guest_disk_mb` (space per person) | 500, 5000 | 100 to 5000, 500 to 50000 |
+| `guest_keep_days` (days without use) | 90 | 7 to 365 |
+| `guest_only_tpm` | off | on or off |
 | `devices` (thin client, site, company) | none | thin client names as on the Devices page |
 | `restricted_hours` (Company or Site, name, days, from, to) | none | days empty or Mon..Sun; both times, not equal; overnight allowed; several rows |
 | `office_hours` (Company or Site, name, limit to free time, from, to, Mon to Sun, holidays) | none; a new row: off, 09:00 to 18:00, Sunday, holidays on | each name once per level; both times, not equal; overnight allowed |
@@ -157,20 +172,164 @@ The role: **Personal profile on thin clients** (no Desk access). Refusal codes w
 
 Calls (`erpnext_drive_integrations.thinclient_sessions.api`): `offer` (anyone, the thin client before sign-in: only
 offered or not, and until when), `ticket` (the person signed in), `event` (the thin client, with the ticket: start,
-beat, end; for Personal the answer is the policy: `allowed`, `idle_minutes`, `ends_at`, `end_reason`, `warn_seconds`,
+beat, end; for Guest the answer is the policy: `allowed`, `idle_minutes`, `ends_at`, `end_reason`, `warn_seconds`,
 the extension lists), `live`, `totals`, `sessions` (log readers). Refusal codes: `tc_not_signed_in`, `tc_bad_request`,
 `tc_session_taken`, `tc_personal_off`, `tc_personal_not_for_you`, `tc_personal_outside_hours`, `tc_short_limit`,
 `tc_short_gap`, `tc_bad_ticket`, `tc_old_ticket` (P350: the ticket is older than `ticket_max_hours`), `tc_not_allowed`. Jobs: hourly `close_stale` (30 minutes unheard: `unknown`), daily
 `purge` (retention).
 
 The admin page `/thin-client-sessions` (log readers; since P369 step 1 also under Admin, tab **Thin clients**, section
-**Sessions**, the same cards; desk-portal.md, "The Desk's tab row for every application"): who is on Personal now (person, thin client, site, since when);
-time per person for Work and Personal, today and this week; the latest sessions with how they ended.
+**Sessions**, the same cards; desk-portal.md, "The Desk's tab row for every application"): who is on Guest now (person, thin client, site, since when);
+time per person for Work and Guest, today and this week; the latest sessions with how they ended.
 
 The Desk page on a thin client (`www/place_holder.html`, block "P236"): asks the helper for the session's id, gets the
-ticket, hands it over; for Personal signs itself out; shows the `tc_personal_*` and `tc_short_*` refusals in words.
+ticket, hands it over; for Guest signs itself out; shows the `tc_personal_*` and `tc_short_*` refusals in words.
 
-### The thin client (`integrations/thinclient/README.md`, "Work and Personal")
+### What Guest keeps: the box and its key (`thinclient_sessions/guest_box.py`)
+
+Version 4 of what the server and the thin client agreed on. The thin client's half comes with its next update; until then nothing is kept.
+
+**The rule behind everything: whatever goes wrong, Guest opens and keeps nothing.** No answer, an answer that is not understood, `keep: false`, `ok: false`:
+the box stays closed and the page says "Nothing is saved on this PC."
+
+#### Words
+- **Machine**: the approved PC itself, not its name. The server knows it by its TPM where it proved one, else by the machine key of the private network that was approved.
+  A machine approved under another PC's name has other boxes; a PC that is renamed keeps its own.
+- **PC**: the thin client's name without its desk's ending (`office-7-d2` is desk 2 of `office-7`). Only for people to read, and to find the PC's key.
+- **Desk**: shares its PC's room, but only when the PC itself signs too ("the key for this session").
+- **Room**: 32 lower-case hex digits, random, made by the thin client when it makes the open room, kept in it. A new room (a stick written again) is a new number.
+- **Box**: 32 lower-case hex digits, random, made by the server. It is the name of the box's file: no person's name on the disk.
+- One box, one key for each person + machine + room. The key: 32 random bytes, made by the server at the first use.
+- **Session key**: the thin client's Ed25519 key (section 14 of `integrations/desktop-client/CONTRACT.md`, `Thin Client Key` at the server). Nothing here works without it, whatever the setting
+  `thinclient_ticket_proof` says: a name alone proves nothing.
+- **The room belongs to one server.** Beside the room's number the thin client keeps the server's address (origin). It neither reports nor deletes boxes of another address, and asks no key for them.
+
+#### Before the key
+**a. How the session key is kept.** One new field in the waiting message (`waiting.announce`): `kept` = `vault`, `clear` or `memory`. The administrator's approval records it with the key.
+A key that came with a TPM proof counts as `tpm`, and only because such a key is never written to a stick or disk. **That is a rule: a key that is written anywhere outside a vault says `clear` in the request, also when a TPM proved it.**
+The word is the thin client's own statement, not a proof; a PC that lies harms only its own users. Without the field, or with another word: `clear`. So a thin client without a TPM that was approved before this has no box until it is approved again.
+
+**b. The start screen: `offer` gets one more field,** `"keep": true | false`: whether this site keeps things in Guest. Missing (an older server) = false.
+"Kept on this PC, only for you." only when `keep` is true and the thin client has an open room. Otherwise "Nothing is saved on this PC."
+
+**c. Guest always signs in anew.** When Guest was chosen, the thin client does not open the Desk's address but
+`/api/method/erpnext_drive_integrations.portal.sso.start_signin?guest=1`. The server notes the time, and the sign-in service asks for the passkey even when it still holds a login.
+The start time travels with that one sign-in's own `state` and is compared with the `auth_time` of the verified token, without any tolerance. It does not depend on how the person is named at the sign-in page (typed or not).
+When the browser still held another person's login, the server ends that one first and the next round may begin without this mark: safe, but that Guest keeps nothing.
+A sign-in that is older than this start, or that began in another way, opens Guest as today, but gives no key. An older server ignores the parameter.
+
+**d. The ticket.** The Desk page now asks the thin client's helper for its proof (`/session/proof`) for every Guest session, whatever `offer` says about `ticket_proof`.
+The passkey is noted in the ticket only when all of this holds as the ticket is made: the thin client proved itself; the sign-in came through the thin clients' gate; it was made with the
+person's own passkey at most 10 minutes ago and after c. The ticket then names the passkey (as a fingerprint of its credential id), this one sign-in and the thin client's proven key.
+
+#### `open_box` (POST, no sign-in): the key for this session
+When: right after the session's ticket, at most **120 seconds** after the time signed in it, before the browser starts.
+
+| Field | What |
+|:--|:--|
+| `ticket` | this Guest session's ticket, as `event` takes it |
+| `device` | the thin client's name; the same as in the ticket |
+| `room` | the room's number |
+| `medium` | `stick` or `disk` |
+| `free` | `1` when a new box still has room here, else `0` |
+| `kept` | how this session key is kept now: `tpm`, `vault`, `clear`, `memory`; from a desk the worse of the desk's and the PC's |
+| `seal` | 64 hex: the public half of an X25519 key made for this one request |
+| `key`, `signature` | the session key that proved the ticket (64 hex), and its Ed25519 signature over the text below (128 hex) |
+| `pc_key`, `pc_signature` | only from a desk: the PC's own session key and its signature over the same text |
+
+Signed text, UTF-8, lines joined with `\n`, none at the end:
+`tc-guest-open-v2`, origin, device, session id, room, medium, free, kept, seal, SHA-256 of the ticket (64 hex).
+
+The PC signs for a desk only when the desk runs on it: it makes the text itself from what the desk's session gave it, and signs nothing it was only handed.
+
+Answer with a key:
+`{"ok": true, "keep": true, "box": "<32 hex>", "new": true|false, "space_mb": 500, "sealed": {"key": "<64 hex>", "data": "<64 hex>", "tag": "<64 hex>"}}`
+- `new: true`: make the file. **It never overwrites a file that is there;** then keep nothing.
+- `new: false` and no such file (for example the server was put back from an older backup): make a new file with this key.
+
+Answer without one: `{"ok": true, "keep": false, "reason": "..."}`. These come only after the proof.
+- `off`: switched off for this site
+- `not_passkey`: c or d above does not hold
+- `new_passkey`: this passkey is not one the server knew for this box. No key, nothing kept this time, **nothing deleted**. What happens later is not decided yet.
+- `key_in_clear`: the thin client's key is kept in the clear (or in memory only, with no TPM behind it): no box on this PC. Decided by what the approvals recorded, for a desk by the worse of the desk's and the PC's; the word in the request can only make it worse.
+- `no_tpm`: the server's switch "only with TPM" is on (off by default) and this PC has none
+- `no_room`: this person has no box here and `free` was 0. Nothing is made at the server.
+- `in_use`: the box is open at another desk of this PC
+
+Refused: `{"ok": false, "code": "..."}` with 400, 403 or 429: `bad_request`, `bad_ticket`, `not_proven`, `too_late`, `already_given`, `not_open`, `too_many`, `not_available`.
+Do not ask again after a refusal, except after no answer at all: then send **the very same request** again within the 120 seconds. It gets the same box and key, sealed anew.
+Another `seal` in the same session, or another session of the same sign-in: `already_given`. One passkey sign-in gives one key, once.
+
+##### Checked before any key is given
+The ticket is ours and a Guest session's (`personal`); its session is open, belongs to the ticket's person and has the same device; the person may use Guest, is not switched off and has not left;
+`key` is valid for exactly this device, is the one named in the ticket and signed this text; for a desk also the PC's key for exactly its PC; 120 seconds from the time signed in the ticket.
+
+##### Opening `sealed`
+Only the holder of the private half of `seal` can read it, so no log or reading proxy on the way can. It does not prove the server: that rests on TLS.
+1. `shared` = X25519(private half of `seal`, `sealed.key`). openssl only for this, keys through pipes, never on a command line. All zeros: refuse.
+2. 64 bytes = HKDF-SHA256(ikm `shared`, salt = `seal` + `sealed.key` as 64 raw bytes, info = `tc-guest-box-v2\n<session id>\n<box>`), with Python's `hmac` and `hashlib`
+3. the first 32 bytes are the pad, the last 32 the tag key.
+4. Check first, with `hmac.compare_digest`: `tag` = HMAC-SHA256(tag key, `data` as 32 raw bytes + the text below). The text, UTF-8, lines joined with `\n`:
+   `tc-guest-answer-v2`, session id, device, room, box, `1` or `0` for `new`, `space_mb` in decimal digits without zeros in front
+5. The box's key = `data` XOR pad.
+
+#### `start_fresh` (POST): the person deletes everything
+Fields: `ticket`, `device`, `room`, `key`, `signature`; from a desk also `pc_key`, `pc_signature`.
+Signed text: `tc-guest-fresh-v2`, origin, device, session id, room, SHA-256 of the ticket.
+Answer `{"ok": true}`: the server's key is gone. **Only then** the thin client ends Guest and deletes the file. No answer: nothing was deleted on the PC; the same request may be sent again.
+**It reaches only the box this session was given by `open_box`.** A repeat, however late, deletes that box and never one made later. A session that was given none: `not_open`.
+Checked as above: the ticket is ours, `personal`, its session open, its person allowed, the same device, `key` the one that proved the ticket and signed this text, for a desk the PC's key too. The 120 seconds do not count here.
+The next Guest gets a new box with a new key.
+
+#### `boxes` (POST): what is there, and what has to go
+When: at the thin client's start, after each Guest session, and every hour. Only the PC itself asks, never a desk.
+Fields: `device` (the PC), `room`, `at` (unix seconds), `boxes` (JSON list, at most 200: `[{"box": "<32 hex>", "mb": 120, "used": <unix seconds>}]`), `key`, `signature`.
+Signed text: `tc-guest-boxes-v2`, origin, device, room, at, SHA-256 of the text of `boxes` exactly as sent.
+Never names of files, sites or people; nothing else may be added to a line.
+Answer: `{"ok": true, "delete": ["<box>", ...], "unknown": ["<box>", ...], "days": 90, "now": <unix seconds>}`. A box in neither list has a living key: keep it.
+- `delete`: the server has this deletion on record (started fresh, the person left, unused too long, emptied by an administrator). Delete it now; a box that is open, when it closes.
+- `unknown`: the server knows neither the box nor its deletion, for example after it was put back from an older backup. **Keep the file.** Delete it only when it was not used for `days` days, counted by the
+  thin client itself from the box's last use, or for room ("A full room"). Asked again every time: a box that is no longer in the list is kept as before.
+- **Only the server's time counts** (`now` in every good answer): the thin client keeps "last use" and "first seen as `unknown`" in that time and counts days from one good answer to another, never by its own clock.
+- Never delete anything on a refusal, without an answer, or when an answer has not both lists.
+- **The server never deletes or changes a key because a box is missing from a list.** A false list reaches nothing but the size and last use shown for the boxes it names.
+`{"ok": false, "code": "clock", "now": <unix seconds>}` (after the proof): `at` is more than 10 minutes off; ask again with that time.
+
+#### A full room
+When a new box needs room, the thin client asks `boxes` first (an answer at most an hour old will do) and then deletes, until there is enough:
+1. every box in `delete`;
+2. boxes in `unknown` that have been `unknown` for at least 30 days without a break, the one unused for longest first, and only as many as are needed. The thin client keeps the day it first saw each as `unknown`.
+Never a box that is in neither list, never one that is open, and nothing without such an answer: then the newcomer's Guest keeps nothing (`free` = 0).
+`free` is `1` when there is room, or when there would be after 1 and 2. The thin client deletes only after the answer says `new: true`.
+
+#### The server's side
+- **Where the key is:** encrypted, bound to its person, machine and room, in the sign-in registry, not in the business system's database. So it is in no list, report, export or version, and Frappe's own
+  call for reading passwords does not reach it. No screen or call shows it to an administrator.
+- **Recorded:** person, PC and time of each key given, in the Activity Log, without the key.
+- **The key goes** at "Start fresh"; when the person has left (their staff record) or their account is deleted; after the days without use (90 by default, the server's own time); at an administrator's "empty".
+  Each deletion stays on record for 400 days: the box's number and the day, no person.
+- **Not a reason to delete:** an account that is switched off, an approval that ended, a site where keeping was switched off, a new passkey, a key the server cannot read at the moment. No key is given then.
+
+#### Limits to know
+- **Without a TPM:** somebody who copied the stick and knows the PC's own numbers can open the copied box, but only if its owner signs in to Guest on that copy with their own passkey.
+- **Without a TPM:** somebody can take the stick for ten minutes, change the program on it and put it back. The person then signs in at their usual PC and the changed program gets the key. Only a TPM's proof of the start stops that;
+  the switch "only with TPM" is for this.
+- A stolen `vault` key alone gets no box and no box's key. It can pass as that PC in the ticket's proof and in reports, and, when the room's number is known too, see which of the boxes it names are alive and give a false size or last use.
+- An administrator who controls the server and has the stick can in theory open a box (accepted, 28 December 2026).
+- A backup of the server from before a deletion holds the encrypted key until that backup is deleted. Putting it back brings the key back and loses the record of the deletion. The file on the PC is gone by then, if the PC was on since.
+- Somebody who controls one thin client and also has a script in the person's session at another one is not stopped by the ticket.
+- A PC that never comes on again keeps an unreadable file.
+- A thin client whose proof changes from its TPM to an approval (or back) is another machine to the server: a new box; the old one becomes `unknown`.
+- The passkey's fingerprint comes from the sign-in service. Until its test on a real one is green, nothing is kept.
+
+#### Old with new
+Old thin client, new server: it never asks; nothing is kept, all as today. New thin client, old server: `keep` is missing and `open_box` answers 404 or 417; nothing is kept.
+
+Test values (one full example with fixed keys) come with the server's code, `tests/guest_box_example.json`; both sides also test X25519 against RFC 7748 and HKDF against RFC 5869.
+
+**The administrator** (System Manager) has two calls, no screen yet: `kept` (whose boxes, on which PC, size and last use) and `empty` (deletes one).
+
+### The thin client (`integrations/thinclient/README.md`, "Work and Guest")
 
 Machine settings in the signed thin-client settings (operator):
 
@@ -180,9 +339,9 @@ Machine settings in the signed thin-client settings (operator):
 | `personal.session_mb` | 1024 | 256 to 4096 |
 | `personal.ports` | `[80, 443]` | 1 to 10 different ports |
 | `personal.extension_sources` | `[]` | at most 10 `https://` patterns |
-| `personal.offer_wait_seconds` | 20 | 0 to 60: how long the start page waits for the ERP's answer on Personal (0: no wait; a later offer still brings the choice before sign-in) |
+| `personal.offer_wait_seconds` | 20 | 0 to 60: how long the start page waits for the ERP's answer on Guest (0: no wait; a later offer still brings the choice before sign-in) |
 
-- The start page's signs, written by `thinclient-profile-ctl` next to the page: `personal-offered.js` (Personal is
+- The start page's signs, written by `thinclient-profile-ctl` next to the page: `personal-offered.js` (Guest is
   offered now) and `personal-checked.js` (the ERP's answer is in since this kiosk start, yes or no). `tcsession.get_offer`
   returns `answered` (False only when the ERP could not be reached). The page goes on to Work without the answer through
   the helper's `/choose?profile=work&late=1`; the helper opens the Desk even when `thinclient-profile-ctl` is down.
@@ -196,8 +355,8 @@ Machine settings in the signed thin-client settings (operator):
   the company's own addresses), the DNS filter (the block list and the company's names, by suffix), the Chromium
   policy (the company's names blocked, `DnsOverHttpsMode` off so the filter is not bypassed, extensions, no printing),
   the sandbox (user `tcpersonal`, no kiosk, Web, settings, vault or printer files).
-- Helper refusals of `/session/begin` (Personal): `not-offered`, `busy`, `not-available`, `no-answer` (the ERP did not
-  take the start; Personal never opens without it), `not-allowed`, `failed`, `bad-request`.
+- Helper refusals of `/session/begin` (Guest): `not-offered`, `busy`, `not-available`, `no-answer` (the ERP did not
+  take the start; Guest never opens without it), `not-allowed`, `failed`, `bad-request`.
 
 **The block list:** StevenBlack/hosts at a pinned release (`integrations/thinclient/blocklist-lock.json`), only its
 sources whose licence allows commercial use (MIT, CC BY 4.0, CC BY-SA 4.0), each file checked by SHA-256 at the build.
@@ -213,17 +372,19 @@ a pull request with an image update.
 - [ ] Sites with a weak connection switched off (SOP).
 - [ ] Free time, restricted hours and short sessions as the owner decided (SOP); the company's holiday list reaches past today.
 - [ ] The role taken from people the owner named (SOP).
-- [ ] Checked on one thin client: Work and Personal shown; Personal opens with its bar and notice; the office
-      network and the Desk do not open in Personal; End Personal returns to the start screen; the session shows on the
+- [ ] Checked on one thin client: Work and Guest shown; Guest opens with its bar and notice; the office
+      network and the Desk do not open in Guest; End Guest returns to the start screen; the session shows on the
       admin page.
 
 ## 7. Tests
 
 - `tests/test_thinclient_sessions.py` (ERP): the settings and refusals; the role (given at creation and once at the
-  migrate, never given back, removing it hides Personal); the site switch; restricted hours (several windows and days,
+  migrate, never given back, removing it hides Guest); the site switch; restricted hours (several windows and days,
   overnight, the site over the company); free time (the days, holidays, overnight, a site's own row that is off, older and
   new rows together, half-filled rows, a missing or ended holiday list); short sessions (end and warning, the daily limit, the gap); a session crossing
   into restricted hours; the ticket, the log, the jobs, the live view, totals, readers only.
+- `tests/test_guest_box.py`: who gets a box's key and who does not, what deletes it, that it is nowhere in the open; the fixed example
+  (`tests/guest_box_example.json`), RFC 7748 and RFC 5869. The sign-in's claims on a real sign-in service: `integrations/authentik/login-claim/test_native.py`.
 - `tests/test_thinclient_personal.py` (thin client): the machine settings, the start page's choice shown only when
   offered, the session log (resend without duplicates, every end reason, sessions left open), the personal session's
   start, idle, restricted hours (five-minute warning then wipe), a short session (one-minute warning then wipe), the
@@ -234,6 +395,6 @@ a pull request with an image update.
 
 ## 8. SOPs and related guides
 
-- SOP [Personal on thin clients](../sop/thin-client-personal.md): a site off or on; restricted hours and short
+- SOP [Guest on thin clients](../sop/thin-client-personal.md): a site off or on; restricted hours and short
   sessions; taking the role from a person; a misuse report.
 - [Thin clients](thin-clients.md), [The Web app on thin clients](thin-client-web.md).

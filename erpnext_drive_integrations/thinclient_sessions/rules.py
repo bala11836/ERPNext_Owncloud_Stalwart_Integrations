@@ -31,10 +31,10 @@ import re
 
 # key: (default, lowest, highest, what it is). The defaults live here and nowhere else.
 SETTINGS = {
-    'idle_minutes': (10, 2, 60, 'No key or mouse input in Personal for this long ends it and wipes it.'),
+    'idle_minutes': (10, 2, 60, 'No key or mouse input in Guest for this long ends it.'),
     'retention_days': (90, 30, 365, 'Session log rows older than this are deleted by a daily job.'),
-    'short_minutes': (5, 1, 30, 'How long a short personal session during restricted hours lasts.'),
-    'short_per_day': (3, 1, 20, 'How many short personal sessions a person may open a day.'),
+    'short_minutes': (5, 1, 30, 'How long a short Guest session during restricted hours lasts.'),
+    'short_per_day': (3, 1, 20, 'How many short Guest sessions a person may open a day.'),
     'short_gap_minutes': (30, 0, 240, 'The least time between the end of a short session and the next.'),
     # P311 (owner, 20 December 2026): the LocalSend transfer record, kept 1 year by default.
     'localsend_retention_days': (365, 30, 3650, 'LocalSend transfer records older than this are deleted by a daily '
@@ -44,9 +44,15 @@ SETTINGS = {
     # admin may shorten it, never weaken it below the MD's rule (owner's review on #467, 21 December 2026).
     'ticket_max_hours': (24, 1, 24, 'A thin-client session ticket older than this is refused; the person gets a new '
                          'one at the next sign-in.'),
+    # What Guest keeps (owner, 28 December 2026; guest_box.py): in the person's own box on the thin client.
+    'guest_stick_mb': (500, 100, 5000, 'The most a person can keep on a thin client that starts from a stick, in MB.'),
+    'guest_disk_mb': (5000, 500, 50000, 'The most a person can keep on a thin client on a hard disk, in MB.'),
+    'guest_keep_days': (90, 7, 365, 'What nobody opened for this long is deleted.'),
 }
 # key: (default, what it is): the on/off settings.
 SWITCHES = {
+    # Guest keeps things only on a PC that proved its TPM (owner's choice still open; guest_box.py).
+    'guest_only_tpm': (False, 'Guest keeps things only on a thin client with a TPM.'),
     'short_sessions': (True, 'Short sessions during office hours, and during the older restricted hours.'),
 }
 # The ticks of a row of office hours (owner, 28 December 2026), with what an empty one means. Off: open all day.
@@ -62,6 +68,7 @@ TEXTS = {
     'no_company': '{name} has no company. Holidays count as ordinary days.',
 }
 DAY_MINUTES = 1440
+SITE_KEEP_DEFAULT = True           # a site not listed keeps what people do in Guest
 SITE_PERSONAL_DEFAULT = True       # a site not listed in the sites table offers Personal
 ROLE = 'Personal profile on thin clients'
 SHORT_WARN_SECONDS = 60            # a short session is warned this long before its end
@@ -287,7 +294,9 @@ def check(values, devices=(), sites=(), restricted=(), role_exists=None, office=
             raise SettingError(f'The site "{site}" is listed twice.', 'tc_duplicate_site')
         seen.add(site.lower())
         if _switch_value(row.get('personal'), SITE_PERSONAL_DEFAULT) is None:
-            raise SettingError(f'The site "{site}": Personal must be on or off.', 'tc_bad_site')
+            raise SettingError(f'The site "{site}": Guest must be on or off.', 'tc_bad_site')
+        if _switch_value(row.get('keep'), SITE_KEEP_DEFAULT) is None:
+            raise SettingError(f'The site "{site}": Guest must be on or off.', 'tc_bad_site')
     for row in restricted or ():
         level = str(row.get('applies_to') or '').strip()
         value = str(row.get('value') or '').strip()
@@ -328,12 +337,14 @@ def clean(values, devices=(), sites=(), restricted=(), office=(), holidays=None)
         device, site = str(row.get('device') or '').strip(), str(row.get('site') or '').strip()
         if DEVICE.match(device) and 1 <= len(site) <= SITE_MAX and device not in out['devices']:
             out['devices'][device] = {'site': site, 'company': str(row.get('company') or '').strip()}
-    out['sites'] = {}
+    out['sites'], out['sites_keep'] = {}, {}
     for row in sites or ():
         site = str(row.get('site') or '').strip()
         on = _switch_value(row.get('personal'), SITE_PERSONAL_DEFAULT)
         if 1 <= len(site) <= SITE_MAX and on is not None:
             out['sites'].setdefault(site.lower(), on)
+            # a value nobody can read keeps nothing: the safer side here
+            out['sites_keep'].setdefault(site.lower(), _switch_value(row.get('keep'), SITE_KEEP_DEFAULT) is True)
     out['restricted'] = {}
     for row in restricted or ():
         level, value = str(row.get('applies_to') or '').strip(), str(row.get('value') or '').strip()
@@ -441,6 +452,11 @@ def _site_on(s, place):
     return s['sites'].get(place['site'].lower(), SITE_PERSONAL_DEFAULT)
 
 
+def keeps(s, device):
+    """Whether what people do in Guest is kept at this thin client's site (guest_box.py)."""
+    return s['sites_keep'].get(_place(s, device)['site'].lower(), SITE_KEEP_DEFAULT)
+
+
 def windows_for(s, device):
     """The restricted hours a thin client follows: its site's when its site has any row, else its company's (the
     most specific wins). Restricted hours and office hours of the same name add up. A site's office-hours row that is
@@ -483,18 +499,18 @@ def decide(s, device, user, roles, now, shorts=()):
     started, ended, status), on any thin client. Raises Refused with tc_personal_off, tc_personal_not_for_you,
     tc_personal_outside_hours, tc_short_limit or tc_short_gap."""
     if not _site_on(s, _place(s, device)):
-        raise Refused('tc_personal_off', 'Personal is not offered on this computer.')
+        raise Refused('tc_personal_off', 'Guest is off on this computer.')
     if ROLE not in set(roles or ()):
-        raise Refused('tc_personal_not_for_you', 'Personal is not open to you. Ask your administrator.')
+        raise Refused('tc_personal_not_for_you', 'Guest is not open to you. Ask your administrator.')
     if not restricted_now(windows_for(s, device), now):
         return {'short': False}
     if not s['short_sessions']:
-        raise Refused('tc_personal_outside_hours', 'Personal is not open at this hour.')
+        raise Refused('tc_personal_outside_hours', 'Guest is closed at this hour.')
     unix = _unix(now)
     day_start, day_end = _day_bounds(now)
     today = [r for r in shorts or () if r.get('started') is not None and day_start <= r['started'] < day_end]
     if len(today) >= s['short_per_day']:
-        raise Refused('tc_short_limit', f'You have had your {s["short_per_day"]} short personal sessions today.')
+        raise Refused('tc_short_limit', f'You have had your {s["short_per_day"]} short Guest sessions today.')
     gap = s['short_gap_minutes'] * 60
     last = None
     for r in shorts or ():
@@ -502,7 +518,7 @@ def decide(s, device, user, roles, now, shorts=()):
         if end is not None:
             last = end if last is None else max(last, end)
     if last is not None and gap and unix < last + gap:
-        raise Refused('tc_short_gap', f'The next short personal session can start at {_clock(last + gap, now.tzinfo)}.')
+        raise Refused('tc_short_gap', f'The next short Guest session can start at {_clock(last + gap, now.tzinfo)}.')
     return {'short': True}
 
 
@@ -600,14 +616,17 @@ def ticket_key(secret):
     return hmac.new(raw, TICKET_DOMAIN, hashlib.sha256).digest()
 
 
-def make_ticket(key, session_id, user, profile, device, tz, issued, short=False, was=None):
+def make_ticket(key, session_id, user, profile, device, tz, issued, short=False, was=None, guest=None):
     """The signed ticket; 'h': 1 marks a short session (so a row lost on the server is written again as one);
-    'w': the name an older image gave this thin client (`known_as`)."""
+    'w': the name an older image gave this thin client (`known_as`); 'g': what `guest_box.note` says of the sign-in
+    a Guest session began with."""
     claim = {'s': session_id, 'u': user, 'p': profile, 'd': device, 'z': tz, 't': int(issued)}
     if short:
         claim['h'] = 1
     if was:
         claim['w'] = was
+    if guest:
+        claim['g'] = guest
     body = json.dumps(claim, separators=(',', ':'), sort_keys=True).encode('utf-8')
     mac = hmac.new(key, b'v1.' + body, hashlib.sha256).digest()
     return 'v1.' + _b64(body) + '.' + _b64(mac)

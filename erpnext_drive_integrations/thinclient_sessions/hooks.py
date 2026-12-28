@@ -1,11 +1,16 @@
 """Thin clients' profiles and session log (P236) hook fragment: the role "Personal profile on thin clients" for every
 new user and, once, for everyone at the first migrate; the daily retention job and the hourly job that closes sessions
 no longer heard from; P311: the daily retention job of the LocalSend transfer record; P366: the weekly line of the
-thin clients' TPM proofs. The admin page is www/thin-client-sessions.html."""
+thin clients' TPM proofs; the boxes of Guest (guest_box.py): of people who left, and unused ones. The admin page is www/thin-client-sessions.html."""
 after_migrate = ["erpnext_drive_integrations.thinclient_sessions.setup.install"]
-doc_events = {"User": {"before_insert": "erpnext_drive_integrations.thinclient_sessions.setup.give_role"}}
+doc_events = {
+    "User": {"before_insert": "erpnext_drive_integrations.thinclient_sessions.setup.give_role",
+             "on_trash": "erpnext_drive_integrations.thinclient_sessions.guest_box.user_deleted"},
+    "Employee": {"on_update": "erpnext_drive_integrations.thinclient_sessions.guest_box.employee_saved"},
+}
 scheduler_events = {
     "daily": ["erpnext_drive_integrations.thinclient_sessions.api.purge",
+              "erpnext_drive_integrations.thinclient_sessions.guest_box.purge",
               "erpnext_drive_integrations.thinclient_sessions.localsend_api.purge",
               "erpnext_drive_integrations.thinclient_sessions.web_sites_api.purge"],
     "hourly": ["erpnext_drive_integrations.thinclient_sessions.api.close_stale",

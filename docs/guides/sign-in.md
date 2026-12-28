@@ -86,8 +86,8 @@ Desk and every application behind it (the business system, Drive, the DMS, mail,
   comes back to the same address, so the sign-in returns to the app without a tap on the sign-in page (P284). Every
   other `/login` still waits for the person to choose sign-in.
 - At every sign-in through the sign-in service, the business system keeps the person's sign-in username on their
-  linked sign-in account; the app reads it in its start answer as `signin_user` and compares it with its phone key's
-  user name (P284).
+  linked sign-in account; the app reads it in its start answer as `signin_user` (P284) and shows it on "Sign in on a
+  computer", as the name to type there (P383). It does not compare it with its phone key's user name.
 
 **Signing out:**
 - Sign out from the Desk's person button, which ends every application's session and the sign-in service's session

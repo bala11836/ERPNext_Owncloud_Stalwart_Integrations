@@ -85,7 +85,7 @@ private const val PRIVATE_COPY = "android.content.extra.IS_SENSITIVE"
 @Composable
 private fun SignInNameCard(signinUser: String?) {
     val context = LocalContext.current
-    var copied by remember { mutableStateOf(false) }
+    var copied by remember(signinUser) { mutableStateOf(false) }
     Panel {
         if (signinUser == null) Text(ComputerWords.NAME_UNKNOWN, style = MaterialTheme.typography.bodyLarge, color = Look.Ink)
         else {

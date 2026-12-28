@@ -3,7 +3,17 @@ package com.example.erp.app.hybrid
 import android.bluetooth.BluetoothManager
 import android.content.ClipboardManager
 import android.content.pm.PackageManager
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.material3.Text
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.hapticfeedback.HapticFeedback
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.platform.LocalTextToolbar
+import androidx.compose.ui.platform.TextToolbar
+import androidx.compose.ui.platform.TextToolbarStatus
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.assertHasNoClickAction
 import androidx.compose.ui.test.assertHeightIsAtLeast
@@ -124,13 +134,55 @@ class ComputerSignInScreenTest {
         assertTrue(clipboard.primaryClip!!.description.extras.getBoolean("android.content.extra.IS_SENSITIVE"))
     }
 
+    /**
+     * A long press selects nothing: no menu with Android's own "Copy" and not the short buzz of a selection. The menu alone
+     * would prove little (Compose's newer menu does not use [LocalTextToolbar]), so a text that can be selected stands beside it as the check.
+     */
     @Test
     fun p383TheNameIsNoButtonAndALongPressDoesNothing() {
-        show(Pretend())
+        val selected = mutableListOf<String>()
+        val toolbar = object : TextToolbar {
+            override val status = TextToolbarStatus.Hidden
+            override fun hide() = Unit
+            override fun showMenu(rect: Rect, onCopyRequested: (() -> Unit)?, onPasteRequested: (() -> Unit)?, onCutRequested: (() -> Unit)?, onSelectAllRequested: (() -> Unit)?) {
+                selected += "menu"
+            }
+        }
+        val buzz = object : HapticFeedback {
+            override fun performHapticFeedback(hapticFeedbackType: HapticFeedbackType) {
+                selected += "buzz"
+            }
+        }
+        compose.setContent {
+            ErpTheme(Palettes.LIGHT) {
+                CompositionLocalProvider(LocalTextToolbar provides toolbar, LocalHapticFeedback provides buzz) {
+                    Column {
+                        SelectionContainer { Text("Selectable") }
+                        ComputerSignInScreen(scope, name, reader(code), Pretend().parts)
+                    }
+                }
+            }
+        }
         compose.onNodeWithText(name).performScrollTo().assertHasNoClickAction().performTouchInput { longClick() }
         compose.waitForIdle()
+        assertEquals(emptyList<String>(), selected)
         assertNull(clipboard.primaryClip)
-        compose.onNodeWithText(name).assertIsDisplayed()
+        compose.onNodeWithText("Selectable").performTouchInput { longClick() }
+        compose.waitForIdle()
+        assertTrue("this check sees a selection", selected.isNotEmpty())
+    }
+
+    /** "Copied." is said of the name that was copied: with another name on the card it is gone. */
+    @Test
+    @Config(sdk = [29])
+    fun p383CopiedIsNotSaidOfAnotherName() {
+        val shownName = androidx.compose.runtime.mutableStateOf(name)
+        compose.setContent { ErpTheme(Palettes.LIGHT) { ComputerSignInScreen(scope, shownName.value, reader(code), Pretend().parts) } }
+        compose.onNodeWithText(ComputerWords.COPY).performScrollTo().performClick()
+        compose.onNodeWithText(ComputerWords.COPIED).assertExists()
+        compose.runOnIdle { shownName.value = "user.b@example.com" }
+        compose.onNodeWithText("user.b@example.com").assertExists()
+        compose.onNodeWithText(ComputerWords.COPIED).assertDoesNotExist()
     }
 
     /** Not told yet, or an older server: only the one sentence; the steps and the scan work as before. */

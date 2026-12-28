@@ -21,8 +21,8 @@ discussion that led to a decision is not repeated here.
   something else is copied or the phone clears it. A test report's picture of this page (P331) can hold the name.
 - **Not changed:** the server, the sign-in, the keys, the lock, the offline hours, the scan and the switch of P322.
 - **Where:** `mobile-native` `hybrid/ComputerSignInScreen.kt` (`SignInNameCard`), `AppFrame.kt`, `MainActivity.kt`, core `SignIn.kt`
-  (`signinUser`); SOP `docs/sop/second-devices.md`; tests `p383*` in `ComputerSignInScreenTest`, `CockpitFrameTest`, `SignInTest`.
-  AI-assisted by Claude Code.
+  (`signinUser`); SOP `docs/sop/second-devices.md`; tests `p383*` in `ComputerSignInScreenTest` and
+  `SigningOutTest`, `CockpitFrameTest`, `SignInTest`. AI-assisted by Claude Code.
 
 ### Phone app: a chat room is read back after a gap — P406 (27 December 2026)
 

@@ -442,7 +442,7 @@ class FrameState(
     /** P383: the exact name to type on a computer's sign-in page, for that page only; null: the server has not told it. */
     val signinUser: String? = null,
     /** This build's sign-in host and key scope (P82; [AppKey.scope]): where "Sign in on a computer" may run. Null: none. */
-    val signInScope: com.example.erp.core.KeyScope? = AppKey.scope(),
+    val signInScope: com.example.erp.core.KeyScope? = HybridRoute.scope(),
     /** Chat against the library (P1b), while someone is signed in and only in a build that shows it (P387); null otherwise (a test build then shows the stand-in). */
     val chat: ChatHere? = null,
     /** b74: Mail with the person's own mailboxes, while someone is signed in, in a build that shows it (P387) with the mail values; null: the stand-in (test builds). */

@@ -4369,6 +4369,8 @@ The incidents (a person away today who acted) for HR: the HR Head, or the HR Exe
 `decided_at`, `decision_reason`, `version`. `presence_incident_decide` takes `name`, `decision` (`Suspend`: HR
 confirms and the key is suspended; `Clear`: the activity was legitimate, the rest of the day passes; `Lift`: a
 suspension ends), `reason` (5 to 1,000 characters; spaces and invisible characters do not count towards the 5), `version` and `request_id`; on the key phone; never by the person.
+It answers `name`, `state` and `version`, and at a `Lift` also `key_still_suspended: true` when another incident of the same person is still Suspended:
+this incident is lifted, the key stays locked until that one is lifted too (28 December 2026).
 Refusals: `decision_invalid`, `reason_needed`, `not_found`, `not_allowed`, `changed`, `decided`,
 `signin_service_error`, and the refusals above.
 

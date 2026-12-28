@@ -1274,12 +1274,13 @@ def decide_incident(name, decision, reason, version=None):
         ownership.refuse('owner_only')      # P398: nobody suspends the owner
     if decision == 'Lift' and administrators.paused(doc.user):
         ownership.refuse('admin_paused')    # P398: only the owner lifts an administrator's pause
-    result = None
+    result, still = None, False
     try:
         if decision == 'Suspend':
             signin_service.suspend_key(doc.user, f'{doc.why} on {doc.day}: {INCIDENT} {doc.name}: {reason}')
             result = 'suspend_key: done'
         elif decision == 'Lift' and held_by_incident(doc.user, but=doc.name):
+            still = True
             result = 'lift_suspension: not sent, another incident is Suspended'   # the lift of the last one opens the key
         elif decision == 'Lift':
             signin_service.lift_suspension(doc.user, f'{INCIDENT} {doc.name}: {reason}')
@@ -1306,7 +1307,10 @@ def decide_incident(name, decision, reason, version=None):
         notices.resolve(INCIDENT, doc.name, doc.state)
     except Exception:  # noqa: BLE001
         pass
-    return {'name': doc.name, 'state': doc.state, 'version': str(doc.modified)}
+    out = {'name': doc.name, 'state': doc.state, 'version': str(doc.modified)}
+    if still:
+        out['key_still_suspended'] = True      # another incident holds the key: lifted here, locked until that one is lifted
+    return out
 
 
 def incidents(state=None):

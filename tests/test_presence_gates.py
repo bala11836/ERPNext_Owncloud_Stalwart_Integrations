@@ -707,7 +707,10 @@ class AwayToday(Site):
         with mock.patch.object(presence, 'may_decide_incident', return_value=True):
             for name, lifts in (('INC-1', 0), ('INC-2', 1)):
                 self.sign_in('phone', user='hr@x', sid='sid-' + name)
-                self.assertEqual(presence.decide_incident(name, 'Lift', 'spoke with the person, restored')['state'], 'Lifted')
+                answer = presence.decide_incident(name, 'Lift', 'spoke with the person, restored')
+                self.assertEqual(answer['state'], 'Lifted')
+                # the phone hears it when the key stays locked for the other incident
+                self.assertEqual(answer.get('key_still_suspended'), True if fake.db.incidents['INC-2'].state == 'Suspended' else None)
                 self.assertEqual(self.calls.count(('lift', 'pm@x')), lifts, name)
                 self.assertEqual(presence.suspended('pm@x'), not lifts)
 

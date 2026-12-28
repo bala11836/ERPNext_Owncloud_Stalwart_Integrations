@@ -386,7 +386,7 @@ class NoSending(Leavers):
 
 
 class TheWebmail(unittest.TestCase):
-    PATCHES = json.loads((ROOT / 'integrations/mail/source-patches.json').read_text(encoding='utf-8'))['lib/jmap/client.ts'][5:]
+    PATCHES = json.loads((ROOT / 'integrations/mail/source-patches.json').read_text(encoding='utf-8'))['lib/jmap/client.ts'][5:8]
 
     def test_the_name_beside_the_own_mailbox(self):
         self.assertEqual(len(self.PATCHES), 3)
@@ -406,7 +406,7 @@ const c: any = new Client();
 await c.readLeftNames(['a']); assert.equal(c.asked, null);
 c.answer = { p: { description: 'Priya Sharma (left)' }, m: { description: 'Meena' }, n: {} };
 await c.readLeftNames(['a', 'p', 'm', 'n']);
-assert.deepEqual(c.asked, ['p', 'm', 'n']); assert.deepEqual(c.leftNames, { p: 'Priya Sharma (left)' });
+assert.deepEqual(c.asked, ['a', 'p', 'm', 'n']); assert.deepEqual(c.leftNames, { p: 'Priya Sharma (left)' });
 c.answer = {}; await c.readLeftNames(['a', 'p']); assert.deepEqual(c.leftNames, { p: 'Priya Sharma (left)' });
 ''', encoding='utf-8')
             run = subprocess.run([node, str(script)], capture_output=True, text=True, timeout=60)

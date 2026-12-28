@@ -943,6 +943,29 @@ def person_block(user, reason, request_id=None):
 
 
 @frappe.whitelist(methods=['GET'])
+def person_block_state(user):
+    """For the admin's phone, read only: whether an administrator blocked this person. Answers `user` and `blocked`; when blocked also
+    `blocked_by` (a name), `blocked_at`, `reason` (null when it is not known), `block` (what `person_unblock` takes) and `may_unblock` (false
+    for one's own account and while an administrator is paused). Refusals: not_allowed, phone_only, not_found."""
+    from erpnext_drive_integrations.custom_hr import admin_tools
+    require_user()
+    return admin_tools.block_state(user)
+
+
+@frappe.whitelist(methods=['POST'])
+def person_unblock(user, block, reason, request_id=None):
+    """The admin lets a blocked person in again, with a reason (5 to 1,000 characters): the blocks that `block` names end (from
+    `person_block_state`) and the phone key works again. Answers `code` (`done`, or `nothing_to_do` when no block stands), `user`, and
+    `key_still_suspended` true when HR's suspension stays. Only with signal, on the admin's key phone, never oneself. Refusals: not_allowed,
+    own_request, reason_needed, not_found, newer_block, admin_paused, signin_service_error, in_progress, phone_only, no_check_in, away_today,
+    key_suspended."""
+    from erpnext_drive_integrations.custom_hr import admin_tools
+    require_user()
+    return request_log.once('person_unblock', request_id, lambda: admin_tools.unblock_person(user, block, reason), user,
+                            content=dict(user=user, block=block, reason=reason))
+
+
+@frappe.whitelist(methods=['GET'])
 def admin_face_phones():
     """For the admin's phone, read only: `items` (each `name`, `user`, `full_name`, `state`, `face_granted`,
     `attested_at`, `last_contact`, `revoked_at`, `revoked_by`, `revoked_reason`, `revoked_kind`, `lifted`,

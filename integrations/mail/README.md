@@ -32,8 +32,13 @@ When the webmail is shown inside the Desk, our component `components/cloud-sessi
 - **Narrower windows:** the webmail keeps its own compact or phone layout. Widening the window again restores the single pane.
 - **Search:** Mail's own search box, its filters and the "/" shortcut work as upstream draws them (owner, 30 November 2026: "put back the apps's one search"; the Desk has no search box any more).
   - Mail tells the Desk `ready` when it loads and again after it signs in.
+- **Mailboxes as tabs (P369):** `components/cloud-mailbox-tabs.tsx` answers the Desk's messages (described in [desk-portal.md](../../docs/guides/desk-portal.md), "Tabs in the business system, Chat and Mail") with the list of mailboxes, their names and the unread number of each inbox.
+  - The folder pane then shows the mailbox of the open tab alone. The page is not loaded again, and a mail being written stays open with its sender.
+  - A tab is: the own mailbox, every shared (group) mailbox, also one with read rights only, and that of somebody who has left. Another person's own mailbox that is open for an emergency is no tab; it stays under "Shared" of the own mailbox.
+  - A mailbox taken away leaves the list within about 20 seconds; one given comes within about a minute, without a new sign-in.
+  - Unsaved work in the calendar or contacts: the webmail asks its own question first. Who stays is told to the Desk as the old mailbox with the new round.
 
-The register entry WEBMAIL-1 in `docs/upstream-customizations.md` lists what upstream code this relies on.
+The register entry WEBMAIL-1 in `docs/upstream-customizations.md` lists what upstream code this relies on; WEBMAIL-8 does so for the tabs.
 
 ## Configuration
 

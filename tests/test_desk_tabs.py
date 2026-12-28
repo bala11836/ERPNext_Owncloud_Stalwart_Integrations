@@ -32,7 +32,8 @@ MODEL = SCRIPT[SCRIPT.index('/* P277-MODEL-BEGIN */'):SCRIPT.index('/* P277-MODE
 SWITCH_MODEL = SCRIPT[SCRIPT.index('/* P277-SWITCH-BEGIN */'):SCRIPT.index('/* P277-SWITCH-END */')]
 KEYS = SCRIPT[SCRIPT.index('/* DESK-KEYS-BEGIN */'):SCRIPT.index('/* DESK-KEYS-END */')]
 SHARED = SCRIPT[SCRIPT.index('/* P369 step 1 (owner, 22 and 23 December 2026: "editor tabbed view'):SCRIPT.index('/* Deep links.')]
-BLOCKS = SCRIPT[SCRIPT.index('var fileTabs=null;'):SCRIPT.index('/* P277-SWITCH-BEGIN */')]
+# up to the tabs of the business system, Chat and Mail: those are tried in the whole page (tests/test_desk_page_tabs.py)
+BLOCKS = SCRIPT[SCRIPT.index('var fileTabs=null;'):SCRIPT.index('/* P369 step 3 (owner,')]
 
 A = '/external-onlyoffice/personal/admin/Budget%202027.xlsx?fileId=a%24b%211'
 B = '/external-onlyoffice/personal/admin/Notes.docx?fileId=a%24b%212'
@@ -55,7 +56,8 @@ class El{constructor(tag){this.tagName=String(tag).toUpperCase();this.children=[
  addEventListener(t,f){(this.ls[t]=this.ls[t]||[]).push(f);}
  fire(t,e){const ev=Object.assign({prevented:0,preventDefault(){this.prevented++;},stopPropagation(){},clientX:10,clientY:10,target:this},e||{});for(const f of this.ls[t]||[])f(ev);return ev;}
  all(){return this.children.flatMap(c=>[c,...c.all()]);}
- querySelector(q){if(q==='[data-current]')return this.all().find(c=>'current' in c.dataset)||null;if(q===':scope>b')return this.children.find(c=>c.tagName==='B')||null;return null;}
+ get firstChild(){return this.children[0]||null;}querySelectorAll(){return[];}
+ querySelector(q){if(q==='b')return this.children.find(c=>c.tagName==='B')||null;if(q==='[data-current]')return this.all().find(c=>'current' in c.dataset)||null;if(q===':scope>b')return this.children.find(c=>c.tagName==='B')||null;return null;}
  contains(n){return n===this||this.all().includes(n);}
  scrollIntoView(){}focus(){FOCUS.at=this;}remove(){if(this.parent){this.parent.children=this.parent.children.filter(c=>c!==this);this.parent=null;}REMOVED.push(this);}
  get offsetHeight(){return 30;}get offsetWidth(){return 200;}

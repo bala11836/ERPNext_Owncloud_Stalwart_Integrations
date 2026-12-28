@@ -68,8 +68,18 @@ the Desk (System Alert).
 
 - Face phone: the admin's or HR's "Lift" (`face_phone_lift`), then the person registers the phone again.
 - Phone key: only an administrator decides it (owner, 28 December 2026). HR's "Lift" of an away-day incident closes the incident and leaves the key as it is; the
-  phone says "Lifted. An admin's block stays." Until the app has a button for it, the person who runs the server does it, on the decision of an
-  administrator other than the blocked person, who is named with the reason (5 to 1,000 characters):
+  phone says "Lifted. An admin's block stays." An administrator other than the blocked person does it, from the release of the app that has the
+  button (P411), on their key phone, with signal and after the day's check-in:
+  1. Open the person. The page says who blocked them, when and why. Ask that administrator when the reason is not clear to you.
+  2. Press "Unblock", write why (5 to 1,000 characters) and confirm with the fingerprint.
+  3. "Unblocked." means that the person can sign in again. "Unblocked. HR's suspension stays." means that HR also has to lift an incident.
+  4. When it was not finished, do it again. Until then the person stays blocked. When the person was blocked again in the meantime, look at
+     the new block first.
+
+  An alert "Unblock not finished. Do it again." names nobody: the Activity Log entry `unblock-person: ... not finished` or `... closed again`:
+  the newest one since the block says who it is. The person stays blocked. Unblock the person again, or, if they must stay out, block them again. Either one closes the alert.
+- **Without the button** (an older app, or no administrator has a working key phone), the person who runs the server does it, on the decision of
+  an administrator other than the blocked person, who is named with the reason:
 
   ```
   bench --site <site> execute erpnext_drive_integrations.custom_hr.admin_tools.let_in_again \
@@ -77,8 +87,8 @@ the Desk (System Alert).
   ```
 
   It ends every mark of the person, opens the key at the sign-in service and writes the Activity Log entry "let in again". The answer `key` says `open`, or
-  `suspended_for_an_incident`: HR's suspension stands, and HR's "Lift" then opens the key. When the command says that the sign-in service could
-  not do it, the marks stand and how the key stands is not known: run it again. A paused administrator is refused (`admin_paused`): only the owner lifts that. Do not lift the key at the sign-in service by hand: the mark
+  `suspended_for_an_incident`: HR's suspension stands, and HR's "Lift" then opens the key. When the command ends with `key_not_known`,
+  the sign-in service did not answer and the marks stand: run it again. A paused administrator is refused (`admin_paused`): only the owner lifts that. Do not lift the key at the sign-in service by hand: the mark
   would stay, and HR's next "Lift" would leave the key as it is.
 - Tablet: "Allow tablet" (`tablet_allow`).
 

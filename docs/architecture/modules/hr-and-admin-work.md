@@ -31,7 +31,8 @@ gives roles and changes the app's settings, all from the phone. A setting can al
 `custom_hr.api.leave_apply`, `custom_hr.api.my_leave`, `custom_hr.pay_privacy.my_pay_details`;
 `custom_hr.api.hr_leave_apply`, `custom_hr.api.hr_attendance_mark`, `custom_hr.api.hr_employee_contact_save`,
 `custom_hr.api.hr_request_make`, `custom_hr.api.hr_request_decide`; `custom_hr.api.admin_users`,
-`custom_hr.api.admin_role_set`, `custom_hr.api.admin_setting_set`, `custom_hr.api.person_block`; for the computer
+`custom_hr.api.admin_role_set`, `custom_hr.api.admin_setting_set`, `custom_hr.api.person_block`,
+`custom_hr.api.person_block_state`, `custom_hr.api.person_unblock`; for the computer
 `custom_hr.api.computer_list`, `custom_hr.api.computer_change_start`, `custom_hr.api.computer_change_status`,
 `custom_hr.api.computer_change_cancel`; for the phone that confirms it `custom_hr.api.computer_change`,
 `custom_hr.api.computer_change_stop`.

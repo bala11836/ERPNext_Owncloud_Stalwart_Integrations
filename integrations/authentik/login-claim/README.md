@@ -7,6 +7,7 @@ difference before it renews a Windows client's approval. `login_claim.py` adds o
 | Claim in the ID token | When |
 |:--|:--|
 | `"unformat_login": "passkey"` | this session's own login was made in a named sign-in flow, and every device it used is one and the same passkey, which the person still has |
+| `"unformat_passkey": "<64 hex>"` | with the line above: which passkey it was, the SHA-256 of `unformat-passkey-v1:` and its credential id (public). What a thin client's Guest keeps opens only with a passkey the ERP knew for it (P236) |
 | `"unformat_session": "<uuid>"` | always: the name under which authentik lists this session (`core/authenticated_sessions`), not its key; the ERP ends exactly this one when the phone signs out |
 | `"unformat_gate": true` | this session's own login came from an address in the profile's `gate_addresses` (the thin clients' gate node, `../thinclient-only/`); without that list never |
 | `"unformat_desktop_gate": true` | the same for the profile's `desktop_gate_addresses` (the Windows clients' own gate, `../browser-block/`); an address in both lists is refused |
@@ -33,6 +34,9 @@ provider names the claim or passes on a whole set of attributes. In the ERP prov
 P173's mapping is long and reads attributes, so it is flagged once: read it, then put the SHA-256 the message shows into
 the profile's `reviewed_mappings` (`{"<mapping name>": "<sha256>"}`); a changed mapping is flagged again.
 Whoever may edit authentik's mappings can always change it: that is an administrator.
+
+**Tried on the real thing:** `test_native.py` signs in on a throwaway authentik of the pinned release and reads the ID token: which passkey, the
+gate, the old `auth_time` of a login that is still held and the new one after `prompt=login` (`.github/workflows/full-rights-real.yml`).
 
 ## Run it (operator, on the sign-in service's host)
 

@@ -561,6 +561,7 @@ of the sign-in: `outside_not_known`, `outside_ended`, `outside_not_yet`, `outsid
 | `desktop_gate_addresses` (the profile of `login-claim`) | none: the owner can then not switch it on from ERP Desktop | the address of the Windows clients' gate | operator |
 | `gate_addresses` (the sign-in service's profile, `login-claim`) | none: thin clients are then not known as such | the addresses of the thin clients' sign-in gate | operator |
 | `unformat_session` (claim) | always there once `login-claim` is applied | the sign-in service's name for this session, not its key; the business system ends exactly this one | operator |
+| `unformat_passkey` (claim) | absent | which passkey this sign-in used, as a hash; for what Guest keeps on a thin client ([guide](thin-client-personal.md)) | operator |
 | `unformat_gate` (claim) | absent | `true`: this sign-in came through the thin clients' gate | operator |
 | `unformat_acting` (claim) | always there once `login-claim` is applied | `true`: the session is an administrator's who acts as this person; the sign-in is refused | operator |
 | `unformat_acting_by` (claim) | absent | with `true`: that administrator's name and user name | operator |

@@ -385,6 +385,14 @@ Made against: v16.60.2 (`2df0425`).
   for it. Opened on its own, the business system keeps it. **Upgrade: re-check** a narrow window in each Desk
   application, inside the Desk and outside it; **silent** if the element, the class or the variable is renamed
   (the bar would show again, or a blank strip would stay).
+- **"Open in a new tab" in the Desk (P369, owner, 28 December 2026; made against Frappe 16.63.1):** the Desk page
+  (`www/place_holder.html`, block "P369 step 3") reads Frappe's own elements on a right-click: `.body-sidebar a.item-anchor`
+  with `.sidebar-item-label`, `.desktop-container a` with `.desktop-icon .icon-title`, and our own module list, whose entries
+  take their address from `Sidebar.module_landing_route`. Whether a tab holds unsaved work is asked with a `beforeunload` event
+  that nobody else sees: Frappe's form prevents it while it is dirty (`form.js`, `beforeUnloadListener`), next to `session.js`.
+  **Upgrade: re-check** a right-click on a left-pane link, a module and a start-page icon, and the × of a tab with a changed
+  form; **silent** if a name changes (the browser's own menu shows, or a tab closes without the question). Tests:
+  `tests/test_desk_page_tabs.py` (stand-in page).
 - **The Desk's search** (29 November 2026) **was withdrawn on 30 November 2026** (owner: each application's own
   search, with its own filters, is better): the business system's own search screen and Ctrl+K work as Frappe made
   them; nothing of ours is involved.
@@ -1737,6 +1745,16 @@ Made against: v16.60.0 (`1b2d7e0`). See also FRAPPE-5, -7, -8.
   **Loud** if HRMS renames those fields or approves a leave without saving its status.
 - **Tests:** `tests/test_custom_hr_hr_writes.py`.
 
+### HRMS-12 The company's holidays open Personal on the thin clients (P236)
+
+- **What and why:** "Also on company holidays" reads the company's holidays (owner, 28 December 2026).
+- **How:** read only, `thinclient_sessions/free_time.py`: submitted `Holiday List Assignment` rows (`assigned_to`, `applicable_for`
+  Company, `holiday_list`, `from_date`), else `Company.default_holiday_list`; `Holiday` (`holiday_date`, `is_half_day`) and
+  `Holiday List.to_date`. Before the first assignment its list counts, as in HRMS's `holiday_list.py`.
+- **Made against:** ERPNext v16.62.0, HRMS v16.60.2.
+- **Upgrade:** **re-check** these names. A renamed field is one line an hour in the Error Log, and holidays count as ordinary days.
+- **Tests:** `tests/test_thinclient_sessions.py` (`CompanyHolidays`, with stand-ins).
+
 ## India Compliance
 
 Made against: v16.11.1 (`6898239`). **Upgrade to v16.11.3 (`fe3a98e`, P188, with the December batch): both entries to re-check on the test site; this line changes to v16.11.3 once they pass.**
@@ -1892,6 +1910,9 @@ clean upload 200, the EICAR test file 400).
   Ctrl+K shortcut for its search window, the settings `baseFontSizeV2`, `theme` and
   `use_system_theme`, and the translation keys `composer|placeholder`, `composer|placeholder_reply`,
   `composer|placeholder_thread`.
+- **The Desk's tabs (P369):** the module shows one project or one room and tells the Desk the projects, rooms and unread counts. It goes to a room by Element's own
+  address (`#/room/…`) and leaves drafts and a running call to Element. Element folds the left pane while a call is open and unfolds it afterwards. **Upgrade: re-check** with
+  `integrations/chat/tabs-test/trial.py` (passed on 1.12.36 and 1.12.38 on 28 December 2026, with a stand-in chat server).
 - **The Desk's colour theme (P198):** the module sets the variables `--cpd-color-*` of Element's design tokens (11.3.0 read) on `body`, with
   `!important`; critical, success and info colours stay. **Upgrade: re-check** the room list, a room and a dialog in light and dark. **Silent** if a variable is renamed: that part then keeps upstream's
   colour. Test: `tests/test_desk_colours.py` (values and names; no upstream page).
@@ -2749,8 +2770,9 @@ every authentik upgrade.**
   adds the scope mapping `unformat-login-claim` (scope `openid`) to the ERP's provider: `"unformat_login": "passkey"`, from the
   session's own login event, absent whenever it is not certain. Since 25 December 2026 also `unformat_session` (authentik's name for this session, so that a sign-out on the phone
   ends exactly that one through `core/authenticated_sessions`) and `unformat_gate` (the sign-in came from the thin clients' gate, `gate_addresses`). Object made live by the tool: `plan`, `apply` with a
-  receipt, `check`, `rollback`.
-- **Relies on (2026.8.7):** `authentik.events.signals.get_login_event`; the event's `action` `login`, `user.pk`, and in its
+  receipt, `check`, `rollback`. Since 28 December 2026 also `unformat_passkey`: which passkey, a hash of its credential id (P236).
+- **Relies on (2026.8.7):** `WebAuthnDevice.credential_id`; `prompt=login` asking for the passkey although a login is held, and giving a new `auth_time`
+  (Guest on the thin clients); `authentik.events.signals.get_login_event`; the event's `action` `login`, `user.pk`, and in its
   context `auth_method` (`auth_mfa`, `auth_webauthn_pwl`, `password`), `auth_method_args.mfa_devices` and `.device`, each a
   device as `{app, model_name, pk, name}` (`authentik_stages_authenticator_webauthn`, `webauthndevice`); `source`, `outpost`,
   `is_user_switch`; `http_request.path` with the flow's slug (`/api/v3/flows/executor/<slug>/`); a remembered second step
@@ -2762,6 +2784,7 @@ every authentik upgrade.**
   sign-in and a code give none; `unformat_session` is the uuid the sessions list shows, and deleting it signs Drive, mail and chat out. A renamed field is **silent**: no claim, so no renewal, and approvals run out after their days;
   it never lets one through. **The one thing that would let a wrong one through** is a remembered step or a code recorded as a
   passkey device: look at that first. Look too that a silent single sign-on does not give a new `auth_time`.
+- **Tests:** `tests/test_login_claim.py`; `integrations/authentik/login-claim/test_native.py` on a real authentik ("Real authentik").
 - **Workaround to retire** if authentik's `amr` names the second step itself.
 - **Files:** `integrations/authentik/login-claim/`, `erpnext_drive_integrations/portal/sso.py` (`claim_login`),
   `tests/test_login_claim.py`. The profile is in the private companion.
@@ -4005,6 +4028,19 @@ Made against: commit `c843a4a` (1.22.1, re-applied 2 December 2026, P163), `inte
   `getAccountOwners` when the folder list is loaded, and use the name when it ends with " (left)". Everything else looks as before; if the names cannot be read, the address stands there.
 - **Upgrade:** **re-apply**; the build stops when a snippet changed. **Re-check** on the test site, also in the menu for moving a mail.
 - **Tests:** `tests/test_mailbox_left.py` (the added method runs in Node.js).
+
+### WEBMAIL-8 Each mailbox is a tab of the Desk's row (P369; made against 1.22.1)
+
+- **What and why:** the Desk shows the mailboxes a person reaches as tabs. On its word the webmail shows one of them alone, without a reload, and it tells the Desk the list, the names and
+  the unread number of each inbox. Upstream lists them all in one pane, reads the accounts at sign-in only, and lets a new mail change its sender when another mailbox is opened.
+- **How:** our files `components/cloud-mailbox-tabs.tsx`, `lib/cloud-mailbox-tabs.ts`, `stores/cloud-shown-store.ts`, and replacements in `source-patches.json`:
+  - `lib/jmap/client.ts`: the session is read again when an answer names another `sessionState`, and once a minute; upstream's `readLeftNames` (WEBMAIL-7) also keeps each account's kind and name.
+  - `components/layout/sidebar.tsx`: the pane shows the mailbox of the open tab. `components/mail/mail-app.tsx`: a mail being written keeps its sender; a new folder is made in the mailbox shown.
+  - `stores/email-store.ts`: "mark all read" marks the mailbox shown. `app/(main)/[locale]/layout.tsx`: the component is mounted.
+- **Outside the Desk** nothing changes but the sender of a mail being written.
+- **Relies on:** `openMailLink` for folder links, `confirmLeave`, `usePinnedPerSession`, `refreshSession`, `startSecondaryAccountPoll`, `buildMailboxTree`; on Stalwart naming a group as a `group` principal.
+- **Upgrade:** **re-apply**; the build stops when a snippet changed. **Re-check** on the test site: switch, a half-written mail, a mailbox given and taken away, one open for an emergency (no tab).
+- **Tests:** `tests/test_webmail_mailbox_tabs.py` (the rules and the added method run in Node.js).
 
 ## Paperless-ngx (documents)
 

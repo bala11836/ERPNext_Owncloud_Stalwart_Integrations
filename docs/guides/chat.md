@@ -12,7 +12,7 @@ module). The ERP's bot `@erp` keeps the spaces and rooms in step with the sites 
 
 | Role | Sees |
 |:--|:--|
-| Everyone with a login and a chat name | their own place: the field sites they are an enabled member of, or the head-office space; their department's room; every room marked "everyone" |
+| Everyone with a login and a chat name | their own place: the field sites they are an enabled member of, or the head-office space; whoever is on the office's own field site keeps the head-office space beside a project's; their department's room; every room marked "everyone" |
 | Top management | until the owner switches `areas_by_top_person` on: every room of every space; from then on only their own place and what its top person lets them into |
 | Somebody let in by a top person | the rooms of that department or project, or that one group ([how](team-tasks-and-inbox.md)) |
 | A space's members | nothing by that alone: only the bot's invitation opens a room, except one marked "everyone". A closed room is not listed in the space |
@@ -47,6 +47,8 @@ module). The ERP's bot `@erp` keeps the spaces and rooms in step with the sites 
 6. **ERP side** (site config, private): `chat_rooms` with `url` (Synapse inside the private network),
    `server_name` and `token` (the stack's bot token). Optionally `chat_spaces`, the company's list of spaces and
    rooms. Run `bench migrate`.
+   **A new project: link the project to the site first**, on the Field Site, and only then enter people. A site without a project counts as the office's
+   own, unless a project's space names it, so its people would land in the head-office space.
 7. **Desk menu:** set `cloud_chat_web_url` to the chat screen's address (`https://<host>/`; the slash at the end
    may be left out, the Desk adds it), so a "Chat" entry opens it.
    **Phone app's return address (P147):** `CI_CHAT_CONFIGURE_APP_REDIRECT` is `https://<ERP host>/chat-signed-in` (the
@@ -82,6 +84,11 @@ module). The ERP's bot `@erp` keeps the spaces and rooms in step with the sites 
 4. **Incidents** are posted in the department's room concerned; there is no incidents room or button.
 5. **A manager can make a task from a message** (see [team-tasks-and-inbox.md](team-tasks-and-inbox.md)).
 6. **Notices are not in chat:** they are in the Inbox.
+   **An office person joins a project:** HR or the admin enters them on the project's field site. They get the site's room and their own department's
+   room in that project's space, and keep their rooms in the head-office space when they are also a member of the office's own field site.
+   **Tabs under Chat in the Desk:** everybody begins with a tab for each project (and the office). Somebody with exactly one project is asked once
+   whether they want rooms as tabs. The choice, the picked rooms and their order are the same on every computer. The
+   Desk's side and the messages: [the Desk](desk-portal.md).
 7. **A file sent in chat is kept in Drive** (owner, 4 December 2026, P181; server side built 5 December 2026, not
    yet on the test site): the message keeps a link, and only the people in the room open the file. See
    [Files and links](files-and-links.md).
@@ -89,6 +96,8 @@ module). The ERP's bot `@erp` keeps the spaces and rooms in step with the sites 
 **Exceptions:**
 - **No chat name:** the person can't sign in to chat and is left out of rooms, counted, never guessed.
 - **Never signed in to chat yet:** added by the hourly run after their first sign-in.
+- **An office person on no field site at all, then entered on a project,** leaves the head-office rooms: nothing in the records says that they
+  belong to the office. **Known limit** until HR's placing of people exists (P407). Until then: enter office people on the office's own field site first.
 - **A disabled site** keeps its rooms with nobody in them; **a disabled person** leaves their rooms.
 - **A space or room taken out of the list** is not deleted. **A wrong list** is refused as a whole and logged
   ("Chat spaces not updated").
@@ -136,6 +145,14 @@ module). The ERP's bot `@erp` keeps the spaces and rooms in step with the sites 
 - **No personal Notices room; notices are in the Inbox** (owner, 29 November 2026; decision "No personal Notices
   room in chat", P73, P108, P121). ~~A read-only Notices room per person~~ (27 November 2026). Rooms made earlier
   were left as they are.
+- **Tabs under Chat** (owner, 28 December 2026, P369): a tab for each project from the start; only somebody with exactly one project is asked whether
+  they want rooms as tabs; the choice is kept for the person on the server, never in the browser. Head-office people have a tab for each project they
+  are let into, and the office. The office is not counted as a project, nor is a space somebody is in only for a room marked "everyone".
+  One chat page runs, whatever the number of tabs: a tab names what it shows.
+- **An office person entered on a project keeps the office** (owner, 28 December 2026). The office's own field site is one of no project and in no
+  other space. ~~Whoever was on any field site was out of the head-office space~~ (29 November 2026). Without the project there is still no access to it.
+- **A site's own room is listed in the space of its project** (owner, 28 December 2026), so it stands with the project's other rooms. Being listed lets
+  nobody in. When the site moves to another space, the old one no longer lists its room. The team rooms and the site's department rooms stay under "Other rooms".
 - **Cameras stay separate from chat** (owner, 29 November 2026, P87).
 - **Chat files only in Drive; only the people in the room open them** (owner, 4 December 2026; decision "A file
   sent in chat is kept in Drive", P181; register CHAT-13, DRIVE-7c). ~~Photos sent in chat are kept by the chat
@@ -181,6 +198,9 @@ module). The ERP's bot `@erp` keeps the spaces and rooms in step with the sites 
 | Rooms and spaces | `erpnext_drive_integrations/chat_rooms/` (`rules.py`, `matrix.py`, `sync.py`, hourly `sync_all`) |
 | Tests | `tests/test_chat_stack.py`, `test_chat_web_module.py`, `test_chat_mas_templates.py`, `test_chat_rooms.py` |
 | Calls: the call server, its token service and its registration with Synapse | `call`, `call-auth` in `deployment/stacks/chat.compose.json`; `call_server`, `call_start`, `call_check`, `call_auth`, `write_calls` in `integrations/chat/configure.py`; the operator's check `integrations/chat/check_calls.py`; `integrations/chat/call-test/`; `tests/test_chat_stack.py` (`Calls`) |
+| The tabs in the chat page | `web-module/index.js`: the Desk's `tabs?` and `tab`, the page's answer `tabs`; `PEOPLE_IN_PROJECTS` says whether "People" and "Other rooms" stand in a project's tab |
+| What a person chose for the tabs | `chat_rooms/desk_tabs.py`: `get`, `save_chat`; refused: `CHAT_TABS_FIELD` (a field it does not know), `CHAT_TABS_VIEW` (not `projects` or `rooms`), `CHAT_TABS_ROOMS` (not a list of different room addresses), `CHAT_TABS_MANY` (more than 50), `CHAT_TABS_ANSWERED` (not yes or no) |
+| The tabs in the real Element, before a new version is pinned | `integrations/chat/tabs-test/trial.py` |
 | Files sent in chat (the room check, the room's folder) | `erpnext_drive_integrations/file_links/inside.py`, `inside_rules.py`; the bot's `membership` and `alias` in `chat_rooms/matrix.py`; `tests/test_chat_files.py` |
 | Upstream register | CHAT-1 to CHAT-17 |
 
@@ -199,6 +219,8 @@ module). The ERP's bot `@erp` keeps the spaces and rooms in step with the sites 
 | `CI_CHAT_CONFIGURE_CALL_AS_TOKEN`, `CI_CHAT_CONFIGURE_CALL_HS_TOKEN` | made by the renderer (at least 32 characters, different from each other and from the bot's); only used with calls on | deployment secret, never typed |
 | `chat_rooms` (`url`, `server_name`, `token`) | none: the module does nothing without them | admin, site config |
 | `chat_spaces` | none; a room may be `closed` (default no; counts once `areas_by_top_person` is on): only whom the HR Head lets in | admin, site config (private list) |
+| Picked rooms as tabs | 50 for each person | fixed in code |
+| "Exactly one project" is worked out again | after 15 minutes; after 2 when the chat server did not answer | fixed in code |
 | Trying again for one person | every 5 minutes, for 24 hours | fixed in code |
 | `cloud_chat_web_url` | none: no Desk entry; `https://` and a host name, with or without the `/` at the end (anything else: no entry) | admin, site config |
 | `cloud_features.chat_rooms` | on | admin |

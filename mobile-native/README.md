@@ -1105,8 +1105,8 @@ tap leads to a finished screen. This folder currently holds the foundation every
   is away (`MapRoom`); it is back however the page is left. The map then fills the page over a dock: the corners, the area and what is
   wrong or missing, then "Undo", "Add corner" (a corner under the cross in the middle of the map) and "Done"; for a tapped
   corner "Delete corner N", "Move" (to the cross) and "Cancel". Walking instead, clearing and removing the saved map are in the menu.
-  **"Use this building"** (P379; `core` `Building`, `DrawnFence.noUse`) stands over the dock, on a page too low for one more row among its
-  words, while the drawn map is shown, the file has buildings, no corner is picked and the shape is open. The building at the cross (on it,
+  **"Use this building"** (P379; `core` `Building`, `DrawnFence.noUse`) stands over the words of the dock, always in sight,
+  while the drawn map is shown, the file has buildings, no corner is picked and the shape is open. The building at the cross (on it,
   or at most 10 m from its edge) has a thick edge; one tap makes its outer edge the corners and zooms to it, and from there it is an
   ordinary drawing: moved, undone in one step, signed and sent the same way. Corners already there are replaced only after a question. An
   outline is never simplified: too many corners, too small, too large, crossing or damaged is refused in words, and so are no building and

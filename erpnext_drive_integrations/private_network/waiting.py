@@ -24,6 +24,7 @@ import time
 
 import frappe
 
+from erpnext_drive_integrations import cache_hash
 from erpnext_drive_integrations.private_network import thinclient_approval as rules
 
 CACHE = 'p234:thinclients-waiting'
@@ -99,8 +100,7 @@ def _require_admin_for_a_change():
 
 
 def _entries():
-    raw = frappe.cache.hgetall(CACHE) or {}
-    return {k.decode() if isinstance(k, bytes) else k: v for k, v in raw.items() if isinstance(v, dict)}
+    return {k: v for k, v in cache_hash.read(CACHE).items() if isinstance(v, dict)}
 
 
 def _drop(entry_id):

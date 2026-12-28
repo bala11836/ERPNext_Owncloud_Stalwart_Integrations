@@ -34,6 +34,7 @@ import secrets
 
 import frappe
 
+from erpnext_drive_integrations import cache_hash
 from erpnext_drive_integrations.mobile_push.rules import HOME_CHANGED
 from erpnext_drive_integrations.phone_app import cockpit, cockpit_rules
 
@@ -174,8 +175,7 @@ def tickle(users):
 
 def sweep():
     """Every minute: one more `home_changed` to each person a change was held back for in the window."""
-    # Frappe's hgetall returns bytes keys (as private_network/waiting.py also decodes).
-    pending = sorted(k.decode() if isinstance(k, bytes) else k for k in (frappe.cache.hgetall(PENDING) or {}))
+    pending = sorted(cache_hash.read(PENDING))
     for user in pending:
         frappe.cache.hdel(PENDING, user)
     if pending:

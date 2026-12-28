@@ -84,9 +84,10 @@ class Words(unittest.TestCase):
     def test_the_texts_agreed_with_the_owner(self):
         self.assertEqual((page.SAID, page.ASK, page.OTHER), ('Not signed in.', 'Show QR', 'Use email instead'))
         css = page.css(page.checked(PROFILE))
-        for text in ('"Not signed in."', '"Show QR"', 'ak-brand-links > ul > li:last-child', '[part="locale-select"]'):
+        for text in ('"Not signed in."', '"Show QR"', 'ak-brand-links li:last-child', '[part="locale-select"]'):
             self.assertIn(text, css)
         self.assertEqual(css.count('{'), css.count('}'))
+        self.assertNotRegex(css, '[<>&]', 'authentik escapes these in the page: the rule would be lost')
 
     def test_the_block_comes_and_goes(self):
         block = page.css(page.checked(PROFILE))

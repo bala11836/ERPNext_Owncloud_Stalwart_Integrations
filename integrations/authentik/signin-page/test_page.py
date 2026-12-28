@@ -17,12 +17,12 @@ START = HERE + '/application/o/authorize/?' + urlencode({'client_id': 'page-erp'
 KEY = json.loads(next(line for line in Path(sys.argv[1]).read_text(encoding='utf-8').splitlines() if line.startswith('FOR_THE_PAGE '))[13:])
 PICTURES = Path(sys.argv[2])
 STUB = '''(() => {
-  window.asked = []; window.shut = %d;
+  window.asked = []; window.shut = %d; window.real = 0;         // `real`: this many answers of the key first
   const all = navigator.credentials || (Object.defineProperty(navigator, 'credentials', {value: {}, configurable: true}), navigator.credentials);
   const was = all.get ? all.get.bind(all) : null;
   all.get = (o) => {
     window.asked.push({hints: o.publicKey.hints, allow: o.publicKey.allowCredentials.length, verify: o.publicKey.userVerification, mediation: o.mediation || null, timeout: o.publicKey.timeout});
-    if (window.shut-- > 0) return new Promise((yes, no) => setTimeout(() => no(new DOMException('shut', 'NotAllowedError')), 300));
+    if (window.real-- <= 0 && window.shut-- > 0) return new Promise((yes, no) => setTimeout(() => no(new DOMException('shut', 'NotAllowedError')), 300));
     return was(o);
   };
 })();'''
@@ -131,15 +131,17 @@ with sync_playwright() as play:
             page.locator('button.pf-m-primary').click()
             check('code=' in came_back(page), 'chromium: shut twice, then signed in with "Show QR"')
 
-            unknown = fresh(browser, 0)
+            unknown = fresh(browser, 99)
+            unknown.add_init_script('window.real = 3;')
             key_for(unknown, {**KEY, 'id': 'dW5rbm93bi1rZXktMTIzNA=='})
             unknown.goto(START)
-            unknown.wait_for_function('window.asked.length > 0', timeout=60000)
-            unknown.wait_for_timeout(5000)
+            unknown.wait_for_function('window.asked.length >= 4', timeout=60000)         # authentik asks again by itself after a refused key
+            unknown.locator('button.pf-m-primary').wait_for(timeout=20000)
+            unknown.wait_for_timeout(2000)
             unknown.screenshot(path=PICTURES / 'chromium-unknown-key.png')
             times = unknown.evaluate('window.asked.length')
-            print('  a key nobody has: asked', times, 'times in 5 seconds; the page says', drawn(unknown, 'ak-empty-state', '::after'), flush=True)
-            check(times < 4 and drawn(unknown, 'ak-empty-state', '::after') == '"Not signed in."', 'chromium: a key nobody has: "Not signed in.", and the page does not run in circles')
+            check(times == 4 and drawn(unknown, 'ak-empty-state', '::after') == '"Not signed in."' and not unknown.back,
+                  f'chromium: a key nobody has, three times: asked again each time; closed then: "Not signed in.", and it stays quiet ({times})')
         browser.close()
 print('PAGE_OK' if not failed else 'PAGE_FAILED', len(failed))
 sys.exit(bool(failed))

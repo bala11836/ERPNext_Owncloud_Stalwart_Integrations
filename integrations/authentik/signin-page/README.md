@@ -7,7 +7,8 @@ on 28 December 2026 ("A it is"), and took two lines off every page of the sign-i
 | --- | --- | --- |
 | It opens | nothing new: the browser's own window with the QR | scan and confirm |
 | The browser's window was closed, or its time ran out | "Not signed in." | "Show QR", as often as needed |
-| A key that is not allowed or not known | "Not signed in.", or "Access denied" by the rules that stand today | "Show QR" |
+| A key that is not known or of a kind not allowed | the QR opens again at once | close it: "Not signed in." and "Show QR" |
+| A known key of somebody who may not sign in | today's refusal | start again |
 | At any time | "Use email instead" | today's way: the name, then the passkey |
 
 ## How it works
@@ -71,6 +72,7 @@ After every change of the old flow or its policies: `check(profile)`, and `apply
 ## Limits
 
 - The two texts are put in place by the style sheet, in English only. A screen reader may read authentik's words ("Retry authentication") too.
+- After a refused key authentik asks again by itself, as it does today behind the name. No setting changes that.
 - Whether a browser shows the QR at once or first its own choice of keys is the browser's decision. Older Windows shows its own choice first.
 - Not tried by a test: a real phone, and the QR itself.
 

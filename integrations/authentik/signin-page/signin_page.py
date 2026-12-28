@@ -129,19 +129,20 @@ def link(p):
 
 
 def css(p):
+    """No ">" in it, nor "<" or "&": authentik writes them as an escape into the page, and the rule is lost."""
     n, to = names(p), link(p)['href']
     here, key = f'ak-flow-executor[slug="{n["page"]}"]', ':host(ak-stage-authenticator-validate-webauthn)'
     return '\n'.join([
         CSS_BEGIN,
         '/* On every page of the sign-in: no "Powered by authentik" and no language choice (the language follows the browser). */',
-        'ak-brand-links > ul > li:last-child { display: none !important; }',
+        'ak-brand-links li:last-child { display: none !important; }',
         ':host(ak-flow-executor) [part="locale-select"] { display: none !important; }',
         '/* The way with a name: offered on the passkey page only. */',
-        f'body:not(:has({here})) ak-brand-links li:has(> a[href="{to}"]) {{ display: none !important; }}',
+        f'body:not(:has({here})) ak-brand-links li:has(a[href="{to}"]) {{ display: none !important; }}',
         '/* Our words on the passkey page. The values reach the inside of the page; where they are missing, it stays as authentik made it. */',
         f'{here} {{ --uf-off: none; --uf-small: 0; --uf-said: "{SAID}"; --uf-ask: "{ASK}"; }}',
         f'{key} ak-form-static {{ display: var(--uf-off, flex); }}',
-        f'{key} ak-empty-state:not([loading]) > span {{ display: var(--uf-off, inline); }}',
+        f'{key} ak-empty-state:not([loading]) span {{ display: var(--uf-off, inline); }}',
         f'{key} ak-empty-state:not([loading])::after {{ content: var(--uf-said, none); display: block; text-align: center; }}',
         f'{key} button.pf-m-primary {{ font-size: var(--uf-small, var(--pf-c-button--FontSize)); }}',
         f'{key} button.pf-m-primary::before {{ content: var(--uf-ask, none); font-size: 1rem; }}',

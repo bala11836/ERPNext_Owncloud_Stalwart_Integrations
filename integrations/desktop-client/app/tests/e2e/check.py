@@ -3219,8 +3219,47 @@ def shield(wc):
     check("a server that does not know the setting: blocked", blocked())
 
 
+# A question for a passkey in a page: the software key of this check answers it, or Windows would.
+KEY_MADE = """(async () => { const it = await navigator.credentials.create({publicKey: {rp: {id: location.hostname, name: 'x'}, user: {id: new Uint8Array([1]), name: 'a', displayName: 'a'},
+ challenge: new Uint8Array(32), pubKeyCredParams: [{type: 'public-key', alg: -7}], authenticatorSelection: {userVerification: 'required'}}}); window.keyId = it.rawId; return it.type; })().catch((e) => String(e))"""
+KEY_USED = """(async () => { const it = await navigator.credentials.get({publicKey: {challenge: new Uint8Array(32).fill(7), rpId: location.hostname, allowCredentials: [{type: 'public-key', id: window.keyId}], userVerification: 'required'}});
+ return [JSON.parse(new TextDecoder().decode(it.response.clientDataJSON)).origin, !!(new Uint8Array(it.response.authenticatorData)[32] & 4), it.response.signature.byteLength > 60]; })().catch((e) => String(e))"""
+
+
+def passkey_in_a_space(wc):
+    """The proof before anything is built on it: a page of the sign-in service in our window, in a view whose session is its own and only in memory."""
+    before = desk("document.cookie")
+    main.run("""(async () => { const s = electron.session.fromPartition('proof-1', { cache: false });
+      if (it.config.hostNames.length) await s.setProxy({ mode: 'pac_script', pacScript: it.proxy.address() });
+      const v = it.proof = new electron.WebContentsView({ webPreferences: { session: s, sandbox: true, contextIsolation: true, nodeIntegration: false } });
+      it.window.contentView.addChildView(v); v.setBounds({ x: 0, y: 100, width: 900, height: 500 });
+      await v.webContents.loadURL('https://sso.example.com/passkey'); v.webContents.focus(); })()""", 40)
+    if not check("a page of the sign-in service opens in a space of its own", until(lambda: "passkey" in sites.jobs, 30), log()[-600:]):
+        return
+    key = lambda js, seconds=20: sites.run("passkey", js, seconds)
+    check("the engine offers passkeys there", key("[isSecureContext, typeof PublicKeyCredential]") == [True, "function"], lambda: key("[isSecureContext, typeof PublicKeyCredential]"))
+    main.run("""(async () => { const d = it.proof.webContents.debugger; d.attach('1.3'); await d.sendCommand('WebAuthn.enable');
+      await d.sendCommand('WebAuthn.addVirtualAuthenticator', { options: { protocol: 'ctap2', transport: 'internal', hasResidentKey: true, hasUserVerification: true, isUserVerified: true, automaticPresenceSimulation: true } }); })()""")
+    made = key(KEY_MADE, 30)
+    check("a passkey is made there (software key)", made == "public-key", made)
+    used = key(KEY_USED, 30)
+    check("it is asked for and answers, for the sign-in service's own address, with the person checked", used == ["https://sso.example.com", True, True], used)
+    # Without the software key the question goes to Windows. Nobody answers here: only what appears is written down.
+    main.run("(() => { it.proof.webContents.debugger.detach() })()")
+    known = set(win.windows())
+    key("window.stop1 = new AbortController(); window.end1 = ''; navigator.credentials.get({signal: stop1.signal, publicKey: {challenge: new Uint8Array(32), rpId: location.hostname, userVerification: 'required'}})"
+        ".then(() => { end1 = 'answered' }, (e) => { end1 = String(e) }); 0")
+    time.sleep(6)
+    new = [(win.text_of(w), win.class_of(w), win.style(w)[0] == wc.window) for w in win.windows() if w not in known]
+    print("INFO a question without the software key: windows that came (name, class, over ours):", new, "the page heard:", key("end1"), flush=True)
+    picture("60-passkey-windows")
+    key("stop1.abort(); 0")
+    check("the Desk's own cookies are as they were", desk("document.cookie") == before)
+    main.run("(() => { it.window.contentView.removeChildView(it.proof); it.proof.webContents.close(); delete it.proof; it.focus(); })()")
+
+
 PARTS = {"window": (bridge, keys, held_keys, find_and_zoom, sites_rule, elsewhere, sign_in_failed, print_closes, printing, away_and_back, update_ready, outside_link, quit_it),
-         "links": (esc_twice, one_window, ends_in_print), "files": (files, pdf, files_and_sign_out, node_ends, support, support_leaves, lock_windows, leaves_nothing, wipe_unfinished), "web": (outside, typed_address, name_over, popups, colours, real_desk), "shield": (shield,), "calls": (calls, sign_outs, processes), "paused": (), "fix": (), "wait": (), "node": ()}
+         "links": (esc_twice, one_window, ends_in_print), "files": (files, pdf, files_and_sign_out, node_ends, support, support_leaves, lock_windows, leaves_nothing, wipe_unfinished), "web": (outside, typed_address, name_over, popups, colours, real_desk), "shield": (shield,), "rights": (passkey_in_a_space,), "calls": (calls, sign_outs, processes), "paused": (), "fix": (), "wait": (), "node": ()}
 parts = sys.argv[5:] or list(PARTS)
 work.mkdir(parents=True, exist_ok=True)
 watch = threading.Timer(1500 * len(parts) if len(parts) < 3 else 2400, too_long)

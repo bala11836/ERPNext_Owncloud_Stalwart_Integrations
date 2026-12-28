@@ -37,6 +37,7 @@ PAGES = {
     "bank": "<title>Bank</title><button id=do style='position:fixed;left:200px;top:20px;width:200px;height:40px'>do</button><input id=file type=file style='position:fixed;left:200px;top:80px;width:200px;height:40px'>",
     "pay": "<title>Pay</title><p>pay<input id=file type=file style='position:fixed;left:200px;top:80px;width:200px;height:40px'>",
     "alone": "<title>Pay</title><p>a sign-in that wants no opener",
+    "passkey": "<title>Sign in</title><p>a page of the sign-in service",
     "frame": "<title>f</title><button>in the frame</button>",
     "page": "<title>Other page</title><p>page",
     # a stand-in for the search page: its form, and a result that leads over its own redirect

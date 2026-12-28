@@ -347,7 +347,8 @@ every five minutes keeps the key suspended. The command on the server stays as t
 The sentences of the rare answers and of the two alerts ("Block not finished. Block again.", "Unblock not finished. Do it again.") are agreed by the
 owner, 29 December 2026.
 
-**Replaces:** letting somebody in again only by a command on the server. Guide: `docs/guides/device-and-presence.md`; steps: `docs/sop/block-a-person-now.md`.
+- **Replaces:** letting somebody in again only by a command on the server.
+- **Where:** `custom_hr/admin_tools.py`; guide `docs/guides/device-and-presence.md`; steps `docs/sop/block-a-person-now.md`.
 
 ### Tabs for ERP pages, chat projects and rooms, and mailboxes (owner, 22 and 28 December 2026, P369 steps 3 to 5)
 

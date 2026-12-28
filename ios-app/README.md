@@ -32,7 +32,7 @@ never belong in this repository.
 
 ## Tests
 
-- `.github/workflows/ios.yml` builds the app for the iPhone Simulator, unsigned, on `macos-15`, and runs the shared rules'
+- `.github/workflows/ios.yml` builds the app for the iPhone Simulator, unsigned, on `macos-26`, and runs the shared rules'
   tests there. The result cannot be installed on an iPhone. It starts by hand or on a push of the branch it names, and is no
   part of the Android checks.
 - `tests/test_phone_modules.py`: neither phone app uses anything of the other.

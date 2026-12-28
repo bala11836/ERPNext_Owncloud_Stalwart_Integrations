@@ -1606,6 +1606,7 @@
       "readme": "integrations/onlyoffice/README.md",
       "paths": [
         "integrations/onlyoffice/**",
+        "tests/test_editor_own_process.py",
         "tests/test_onlyoffice_editor.py",
         "deployment/config/onlyoffice-local-production-linux.json",
         "tests/test_onlyoffice_private_views.py",
@@ -1622,6 +1623,7 @@
         "tests/onlyoffice_visiblecells.test.js"
       ],
       "tests": [
+        "tests/test_editor_own_process.py",
         "tests/test_onlyoffice_editor.py",
         "tests/test_onlyoffice_private_views.py",
         "tests/test_onlyoffice_sheetview_filter.py",

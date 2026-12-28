@@ -167,6 +167,7 @@ class PageTabs(keys.Browser):
         self.assertEqual(chat.evaluate('TOLD'), [])     # not in front: nothing is told, nothing counts as read
         self.go(page, 'chat')
         self.assertEqual(self.tabs(page), ['*North <b>1</b>3', 'South'])
+        self.assertEqual(page.locator('[data-status=chat] b').inner_text(), '3')
         self.assertEqual(page.locator('.ph-ftab-ask').count(), 0)
         self.tab(page, 'South')
         self.assertEqual(chat.evaluate('TOLD'), [['project', '!n'], ['project', '!s']])

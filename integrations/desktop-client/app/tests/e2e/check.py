@@ -461,9 +461,8 @@ def one_window(wc):
             time.sleep(1)
             win.press("tab")
             time.sleep(0.3)
-            picture("4-question-other")
             win.press("enter")
-            if not until(lambda: not question(), 5):
+            if not check("answered once for the Desk and the app in it", time.sleep(1) is None and until(lambda: not question(), 3)):
                 win.press("escape")      # a box that stays would stop the whole program
             check("the other answer opens the page in the running Desk, and the work stays too", until(lambda: opened() == [page], 5) and safe(), opened())
         got = link(who, "https://desk.example.com/app?x=1", "_top")
@@ -2306,7 +2305,8 @@ def real_desk(wc):
         time.sleep(0.4)
         check("its letters are not the website's", "q" not in bank_js("keys"), bank_js("keys"))
         bank_js("hits = ups = 0; 0")
-        win.user32.SetCursorPos(300, tab + 40)
+        win.user32.SetCursorPos(230, tab + 40)      # beside the box, above the website's button
+        time.sleep(0.2)
         win.mouse(True)
         time.sleep(0.6)
         print("measured: with the button held down outside the box, the Desk is still above:", over())

@@ -39,7 +39,7 @@ class App {
     this.escapes = new core.EscapeTwice();
     this.over = null;      // while the Desk lies above an outside website: {asked: when its page was asked whether it still answers}
     this.later = [];      // words for the Desk that wait until it has the keyboard, in their order
-    this.callAt = -Infinity;
+    this.callAt = this.leftAt = -Infinity;
     this.requests = new core.FileRequests();
     this.question = new core.SupportQuestion();
     this.notices = new core.Notices();
@@ -164,7 +164,14 @@ class App {
   // What a view shows until its page is drawn.
   ground(name, view) { view.setBackgroundColor(this.shades.canvas); }
   // Another page than the Desk's in its view, as the sign-in, may count on a white ground.
-  deskGround() { if (lives(this.desk)) this.desk.setBackgroundColor(this.over ? '#00000000' : !this.desk.webContents.getURL() || this.onDesk() ? this.shades.canvas : '#ffffff'); }
+  // Clear for as long as a website is in front, not only once the Desk goes above it: the picture drawn with the old ground would be seen there for a moment.
+  deskGround() {
+    if (!lives(this.desk)) return;
+    const colour = this.over || (this.outside && this.outside.shown && this.onDesk()) ? '#00000000' : !this.desk.webContents.getURL() || this.onDesk() ? this.shades.canvas : '#ffffff';
+    if (this.desk.ground === colour) return;
+    this.desk.ground = colour;
+    this.desk.setBackgroundColor(colour);
+  }
 
   fit() {
     const w = this.window;
@@ -913,6 +920,7 @@ class App {
   }
   // Our own page in a tab came or went: the keyboard goes along.
   webChanged() {
+    this.deskGround();
     this.layout();
     this.webPage();
     const { page } = this.outside.state, n = page ? page.n : 0;
@@ -1054,7 +1062,7 @@ class App {
     wc.on('did-finish-load', () => this.loaded(this.status, wc.getURL()));
     wc.on('did-fail-load', (e, code, text, address, main) => { if (main) { if (code === -3) { stays(); this.stayed(); } else { this.pageGone(); this.watch.stays(); this.loadFailed(code, address); } } });
     wc.on('page-title-updated', (e, title) => this.window.setTitle(title));
-    wc.on('will-prevent-unload', e => { if (this.leaving || this.empties || this.askLeave()) e.preventDefault(); });
+    wc.on('will-prevent-unload', e => { if (this.leaving || this.empties || this.mayLeave()) e.preventDefault(); });
     wc.on('render-process-gone', () => { this.pageGone(); if (this.empties) return; this.log('page: its process ended by itself'); this.loadFailed(0, ''); });
     wc.on('unresponsive', () => { this.lower(); this.watch.slow(); this.coverAgain(); this.log('page: slow to answer'); });
     wc.on('context-menu', (e, p) => this.menu(wc, p));
@@ -1066,6 +1074,13 @@ class App {
     wc.on('destroyed', () => { if (this.desk !== view || s.ending) return; this.desk = null; this.pageGone(); Object.assign(s, { deskLoaded: false, deskTrying: false, deskReady: false, retryAt: up() + 1000 }); this.refresh(); });
   }
 
+  // The engine asks once for the Desk's page and once more for the apps' frames in it; the person answers once for one way out.
+  mayLeave() {
+    if (up() - this.leftAt < 3000) return true;
+    const yes = this.askLeave();
+    this.leftAt = yes ? up() : -Infinity;
+    return yes;
+  }
   // The question the engine would ask when a page wants to stay; its answer is needed at once, so it is Windows' own box.
   askLeave() {
     const names = this.state.unsaved.join(', ') || this.config.name;
@@ -1116,6 +1131,7 @@ class App {
   recentClick(wc) { const c = this.clicks.get(wc); return !!c && up() - c.at <= CLICK; }
 
   goes(wc, e, redirect) {
+    if (e.isMainFrame) this.leftAt = -Infinity;      // the answer was for this one
     const { config } = this, to = e.url, main = e.isMainFrame, now = main ? wc.getURL() : (e.frame && e.frame.url) || '';
     if (!redirect && this.deskRuns() && !this.leaving && to !== now && this.recentClick(wc) && this.linkTaken(e, to, now, main)) {
       e.preventDefault();

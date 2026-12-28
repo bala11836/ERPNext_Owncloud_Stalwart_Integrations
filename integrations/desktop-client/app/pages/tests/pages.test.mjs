@@ -392,3 +392,16 @@ test('nothing from outside, and no error in any page', () => {
   const brand = fileURLToPath(new URL('../../../../../branding/unformat/logo.svg', import.meta.url));
   assert.equal(readFileSync(join(pages, 'logo.svg'), 'utf8'), readFileSync(brand, 'utf8'));
 });
+
+test('the name is drawn anew for another size of the window', async () => {
+  const p = await open('mark', {name: 'A. Person With A Longer Name \u00b7 27 Dec 2026 \u00b7 09:05', strength: 1}, {width: 1280, height: 720});
+  const now = () => p.run(`[decodeURIComponent(document.getElementById('mark').style.backgroundImage).split('<text').length, document.getElementById('mark').style.backgroundPosition]`);
+  for (let i = 0; i < 50 && (await p.run('said')).length < 1; i++) await new Promise((d) => setTimeout(d, 50));
+  const wide = await now();
+  assert.deepEqual(wide, [19, '0px 0px']);
+  await p.s('Emulation.setDeviceMetricsOverride', {width: 360, height: 640, deviceScaleFactor: 1, mobile: false});
+  for (let i = 0; i < 50 && (await p.run('said')).length < 2; i++) await new Promise((d) => setTimeout(d, 50));
+  assert.notDeepEqual(await now(), wide);
+  if (process.env.PICTURES) await p.picture(join(process.env.PICTURES, 'mark-narrow.png'));
+  await p.close();
+});

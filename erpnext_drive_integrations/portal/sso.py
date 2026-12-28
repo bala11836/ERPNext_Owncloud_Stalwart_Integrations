@@ -678,7 +678,11 @@ def note_signed_out_elsewhere():
 
 
 def desk_page():
-    """The Desk, where a sign-in comes back to; a thin client keeps its mark, or the Desk takes it for an ordinary PC."""
+    """The Desk, where a sign-in comes back to; a thin client keeps its mark, or the Desk takes it for an ordinary PC.
+    `thinclient=0` in the address wins over the cookie and goes on to the Desk, which takes the mark off: so it can be asked for while nobody is
+    signed in."""
+    if frappe.form_dict.get("thinclient") == "0":
+        return "/place_holder?thinclient=0"
     request = getattr(frappe, "request", None)
     cookies = getattr(request, "cookies", None) or {}
     thin = cookies.get(THINCLIENT_COOKIE) == "1" or frappe.form_dict.get("thinclient") == "1"

@@ -271,6 +271,16 @@ def publish(config, listing, run_sign=None):
     return serial
 
 
+def warnings(config):
+    """What to tell the ERP beside a publish that is done. A profile that cannot be read now has none: the publish stands."""
+    try:
+        front = sign_settings.front_page(json.loads(Path(config['profile']).read_text(encoding='utf-8')))
+    except (OSError, ValueError, AttributeError) as error:
+        log(f'the address of the Desk could not be checked ({type(error).__name__})')
+        return {}
+    return {'warnings': ['desk_url_front_page']} if front else {}
+
+
 def in_force(config):
     """The web sites list in force: the ERP's last one, else the profile's own web.sites and web.media_sites (and its
     web.upload_sites and web.download_sites when it has them as lists). A list left out stays left out."""
@@ -418,8 +428,7 @@ def handler(config, counter, lock):
                 log(f'refused {error.code}')
                 return self.answer(error.status, {'ok': False, 'code': error.code, 'message': error.message})
             log(f'published serial {serial}; {told} thin clients told')
-            front = sign_settings.front_page(json.loads(Path(config['profile']).read_text(encoding='utf-8')))
-            return self.answer(200, {'ok': True, 'serial': serial, 'nudged': told, **({'warnings': ['desk_url_front_page']} if front else {})})
+            return self.answer(200, {'ok': True, 'serial': serial, 'nudged': told, **warnings(config)})
 
         def do_PUT(self):
             self.answer(405, {'ok': False, 'code': 'not_found'})

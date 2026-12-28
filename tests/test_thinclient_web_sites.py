@@ -438,6 +438,12 @@ class Publisher(unittest.TestCase):
                 self.profile.write_text(self.profile.read_text().replace(DESK, DESK + '/place_holder'))
                 self.assertEqual(post(json.dumps(body).encode()), (200, {'ok': True, 'serial': 7, 'nudged': 0}))
                 self.assertEqual(published[0]['upload_sites'], body['upload_sites'])
+                kept = self.profile.read_text()
+                for damage in (lambda: self.profile.write_text('{'), lambda: self.profile.write_text('[]'), self.profile.unlink):   # after the publish: it stays done
+                    damage()
+                    self.assertEqual(post(json.dumps(body).encode()), (200, {'ok': True, 'serial': 7, 'nudged': 0}))
+                self.profile.write_text(kept)
+                del published[1:]
                 # Refused by the announced length, before a byte of it is read: only the announcement is sent, because
                 # a client that is still sending when the refusal comes may see a broken pipe instead.
                 line = http.client.HTTPConnection('127.0.0.1', server.server_port, timeout=20)

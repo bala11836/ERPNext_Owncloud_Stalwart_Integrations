@@ -523,7 +523,8 @@ class TheDeskAndTheThinClient(unittest.TestCase):
     def test_a_sign_in_comes_back_to_the_desk_with_the_thin_clients_mark(self):
         ns = types.SimpleNamespace
         for cookies, form, want in (({'cloud_thinclient': '1'}, {}, '/place_holder?thinclient=1'), ({}, {'thinclient': '1'}, '/place_holder?thinclient=1'),
-                                    ({}, {}, '/place_holder'), ({'cloud_thinclient': '0'}, {}, '/place_holder')):
+                                    ({}, {}, '/place_holder'), ({'cloud_thinclient': '0'}, {}, '/place_holder'),
+                                    ({'cloud_thinclient': '1'}, {'thinclient': '0'}, '/place_holder?thinclient=0'), ({}, {'thinclient': '0'}, '/place_holder?thinclient=0')):
             asked = []
             fake = ns(request=ns(cookies=cookies), form_dict=form, cache=ns(set_value=lambda *a, **k: None))
             with mock.patch.object(sso, 'frappe', fake), mock.patch.object(sso, 'redirect', lambda url: None), mock.patch.object(

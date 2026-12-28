@@ -1,6 +1,7 @@
 package main
 
 import (
+	"bufio"
 	"bytes"
 	"crypto/ecdsa"
 	"crypto/ed25519"
@@ -10,6 +11,8 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"io"
+	"os"
 	"path/filepath"
 	"strings"
 	"sync"
@@ -392,5 +395,106 @@ func TestRenewalProof(t *testing.T) {
 	r.now = func() time.Time { return time.Now().Add(61 * time.Second) }
 	if _, err := r.proof(challenge); err != nil {
 		t.Error("a minute later:", err)
+	}
+}
+
+// The fault report's signature: this one form of text, for our own site, and nothing else whatever is asked.
+func TestFaultSigned(t *testing.T) {
+	const origin = testOrigin
+	store, err := openSealed(t.TempDir(), nodeFile)
+	if err != nil {
+		t.Fatal(err)
+	}
+	r := openRenewal(store, origin, noChip{})
+	sha, machine := strings.Repeat("0a", 32), strings.Repeat("ab", 16)
+	code := func(sha string) string {
+		answer, err := r.fault(sha)
+		var why *refusal
+		if !errors.As(err, &why) || answer != nil {
+			t.Fatalf("signed %q: %v", sha, answer)
+		}
+		return why.code
+	}
+	if code(sha) != "not-ready" {
+		t.Error("signed without a machine key")
+	}
+	r.node = func() string { return machine }
+	if code(sha) != "no-key" {
+		t.Error("signed before the first approval")
+	}
+	key := r.forApproval()
+	answer, err := r.fault(sha)
+	if err != nil || len(answer) != 3 || answer["machine_key"] != machine || answer["name"] != hostname() {
+		t.Fatal(answer, err)
+	}
+	signature := answer["signature"].(string)
+	if !verified(key, "pc-fault-v1\n"+origin+"\n"+sha, signature) {
+		t.Error("not the ERP's form")
+	}
+	// It is worth nothing as the other proof of this key, at another site, or for another report.
+	if signedBy(key, origin, sha, machine, hostname(), answer) || verified(key, sha, signature) || verified(key, "pc-fault-v1\nhttps://other.example.test\n"+sha, signature) ||
+		verified(key, "pc-fault-v1\n"+origin+"\n"+strings.Repeat("0b", 32), signature) {
+		t.Error("good for something else")
+	}
+	r.now = func() time.Time { return time.Now().Add(61 * time.Second) }
+	for _, bad := range []string{"", "0a", strings.ToUpper(sha), sha + "\n", "\n" + sha, sha + "00", sha[:63] + "g", "wc-renew-v1\n" + origin + "\n" + sha,
+		"pc-fault-v1\n" + origin + "\n" + sha, "sign this", strings.Repeat("\x00", 64)} {
+		if code(bad) != "bad-request" {
+			t.Errorf("signed %q", bad)
+		}
+	}
+	for range faultsPerMin {
+		if _, err := r.fault(sha); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if code(sha) != "too-many" {
+		t.Error("no limit")
+	}
+	if _, err := r.proof(sha); err != nil {
+		t.Error("the renewal waits for the reports:", err)
+	}
+}
+
+// Only the app can ask, with a digest; what else it says is not signed, and the helper that pages reach through the app has no such call.
+func TestFaultSignedOverTheApp(t *testing.T) {
+	read, write := io.Pipe()
+	defer read.Close()
+	a, lines := newApp(write), bufio.NewScanner(read)
+	next := func() map[string]any {
+		t.Helper()
+		if !lines.Scan() {
+			t.Fatal("no answer")
+		}
+		var m map[string]any
+		if json.Unmarshal(lines.Bytes(), &m) != nil {
+			t.Fatal(lines.Text())
+		}
+		return m
+	}
+	a.line([]byte(`{"t":"fault_sign","seq":1,"sha256":"x"}`)) // before it is ready: no answer, and nothing breaks
+	var asked []string
+	a.fault = func(sha string) (map[string]any, error) {
+		asked = append(asked, sha)
+		if sha != "good" {
+			return nil, errChip
+		}
+		return map[string]any{"machine_key": "m", "name": "n", "signature": "s"}, nil
+	}
+	a.line([]byte(`{"t":"fault_sign","seq":2,"sha256":"good","text":"sign this","origin":"https://other.example.test"}`))
+	if m := next(); m["t"] != "fault_signed" || m["seq"] != 2.0 || m["signature"] != "s" || m["machine_key"] != "m" || len(m) != 5 {
+		t.Error(m)
+	}
+	a.line([]byte(`{"t":"fault_sign","seq":3,"text":"sign this"}`))
+	if m := next(); m["seq"] != 3.0 || m["signature"] != "" {
+		t.Error(m)
+	}
+	a.line([]byte(`{"t":"fault_sign","seq":4,"sha256":["good"]}`)) // damaged: ignored
+	if len(asked) != 2 || asked[1] != "" {
+		t.Error(asked)
+	}
+	helper, err := os.ReadFile("helper.go")
+	if err != nil || bytes.Contains(helper, []byte(".fault(")) {
+		t.Error("the helper has a call for it", err)
 	}
 }

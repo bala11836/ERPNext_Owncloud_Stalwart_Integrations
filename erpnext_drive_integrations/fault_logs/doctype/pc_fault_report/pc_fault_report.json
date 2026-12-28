@@ -1,0 +1,147 @@
+{
+ "doctype": "DocType",
+ "name": "PC Fault Report",
+ "module": "Fault Logs",
+ "engine": "InnoDB",
+ "creation": "2026-12-28 21:00:00.000000",
+ "modified": "2026-12-28 21:00:00.000000",
+ "modified_by": "Administrator",
+ "owner": "Administrator",
+ "sort_field": "modified",
+ "sort_order": "DESC",
+ "states": [],
+ "autoname": "field:report_id",
+ "naming_rule": "By fieldname",
+ "track_changes": 0,
+ "in_create": 1,
+ "description": "A fault report of a thin client or Windows client: codes, numbers, times and cleaned technical lines, no person. Deleted after fault_keep_days (Phone App Settings).",
+ "field_order": [
+  "report_id",
+  "problem",
+  "client",
+  "pc",
+  "version",
+  "fault_kind",
+  "part",
+  "mode",
+  "fault_at",
+  "received_at",
+  "again",
+  "up_s",
+  "memory",
+  "log",
+  "tech"
+ ],
+ "fields": [
+  {
+   "fieldname": "report_id",
+   "fieldtype": "Data",
+   "label": "Report ID",
+   "read_only": 1,
+   "unique": 1,
+   "reqd": 1,
+   "length": 32
+  },
+  {
+   "fieldname": "problem",
+   "fieldtype": "Data",
+   "label": "Problem",
+   "read_only": 1,
+   "search_index": 1,
+   "in_list_view": 1
+  },
+  {
+   "fieldname": "client",
+   "fieldtype": "Select",
+   "label": "Client",
+   "read_only": 1,
+   "options": "thin\nwindows",
+   "in_list_view": 1
+  },
+  {
+   "fieldname": "pc",
+   "fieldtype": "Data",
+   "label": "PC",
+   "read_only": 1,
+   "in_list_view": 1
+  },
+  {
+   "fieldname": "version",
+   "fieldtype": "Data",
+   "label": "Version",
+   "read_only": 1,
+   "in_list_view": 1
+  },
+  {
+   "fieldname": "fault_kind",
+   "fieldtype": "Data",
+   "label": "Fault",
+   "read_only": 1,
+   "in_list_view": 1,
+   "search_index": 1
+  },
+  {
+   "fieldname": "part",
+   "fieldtype": "Data",
+   "label": "Part",
+   "read_only": 1
+  },
+  {
+   "fieldname": "mode",
+   "fieldtype": "Data",
+   "label": "Mode",
+   "read_only": 1
+  },
+  {
+   "fieldname": "fault_at",
+   "fieldtype": "Datetime",
+   "label": "Time of the fault",
+   "read_only": 1
+  },
+  {
+   "fieldname": "received_at",
+   "fieldtype": "Datetime",
+   "label": "Received",
+   "read_only": 1,
+   "search_index": 1
+  },
+  {
+   "fieldname": "again",
+   "fieldtype": "Int",
+   "label": "Came again",
+   "read_only": 1
+  },
+  {
+   "fieldname": "up_s",
+   "fieldtype": "Int",
+   "label": "Seconds since the start",
+   "read_only": 1
+  },
+  {
+   "fieldname": "memory",
+   "fieldtype": "Small Text",
+   "label": "Memory",
+   "read_only": 1
+  },
+  {
+   "fieldname": "log",
+   "fieldtype": "Long Text",
+   "label": "Events before",
+   "read_only": 1
+  },
+  {
+   "fieldname": "tech",
+   "fieldtype": "Long Text",
+   "label": "Technical lines",
+   "read_only": 1
+  }
+ ],
+ "permissions": [
+  {
+   "role": "System Manager",
+   "read": 1,
+   "delete": 1,
+   "report": 1
+  }
+ ]
+}

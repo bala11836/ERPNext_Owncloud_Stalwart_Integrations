@@ -49,7 +49,7 @@ _ALWAYS = {"personal": "erpnext_drive_integrations.custom_hr.personal_hooks",
            # P398: the owner and the administrators. Last of these: its check of the caller runs after every hook that signs
            # one in (the phone app's token, the send-only token of presence_hooks).
            "owner": "erpnext_drive_integrations.custom_hr.owner_hooks"}
-for _feature in ("portal", "custom_hr", "onboarding", "drive_store", "chat_rooms", "mobile_push", "notifications", "team_tasks", "admin_alerts", "thinclient_sessions", "phone_app", "file_links", "file_archive", "outside_chat", "support_help", "personal", "pay", "presence", "api_keys", "admin_record", "owner"):
+for _feature in ("portal", "custom_hr", "onboarding", "drive_store", "chat_rooms", "mobile_push", "notifications", "team_tasks", "admin_alerts", "thinclient_sessions", "phone_app", "file_links", "file_archive", "outside_chat", "support_help", "fault_logs", "personal", "pay", "presence", "api_keys", "admin_record", "owner"):
     if _feature not in _ALWAYS and not _feature_enabled(_feature, _configured):
         continue
     _fragment = import_module(_ALWAYS.get(_feature) or f"erpnext_drive_integrations.{_feature}.hooks")
@@ -86,6 +86,8 @@ before_request.insert(0, "erpnext_drive_integrations.custom_hr.ownership.quiet_l
 
 # P150: old crash reports are deleted on time even while the phone_app feature is switched off.
 scheduler_events.setdefault("daily", []).append("erpnext_drive_integrations.phone_app.crash.clean_up")
+# P198: the fault reports of our PCs, also while the feature is switched off.
+scheduler_events["daily"].append("erpnext_drive_integrations.fault_logs.service.clean_up")
 # P331: reports from phones are deleted after 14 days (and their screens while the owner has them off), even while the
 # phone_app feature is switched off. Uploads and reader calls do the same themselves.
 scheduler_events["daily"].append("erpnext_drive_integrations.phone_app.test_reports.clean_up")

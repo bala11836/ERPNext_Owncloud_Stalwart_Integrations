@@ -34,7 +34,9 @@ class App {
     this.config = start.config || { name: '', product: '', sites: [], hostNames: [], hosts: [], deskOrigin: '', desk: '', sign_in_site: '', chat_site: '', call_server: '', hasNode: false, offline_hours: 12 };
     this.data = path.join(this.root, 'data');
     this.drop = path.join(this.data, 'drop');
-    this.logger = new win.Log(this.data);
+    this.logger = new win.Log(this.data, t => this.faults.line(t));
+    this.faults.sign = sha => (this.node ? this.node.signFault(sha) : Promise.resolve(null));
+    this.faults.mode = () => (this.holds && !this.due ? 'work' : 'none');
     this.proxy = new core.ProxyRule(this.config.hostNames);
     this.hold = new core.KeyHold();
     this.switching = new core.Switching();
@@ -89,6 +91,13 @@ class App {
     this.veiled = false;      // the Desk's page may be the one of somebody who has left
   }
   log(text) { this.logger.write(text); }
+  // Which part of ours a page is, for a fault report; '' for one that we end ourselves.
+  partOf(wc) {
+    const view = v => !!v && v.webContents === wc;
+    if (view(this.desk)) return this.empties ? '' : this.state.signIn ? 'sign_in' : 'desk';
+    if (this.rights && view(this.rights.view)) return 'rights';
+    return Object.values(this.slots).some(s => view(s.view)) ? 'program' : 'browser';
+  }
 
   // ---- the window ----------------------------------------------------------------------------------------------------
 
@@ -565,7 +574,10 @@ class App {
     // No way round a wrong certificate, and no certificate of the PC goes to a site.
     app.on('certificate-error', (e, wc, address, error, cert, answer) => { e.preventDefault(); this.log(`page: certificate refused, ${error}, ${core.kindOf(this.config, address)}`); answer(false); });
     app.on('select-client-certificate', (e, wc, address, list, answer) => { e.preventDefault(); answer(); });
-    powerMonitor.on('lock-screen', () => { if (this.locks) this.locks(true); });
+    powerMonitor.on('suspend', () => this.log('window: the PC goes to sleep'));
+    powerMonitor.on('resume', () => { this.log('window: the PC woke'); this.faults.woke(); });
+    for (const what of ['display-added', 'display-removed']) screen.on(what, () => this.log('window: the screens changed'));
+    powerMonitor.on('lock-screen', () => { this.log('window: locked'); if (this.locks) this.locks(true); });
   }
 
   tellPage(slot) { if (slot.ready && lives(slot.view)) slot.view.webContents.send('wc', 'state', slot.state); }
@@ -801,6 +813,7 @@ class App {
     clearTimeout(this.settling);
     this.holds = true;
     if (!this.incomplete) win.markIn(this.data);
+    this.log('sign-in: somebody is in');
     // What the version on CEF kept, its sign-in too. Only now: until this one works, that one is the way back.
     if (!this.oldGone) fs.rm(path.join(this.data, 'profile'), { recursive: true, force: true, maxRetries: 3 }, e => { if (e) this.log(`files: the old profile stays, ${e.code}`); });
     this.oldGone = true;
@@ -1120,7 +1133,7 @@ class App {
   // The question the engine would ask when a page wants to stay; its answer is needed at once, so it is Windows' own box.
   askLeave() {
     const names = this.state.unsaved.join(', ') || this.config.name;
-    return dialog.showMessageBoxSync(this.window, { type: 'none', title: this.config.name, message: `You have unsaved work in ${names}. If you close now, it will be lost.`, buttons: ['Keep working', 'Close anyway'], defaultId: 0, cancelId: 0, noLink: true }) === 1;
+    return this.faults.holds(() => dialog.showMessageBoxSync(this.window, { type: 'none', title: this.config.name, message: `You have unsaved work in ${names}. If you close now, it will be lost.`, buttons: ['Keep working', 'Close anyway'], defaultId: 0, cancelId: 0, noLink: true })) === 1;
   }
 
   started() { this.block.clear(); this.copies(); this.state.unsaved = []; this.state.chatsGo = false; this.chats.clear(); this.requests.newPage(); if (this.outside) { this.outside.hide(); this.rights.show(false); } this.closeFind(); }
@@ -1145,7 +1158,7 @@ class App {
     Object.assign(s, { deskTrying: false, deskLoaded: true, deskEver: true, deskFailed: false, retries: 0 });
     this.proxy.accepted();
     s.signInFailed = core.signInFailed(this.config, address, status);
-    if (s.signInFailed) this.log('page: the sign-in failed, ' + status);
+    if (s.signInFailed) { this.log('page: the sign-in failed, ' + status); this.faults.happened('sign_in_failed', 'sign_in'); }
     this.refresh();
   }
   loadFailed(code, address) {
@@ -1488,6 +1501,7 @@ class App {
         if (this.question.open || s.on) this.tellDesk('support', { type: 'ended', reason: 'lost' });
         this.question.clear();
         s.on = null;
+        this.faults.happened('helper_crashed', 'node');
         if (!s.lostAt) s.lostAt = up();
         this.refresh();
         setTimeout(() => { if (!s.ending) this.startNode(); }, seconds * 1000);
@@ -1503,7 +1517,9 @@ class App {
       this.log(`node: ${line.state}${line.state !== 'needs_approval' && /^[a-z_]{1,40}$/.test(line.code) ? ' ' + line.code : ''}`);
       s.needsApproval = line.state === 'needs_approval';
       s.code = s.needsApproval ? line.code : '';
+      if (s.connected && line.state !== 'connected') this.faults.dropped();
       s.connected = line.state === 'connected';
+      if (s.connected) this.faults.soon();
       if (s.connected) s.lostAt = s.retryAt = 0; else if (!s.lostAt) s.lostAt = up();
       if (s.connected && s.open && !s.deskLoaded && !s.deskTrying && !this.stopped) this.loadDesk();
     } else if (line.t === 'support_ask') {
@@ -1577,6 +1593,7 @@ class App {
   readUpdateFiles() {
     const s = this.state;
     if (s.ending) return;
+    this.faults.updater(this.file_('update-status.json'));
     const old = this.file_('too-old.json'), pause = fs.existsSync(path.join(this.root, 'paused.json')), tooOld = !!old && core.isTooOld(old, this.version, win.today()), version = core.readyVersion(this.file_('update-ready.json') || '', this.version);
     if (version !== s.ready) { s.ready = version; if (version) this.tellDesk('update', { version }); }
     // A pause that comes in the middle of the work asks about what is not saved first, and again at every look at the files. After 30
@@ -1613,7 +1630,7 @@ class App {
     if (tried && tried.good === good) return;
     if (!win.writeWhole(this.pauseFile, core.pauseTry.write({ good, until: this.away ? String(Math.floor(Date.now() / 1000) + core.STARTS_AWAY_SECONDS) : '' }))) { this.log('update: the try could not be kept, so there is none'); return; }
     this.log('update: installs while paused');
-    this.apply(() => { this.log('update: did not work'); this.forgetAway(); });
+    this.apply(() => { this.log('update: did not work'); this.faults.happened('update_failed', 'update'); this.forgetAway(); });
   }
   // It says no within a moment (nothing ready, a damaged file); otherwise it is waiting for us to end.
   apply(failed) {
@@ -1640,7 +1657,7 @@ class App {
     if (s.updateState === 'working' && !ready) return;
     s.updateState = 'working';
     this.refresh();
-    const failed = () => { this.log('update: did not work'); s.updateState = 'failed'; this.refresh(); };
+    const failed = () => { this.log('update: did not work'); this.faults.happened('update_failed', 'update'); s.updateState = 'failed'; this.refresh(); };
     if (ready) return this.apply(failed);
     win.runQuietly(this.updater, ['check'], () => { this.readUpdateFiles(); if (s.ready) this.update(true); else failed(); });
   }
@@ -1663,6 +1680,7 @@ class App {
     this.pageGone();
     s.ending = true;
     this.log('window: ends');
+    this.faults.ends();
     clearInterval(this.timer);
     const late = setTimeout(() => { this.log('window: the engine took too long to end'); app.exit(0); }, 8000);
     this.offline.clear();

@@ -462,6 +462,13 @@ SETTINGS = (
     # Owner, 27 December 2026: a numbered problem nobody took within an hour is told again, once (admin_alerts/problems.py).
     Setting('problem_remind_minutes', 60, 'number', 'Minutes before a problem nobody took is told to the administrators again',
             'once; a problem is a fault with a number of its own, such as HELP-4', 10, 1440, phone=False),
+    # P198 (owner, 28 December 2026: "send logs automatically when something unusual happens"): fault_logs/service.py.
+    Setting('fault_keep_days', 30, 'number', "Days the log of a PC's fault is kept",
+            'its problem stays in the alerts', 7, 90, phone=False),
+    Setting('fault_serious_pcs', 3, 'number', 'PCs with the same fault that make it serious',
+            'within an hour, for a failed update within a day; the administrators get a mail at once', 2, 50, phone=False),
+    Setting('fault_serious_times', 3, 'number', "Times one PC's screen may freeze in a day before it is serious",
+            'the administrators get a mail at once', 2, 50, phone=False),
     Setting('windows_client_name', 'ERP Desktop', 'text', 'Name of the Windows client',
             'as `name` in its config.json; shown on the page for its updates', pattern=SHOWN_NAME, phone=False),
 )

@@ -103,6 +103,56 @@ def raise_problem(application, what, code, person, title, about=None):
         return None
 
 
+def _write_fault(application, what, code, tell, page):
+    series, now = SERIES.format(application), _now()
+    fault = f'{application}:{what}:{code}'
+    _hold(series)
+    row = frappe.db.get_value(api.DOCTYPE, {'fault': fault, 'status': 'Open'}, ['name', 'problem', 'repeat_count', 'mailed_state'],
+                              as_dict=True, for_update=True)
+    earlier = [] if row else frappe.get_all(api.DOCTYPE, filters={'fault': fault}, pluck='problem', order_by='resolved_at desc', limit=1)
+    number = row['problem'] if row else f'{application}-{_next(series)}'
+    said = tell(number)
+    mail = said['severity'] == 'critical' and (not row or row['mailed_state'] != 'open')
+    values = {'title': f"Problem {number}: {said['title']}"[:140], 'detail': said['detail'], 'last_seen': now}
+    if mail:
+        values.update(severity='critical', mailed_state='open', last_mailed=now, _seen=None)
+    if row:           # once serious it stays so until it is solved; one mail for each number
+        frappe.db.set_value(api.DOCTYPE, row['name'], {**values, 'repeat_count': (row['repeat_count'] or 0) + 1}, update_modified=False)
+        name = row['name']
+    else:
+        name = frappe.get_doc({
+            'severity': 'warning', **{k: v for k, v in values.items() if k != '_seen'}, 'doctype': api.DOCTYPE, 'alert_key': f'problem:{number}',
+            'source': application, 'status': 'Open', 'link': page + number, 'first_seen': now, 'repeat_count': 1, 'problem': number, 'fault': fault,
+            'earlier': earlier[0] if earlier else None, 'people': '[]', 'waiting_since': now}).insert(ignore_permissions=True).name
+    if mail:
+        api.notify(frappe.get_doc(api.DOCTYPE, name))
+    return number
+
+
+def raise_fault(application, what, code, tell, page):
+    """A fault that PCs report by themselves (fault_logs): one open number for each kind, as `raise_problem`, but nobody is told when it is
+    solved. `tell(number)`, under the series' lock, keeps the report and answers {title, detail, severity}; a problem that turns critical is mailed
+    once. `page` + the number is where its log stands. None when nothing could be written; then nothing of the report was kept either."""
+    if application not in APPLICATIONS:
+        raise ValueError('no such application')
+    try:
+        if not api.enabled():
+            return None
+        frappe.db.savepoint('pc_fault')
+    except Exception as error:  # noqa: BLE001
+        frappe.log_error(title='A fault of a PC could not be kept', message=type(error).__name__)
+        return None
+    try:
+        return _write_fault(application, what, code, tell, page)
+    except Exception as error:  # noqa: BLE001 - the PC sends it again
+        try:
+            frappe.db.rollback(save_point='pc_fault')
+        except Exception:  # noqa: BLE001 - a deadlock already took the whole transaction back
+            frappe.db.rollback()
+        frappe.log_error(title='A fault of a PC could not be kept', message=type(error).__name__)
+        return None
+
+
 # ---------- the Desk's report ----------
 
 def _too_many(user):

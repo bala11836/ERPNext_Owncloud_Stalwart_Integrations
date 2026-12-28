@@ -4,6 +4,19 @@ What we decided and why, for anyone building a similar setup from scratch.
 Newest first. Each entry: **decision**, **why**, and where it lives. The
 discussion that led to a decision is not repeated here.
 
+### Thin clients and Windows PCs report their faults by themselves (owner, 28 December 2026, P198)
+
+- **Decided (owner):** "build a feature for tc and wc to send logs automatically when something unusual happens. also build a mechanism they're
+  analyzed and sent for admin review".
+- **What goes** (design): codes, numbers and cleaned technical lines; never a text, address, file name or person's name. From Guest only that it hung.
+- **What the ERP does** (design): one numbered problem for each kind of fault, and an alert to the administrators when it is serious: three PCs in an
+  hour, for a failed update in a day, or one PC whose screen freezes three times in a day. Logs stay 30 days (a setting, 7 to 90); number, kind, PC and time 400 days.
+- **The client asks its pages itself** whether they answer: the browser engine's own notice does not come for them.
+- **Alternative:** reading the logs on a PC when somebody complains: too late, and it needs a way into the PC.
+- **State:** server and Windows client built; the thin client's part is not. On no site yet. The administrators' words are not agreed.
+- **Where:** guide `docs/guides/fault-logs.md`; `erpnext_drive_integrations/fault_logs/`; `integrations/desktop-client/CONTRACT.md`, section 23; switch
+  `cloud_features.fault_logs`.
+
 ### Sign in with the passkey at once, without typing the mail address (owner, 28 December 2026, P28, P198)
 
 - **Decided (owner):** "A it is": the sign-in page asks for the passkey by itself, with the QR code for the phone. "Use email instead" stays for whoever

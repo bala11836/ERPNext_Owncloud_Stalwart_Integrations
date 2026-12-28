@@ -4,6 +4,41 @@ What we decided and why, for anyone building a similar setup from scratch.
 Newest first. Each entry: **decision**, **why**, and where it lives. The
 discussion that led to a decision is not repeated here.
 
+### Thin clients: "Guest" instead of "Personal", and it keeps what a person does there (owner, 28 December 2026, P236)
+
+- **The name (owner):** "ok, lets call this 'guest' instead of 'personal'". On every screen; the code, the record and the role keep the old word.
+- **It keeps things, only for that person, on that PC.** Replaces "nothing saved, memory only" of 13 December 2026. The box is a locked file on the
+  thin client; its key is only at the server and is given for one session. Not kept: beside Windows, without room, at a site where it is
+  switched off. Alternatives: boxes on our server (they follow the person, but we would hold private logins); remembering logins without a
+  lock (whoever has the stick has them).
+- **Who gets the key** (design): the person, after a passkey sign-in made anew for this Guest session, through the thin clients' gate, at an approved
+  thin client that proves itself. One sign-in, one key. The box belongs to the machine, not to its name.
+- **What deletes it:** "Start fresh"; the person has left (the record says Left) or the account is deleted; 90 days without use (owner); an administrator. A switched-off
+  account, a leaving date alone or a renamed account deletes nothing, and what the server does not know is never "delete": a server put back from a backup would otherwise empty every PC.
+- **Outside the ERP's database** (design): Frappe's `get_password` shows a System Manager any stored password, so the keys are encrypted in the sign-in registry.
+- **Open:** what happens with a passkey the box does not know; whether only PCs with a TPM keep things (a switch, off). Limits: the guide, section 5.
+- **State:** the server's side is built; the sign-in's claim and the new sign-in were tried on a throwaway authentik of our release. Not tried: the thin
+  client's side, our own site. The words of the settings
+  are not agreed.
+- **Where:** guide `docs/guides/thin-client-personal.md`, 4 and 5; SOP `docs/sop/thin-client-personal.md`; code `thinclient_sessions/guest_box.py`,
+  `portal/sso.py` (`guest_signin`), `integrations/authentik/login-claim/`; tests `tests/test_guest_box.py`.
+
+### Thin clients: Guest without a time limit in free time (owner, 28 December 2026, P236)
+
+- **Decided (owner):** "let admin give unrestricted usage of personal session during sundays and evening hours after office / build it as a
+  configurable choices". Per company or site: "Limit Guest to free time" (off at the start: open all day, as now), the office hours
+  (9:00 to 18:00), the days open all day (Sunday), and also on the company's holidays (on, from its Holiday List in ERPNext).
+- **What it adds to 13 December 2026:** then an administrator wrote each restricted window with its days by hand. Now the free time is
+  chosen, holidays included. Nothing of 13 December is replaced: short sessions in office hours, the five-minute warning and the wipe when
+  they begin, the site before the company, the block list, the sealed network and the wipe when idle.
+- **One rule underneath** (design): a row makes the same windows as restricted hours, so rows that exist go on unchanged and the thin client's
+  answers keep their form; no new stick. Rows of both kinds for one name add up. Alternative: turn the old rows into new ones; dropped,
+  because a row may hold several windows a day.
+- **Holidays** (design): the list assigned to the company in Frappe HR, else the Company's default list; full days only. Missing or ended: ordinary
+  days, and the settings page says so, without an alert.
+- **Where:** guide `docs/guides/thin-client-personal.md`, 4 and 5; SOP `docs/sop/thin-client-personal.md`, 2; code `thinclient_sessions/rules.py`
+  (`office_windows`, `windows_for`), `free_time.py`; tests `tests/test_thinclient_sessions.py` (`FreeTime`, `CompanyHolidays`).
+
 ### People from outside read chosen projects, for a time, in a browser (owner, 28 December 2026, P409)
 
 - **Reading only, for a period and for chosen projects** (owner: "we may have to give 'read-only' access for specific 'period' and for specific 'projects'"; "we cant' have them install mobile app and install a key on their phones"; "we may
@@ -267,6 +302,14 @@ Repairs inside what the owner had already decided ("24 hour wait", "the old phon
   takes the mail address first and the kept sign-in name only when no account has that address.
 - **Where:** `custom_hr/owner_recovery.py`, `custom_hr/ownership.py`, `custom_hr/signin_service.py`, `custom_hr/API.md`; guide
   `docs/guides/owner-and-administrators.md`. AI-assisted by Claude Code.
+
+### An administrator lets a blocked person in again from the key phone (owner, 28 December 2026, P411)
+
+An administrator, never the person themselves, lets a blocked person in again from the key phone, with a reason and only with signal. Only the blocks
+that were shown end; a newer one stays. HR's suspension stays. When the sign-in service does not answer, the block stands. While a block stands, a job
+every five minutes keeps the key suspended. The command on the server stays as the last way.
+
+**Replaces:** letting somebody in again only by a command on the server. Guide: `docs/guides/device-and-presence.md`; steps: `docs/sop/block-a-person-now.md`.
 
 ### Tabs for ERP pages, chat projects and rooms, and mailboxes (owner, 22 and 28 December 2026, P369 steps 3 to 5)
 

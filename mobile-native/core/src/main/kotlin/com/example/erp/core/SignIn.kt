@@ -543,6 +543,8 @@ object SignIn {
         "0782269b987a",
         // 27 Dec 2026 (additive): fa5cc7eaf751, the two above joined (P390 with P398); no call of the app changed.
         "fa5cc7eaf751",
+        // 28 Dec 2026 (additive): 21a43dea1f24, `person_block_state` and `person_unblock` for the admin's phone; no call of the app changed.
+        "21a43dea1f24",
     )
 
     private val encoder = Base64.getUrlEncoder().withoutPadding()

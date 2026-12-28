@@ -18,6 +18,7 @@ from pathlib import Path
 from unittest import mock
 from urllib.parse import parse_qs, quote, urlencode, urlsplit
 
+import jwt
 from cryptography.hazmat.primitives import hashes, serialization
 from cryptography.hazmat.primitives.asymmetric import ec
 from django.conf import settings
@@ -489,6 +490,48 @@ def everything():
     tab.open(state='5', later=3600, max_age=600)
     tab.email().on(ben.username, bens)
     check(tab.who() == ben.username and tab.code, f'without anybody=1 another person gets in with the name {tab.told()}')
+
+    # ---------- Guest on a thin client, and the claim it needs (login-claim) ----------
+    claim = {'__name__': 'login_claim'}
+    exec(compile(Path('/login-claim/login_claim.py').read_text(), 'login_claim.py', 'exec'), claim)
+    claims, both = {'expect_base_url': BASE, 'providers': ['page-erp'], 'login_flows': [OLD]}, [OLD, NEW]
+    claim_receipt = Path(tempfile.mkdtemp()) / 'claim.json'
+
+    def token(tab):
+        answer = tab.web.post('/application/o/token/', {'grant_type': 'authorization_code', 'code': tab.code, 'redirect_uri': BACK, 'client_id': provider.client_id,
+                                                        'client_secret': provider.client_secret})
+        return jwt.decode(answer.json()['id_token'], options={'verify_signature': False})
+
+    def guest(tab, way):
+        tab.keys = 0
+        tab.open(state='guest', prompt='login', anybody=1)          # the address of start_signin?guest=1
+        return tab.on(key=bens) if way == NEW else tab.email().on(ben.username, bens)
+    claim['apply'](claims, claim_receipt)
+    check('unformat_login' not in token(guest(Tab(), NEW)) and token(guest(Tab(), OLD)).get('unformat_login') == 'passkey',
+          'the claim that names only the old flow is silent about the new page: Guest would keep nothing')
+    check(any('names ' + OLD in line for line in module['check'](profile)), 'and check says so')
+    module['switch_off'](profile)
+    try:
+        module['switch_on'](profile)
+        stopped = ''
+    except RuntimeError as error:
+        stopped = str(error)
+    check('unformat-login-claim' in stopped, f'and nobody is sent to the page before it is put right ({stopped[:160]})')
+    claim['apply']({**claims, 'login_flows': both}, claim_receipt)
+    check(claim['check']({**claims, 'login_flows': both}) == [] and module['check'](profile) == [], 'with both flows named both tools are content')
+    module['switch_on'](profile)
+    number = hashlib.sha256(('unformat-passkey-v1:' + b64(bens.id)).encode()).hexdigest()
+    for way in (NEW, OLD):
+        for case, tab in (('nobody signed in', Tab()), ('somebody else signed in a moment ago', Tab().open().on(key=key)), ('the same person signed in a moment ago', Tab().open().on(key=bens))):
+            since = int(timezone.now().timestamp())
+            guest(tab, way)
+            got = token(tab) if tab.code else {}
+            check(tab.keys == 1 and tab.who() == ben.username and got.get('unformat_login') == 'passkey' and got.get('unformat_passkey') == number and got['auth_time'] >= since,
+                  f'Guest, {way}, {case}: one question, the claim, which passkey, the new time {tab.told()}')
+    claim['apply'](claims, claim_receipt)                          # the way back: the claim first, then the page
+    check(claim['check'](claims) == [], 'the claim names only the old flow again')
+    claim['rollback'](claim_receipt)
+    check(module['check'](profile) == [], 'without the claim nothing of it is left')
 
     # ---------- the phone app and the outside readers ----------
     phone = Tab(PHONE).open(state='app')

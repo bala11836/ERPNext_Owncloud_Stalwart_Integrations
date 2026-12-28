@@ -52,6 +52,8 @@ GAPS = (
                                                       'Thin Client Profile Settings.'),
     ('Thin Client Restricted Hours', 'Hours of the thin clients', 'Changes are not shown here. They are in the history '
                                                                   'of the page Thin Client Profile Settings.'),
+    ('Thin Client Office Hours', 'Hours of the thin clients', 'Changes are not shown here. They are in the history '
+                                                              'of the page Thin Client Profile Settings.'),
     ('Thin Client Web Site', 'Websites', 'Changes are not shown here. They are in the history of the page Thin Client '
                                          'Web Sites.'),
     ('Thin Client Web Address', 'Addresses of these websites', 'Changes are not shown here. They are in the history of '

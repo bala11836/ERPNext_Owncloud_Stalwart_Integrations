@@ -1172,7 +1172,7 @@
     {
       "id": "thinclient-sessions",
       "title": "Thin-client sessions and the personal profile's rules",
-      "summary": "Work and Personal on thin clients, the ERP side (P236): who may open the personal profile, where and when (company, site, role, person, hours), the signed session tickets, the session log for both profiles written by the thin clients, its retention, and the admin page with who is on Personal now and the time per person.",
+      "summary": "Work and Personal on thin clients, the ERP side (P236): who may open the personal profile, where and when (company, site, role, person, hours), the signed session tickets, the keys of what Guest keeps on a thin client, the session log for both profiles written by the thin clients, its retention, and the admin page with who is on Personal now and the time per person.",
       "readme": "erpnext_drive_integrations/thinclient_sessions/README.md",
       "paths": [
         "erpnext_drive_integrations/thinclient_sessions/**",
@@ -1183,6 +1183,8 @@
         "erpnext_drive_integrations/www/thin-client-web-sites.html",
         "erpnext_drive_integrations/www/thin_client_web_sites.py",
         "erpnext_drive_integrations/public/thin_client_sessions/**",
+        "tests/test_guest_box.py",
+        "tests/guest_box_example.json",
         "tests/test_thinclient_sessions.py",
         "tests/test_localsend_windows_client.py",
         "tests/test_thinclient_web_sites.py",
@@ -1194,6 +1196,7 @@
         "portal-sso"
       ],
       "tests": [
+        "tests/test_guest_box.py",
         "tests/test_thinclient_sessions.py",
         "tests/test_localsend_windows_client.py",
         "tests/test_thinclient_web_sites.py",
@@ -1328,6 +1331,7 @@
         "integrations/authentik/outside-reader/test_native.py",
         "tests/test_authentik_card_corners.py",
         "tests/test_login_claim.py",
+        "integrations/authentik/login-claim/test_native.py",
         "tests/test_signin_settings.py",
         "tests/test_archive_reader_signin.py",
         "tests/test_signin_text.py",

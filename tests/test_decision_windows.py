@@ -178,6 +178,7 @@ class WhichKind(unittest.TestCase):
         self.assertEqual(r.decision_kind(r.PACKAGE + 'custom_hr.api.review', r.APPROVE), 'attendance')
         self.assertEqual(r.decision_kind(r.PACKAGE + 'custom_hr.api.hr_leave_apply', r.APPROVE, 'Employee'), 'leave')
         self.assertEqual(r.decision_kind(r.PACKAGE + 'custom_hr.api.person_block', r.APPROVE), r.OTHER)
+        self.assertEqual(r.decision_kind(r.PACKAGE + 'custom_hr.api.person_unblock', r.APPROVE), r.SIGNAL_ONLY)
 
     def test_the_calls_of_hr_requests_and_the_relink_P311_after_391(self):
         most = a.resolve({**{'decision_resend_hours_' + k: m for k, _, m, _ in a.DECISION_WINDOWS},

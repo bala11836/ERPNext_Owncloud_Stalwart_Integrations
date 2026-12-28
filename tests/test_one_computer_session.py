@@ -20,7 +20,7 @@ import types
 import unittest
 from pathlib import Path
 from unittest import mock
-from urllib.parse import urlencode
+from urllib.parse import parse_qs, urlencode
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import test_presence_gates as gates  # noqa: E402  (the fake site; imported as a module so its tests run once, there)
@@ -532,6 +532,18 @@ class TheDeskAndTheThinClient(unittest.TestCase):
                 sso.start_signin()
                 self.assertEqual(asked, [want])
                 self.assertEqual(sso.signin_page(), '/login?' + urlencode({'redirect-to': want}))
+
+    def test_guest_asks_for_the_passkey_anew(self):
+        ns = types.SimpleNamespace
+        for guest, want in ((None, {'max_age': ['600'], 'anybody': ['1']}), ('1', {'prompt': ['login'], 'anybody': ['1']}), ('x', {'max_age': ['600'], 'anybody': ['1']})):
+            kept, went = {}, []
+            fake = ns(session=ns(user='Guest'), request=ns(cookies={}), form_dict={}, cache=ns(set_value=lambda key, value, expires_in_sec: kept.__setitem__(key, value)))
+            with mock.patch.object(sso, 'frappe', fake), mock.patch.object(sso, 'redirect', went.append), mock.patch.object(
+                    sso, 'get_oauth2_authorize_url', lambda provider, back: 'https://sso.example.com/authorize/?state=abc'):
+                sso.start_signin(guest)
+            asked = parse_qs(went[0].partition('?')[2])
+            self.assertEqual({key: asked[key] for key in asked if key != 'state'}, want)
+            self.assertEqual(sso.GUEST_KEY + sso.digest('abc') in kept, guest == '1', 'the time goes with this one sign-in')
 
     def test_the_helper_passes_only_the_one_note(self):
         helper = (RFS / 'usr/local/sbin/thinclient-web-helper').read_text(encoding='utf-8')

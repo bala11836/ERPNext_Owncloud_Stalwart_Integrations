@@ -110,23 +110,25 @@ class Words(unittest.TestCase):
 
 
 class TheBusinessSystem(unittest.TestCase):
-    def asked(self, user='Guest', cookies=None):
+    def asked(self, user='Guest', cookies=None, guest=None):
         gone = []
         fake = ns(session=ns(user=user), request=ns(cookies=cookies or {}), form_dict={}, cache=ns(set_value=lambda *a, **k: None))
         with mock.patch.object(sso, 'frappe', fake), mock.patch.object(sso, 'redirect', gone.append), mock.patch.object(
                 sso, 'get_oauth2_authorize_url', lambda provider, back: 'https://sso.example.com/authorize/?state=abc'):
-            sso.start_signin()
+            sso.start_signin(guest)
         return {k: v[0] for k, v in parse_qs(urlsplit(gone[0]).query).items()}
 
     def test_what_the_page_is_told(self):
         self.assertEqual(self.asked(), {'state': 'abc', 'max_age': '600', 'anybody': '1'})
         self.assertEqual(self.asked('ann@example.com'), {'state': 'abc', 'max_age': '600'}, 'asked again on purpose: the same person')
+        self.assertEqual(self.asked(guest='1'), {'state': 'abc', 'prompt': 'login', 'anybody': '1'}, 'Guest on a thin client: the passkey anew')
         self.assertEqual(self.asked(cookies={sso.BY_NAME_COOKIE: '1'})['way'], 'email')
         self.assertNotIn('way', self.asked(cookies={sso.BY_NAME_COOKIE: '<x>'}))
 
     def test_a_page_that_stood_open_starts_once_more_and_not_in_circles(self):
-        def callback(user='Guest', cookies=None):
-            fake = ns(session=ns(user=user), request=ns(cookies=cookies or {}, path='/x', args={}), flags={}, AuthenticationError=PermissionError, conf={})
+        def callback(user='Guest', cookies=None, guest=None):
+            cache = ns(get_value=lambda key: guest if key == sso.GUEST_KEY + sso.digest('s') else None)
+            fake = ns(session=ns(user=user), request=ns(cookies=cookies or {}, path='/x', args={}), cache=cache, flags={}, AuthenticationError=PermissionError, conf={})
             with mock.patch.object(sso, 'frappe', fake), mock.patch.object(sso, 'consume_oauth_state', return_value=None), mock.patch.object(
                     sso, 'cookie') as kept, mock.patch.object(sso, 'redirect', side_effect=Gone) as gone, mock.patch.object(sso, 'enabled', return_value=True), mock.patch.object(sso, 'is_callback', return_value=True):
                 try:
@@ -137,6 +139,7 @@ class TheBusinessSystem(unittest.TestCase):
                 except PermissionError:
                     return 'refused'
         self.assertEqual(callback(), sso.START)
+        self.assertEqual(callback(guest=1), sso.START + '?guest=1', 'Guest stays Guest')
         self.assertEqual(callback(cookies={sso.AGAIN_COOKIE: '1'}), 'refused')
         self.assertEqual(callback(user='ann@example.com'), 'refused')
 

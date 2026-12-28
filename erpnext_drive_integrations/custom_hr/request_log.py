@@ -381,9 +381,10 @@ def once(method, request_id, action, reference=None, reference_doctype=None, con
 
 
 def _tell_undone(person):
-    """The admin alert of a block the database undid, and the block's mark. The one commit of a call that keeps its ID, only right after
-    the rollback of all it did: nothing else is kept with it, and the refusal that follows rolls nothing of it back. It
-    never stops that refusal. Named here and not by `api.person_block`: that function is part of the apps' contract."""
+    """The admin alert of a block the database undid, and the block's mark. It commits only right after
+    the rollback of all the call did: nothing else is kept with it, and the refusal that follows rolls nothing of it back. It
+    never stops that refusal. One other call that keeps its ID commits, in the same place: `admin_tools._close_again`, after the rollback
+    of a `person_unblock`, which Frappe itself runs there. Named here and not by `api.person_block`: that function is part of the apps' contract."""
     try:
         from erpnext_drive_integrations.custom_hr import admin_tools
         admin_tools.tell_unfinished(person)

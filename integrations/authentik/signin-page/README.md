@@ -25,7 +25,7 @@ on 28 December 2026 ("A it is"), and took two lines off every page of the sign-i
 - **Outside readers:** the business system marks their browser at the first sign-in (`way=email`), and "sign in" there opens the page with the name. In a browser without the mark
   they see the QR; the rules behind it are the same as behind the name.
 - **A page that stood open:** authentik keeps it for a day. After that the first scan brings a new question, the second one signs in. The business system
-  starts a sign-in once more by itself when its own ten minutes are over.
+  starts a sign-in once more by itself when its own ten minutes are over; Guest on a thin client stays Guest then, and is asked for the passkey once more.
 
 ## The private profile
 
@@ -55,15 +55,23 @@ plan(profile)                        # "problems" must be empty; "after" names t
 apply(profile, '/path/receipt.json') # nobody is sent there yet; the two lines go at once
 ```
 
-1. Install the business system's part (`portal/sso.py`) first or together: without it a held login keeps the page to that person.
-2. `plan`, `apply`.
-3. The other tools again, each with its own `plan`, `apply` and `check`: `login-claim` with **both** flows in `login_flows`, `browser-block`, `thinclient-only`,
-   `outside-reader`, the rule about the phones' keys, and the fingerprint of `full-rights`. Then `check(profile)` here must be `[]`.
-4. Try it alone: open `https://<sign-in service>/if/flow/cloud-signin/` in a private window and sign in with a phone.
-5. `switch_on(profile)`: everybody's sign-in starts there.
-6. In a browser: sign in by QR; close the QR window, "Show QR"; "Use email instead"; the phone app signs out and in; an outside reader signs in.
+The business system's part (`portal/sso.py`) goes first or together: without it a held login keeps the page to that person. Then, in this order:
 
-**The way back:** `switch_off(profile)` puts the old page back at once. `rollback('/path/receipt.json')` does that and removes everything made here.
+| Step | Do | It is right when | The way back |
+| --- | --- | --- | --- |
+| 1. The rules for the phones' keys (`app-keys`) | nothing new to install; run its `check` | no way in without its rules, each policy current | its own `rollback` with its own receipt |
+| 2. The claim (`login-claim`) | `apply` with today's flow in `login_flows` | its `check` is `[]`; a sign-in has the claim | its `rollback` |
+| 3. This page, nobody sent there yet | `plan`, `apply` | `check` names at most other tools ("run its own tool with both") | `rollback` |
+| 4. The claim again | `apply` with **both** flows, `["cloud-passkey-login", "cloud-signin"]`: only now does the new one exist. Without it Guest on a thin client keeps nothing | its `check` is `[]` | `apply` with today's flow only |
+| 5. The other tools again | `app-keys`, `browser-block`, `thinclient-only`, `outside-reader`, the fingerprint of `full-rights` | each one's `check`; `app-keys` names `cloud-signin` as gated; then `check(profile)` here is `[]` | each its own |
+| 6. Try it alone | `https://<sign-in service>/if/flow/cloud-signin/` in a private window, with a phone | signed in | close it |
+| 7. Everybody | `switch_on(profile)`; it refuses while step 4 or 5 is open | `check(profile)` is `[]` | `switch_off(profile)`: the old page at once |
+
+Then in a browser: sign in by QR; close the QR window, "Show QR"; "Use email instead"; the phone app signs out and in; an outside reader signs in; Guest on a thin
+client asks for the passkey once.
+
+**All the way back, in this order:** `switch_off(profile)`; the claim with today's flow only; `rollback('/path/receipt.json')`, which removes everything made here; then the
+`check` of `app-keys` and of the claim. The claim's own `check` stops while it names a flow that is gone.
 
 After every change of the old flow or its policies: `check(profile)`, and `apply` again when it names a difference. Until then the new flow has the guards of before.
 The tool refuses when the old flow has a step before the name, or beside the name, the passkey or the login; a rule on the name or the login step itself; or an end date

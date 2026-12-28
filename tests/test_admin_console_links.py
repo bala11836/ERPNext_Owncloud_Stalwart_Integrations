@@ -57,7 +57,7 @@ class EveryTarget(unittest.TestCase):
         self.assertEqual(found, {'/api/method/', SIGN_IN, '/admin-computer#'})
         self.assertTrue(page_module('/admin-computer'))
         sso = (APP / 'portal/sso.py').read_text(encoding='utf-8')
-        self.assertRegex(sso, r'@frappe\.whitelist\(allow_guest=True, methods=\["GET"\]\)\ndef start_signin\(\)')
+        self.assertRegex(sso, r'@frappe\.whitelist\(allow_guest=True, methods=\["GET"\]\)\ndef start_signin\(guest=None\)')
 
     def test_the_admin_board_leads_to_the_console(self):
         from erpnext_drive_integrations.admin_board import rules

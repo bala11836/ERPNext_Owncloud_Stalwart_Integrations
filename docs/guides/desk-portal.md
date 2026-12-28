@@ -648,7 +648,7 @@ and is put before what stands in the box by then: plain text, 100 characters at 
 The thin client sends it once for each box its `commands` opened, also empty; a second one is ignored. Until it has come, an Enter waits for it and then runs the first
 hit for the whole text. That wait ends once, 500 ms after the first Enter: the Enter that waited does nothing, the box stays open, and the next Enter counts at once, because the text may
 never come. If the choice was moved before the text came, the search starts anew on the first line and an Enter
-pressed before is dropped. A click does not wait. The window holds a picture of the box, names as text, and
+pressed before is dropped; Enter then does nothing for another 500 ms, unless an arrow or a letter comes first. A click does not wait. The window holds a picture of the box, names as text, and
 no script; it is given no way back to the Desk. A key or a click there is done to the same line of the box in the page, and to nothing else. It ends with the box (`on:false`),
 and when the thin client closes it, that is cancel. A quick press opens none. While a helper sees the screen it is not used. Code: `layThin`, `smallDraw`; test: `SmallWindow` in
 `tests/test_desk_over_web.py`, with a stand-in for the thin client.

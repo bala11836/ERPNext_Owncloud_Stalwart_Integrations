@@ -632,6 +632,30 @@ if(click){for(const e of[new PointerEvent('pointerdown',o),new MouseEvent('click
             page.evaluate(self.TYPED, '')
             self.assertEqual(self.ran(page), ([], True), after)
 
+    def test_an_enter_right_after_the_text_took_the_choice_away(self):
+        def moved():
+            page, small = self.waiting()
+            marked = lambda: page.locator('#ph-cmd-list [aria-selected=true]').inner_text()
+            while marked() != 'Drive':
+                small.keyboard.press('ArrowDown')
+            page.evaluate(self.TYPED, 'switch')
+            page.wait_for_timeout(40)
+            self.assertEqual(marked(), 'Switch off')
+            return page, small
+        page, small = moved()
+        small.keyboard.press('Enter')
+        page.clock.run_for(300)
+        small.keyboard.press('Enter')
+        self.assertEqual(self.ran(page), ([], True))
+        page.clock.run_for(300)
+        small.keyboard.press('Enter')
+        self.assertEqual(self.ran(page), (['Switch off'], False), '500 ms later it counts')
+        for early in ('ArrowDown', ' '):
+            page, small = moved()
+            small.keyboard.press(early)
+            small.keyboard.press('Enter')
+            self.assertEqual(self.ran(page), (['Switch off'], False), early)
+
     def test_a_second_text_and_a_click(self):
         page, small = self.waiting()
         page.evaluate(self.TYPED, 'dri')

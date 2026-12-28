@@ -106,6 +106,7 @@ These run on the servers or in the office and have only their guide:
 | `desktop-updates` | [its README](../../erpnext_drive_integrations/desktop_updates/README.md) |
 | `admin-record` | [the record of administrators](../guides/admin-record.md) |
 | `file-archive` | [the archive for old files](../guides/file-archive.md) |
+| `outside-access` | [reading for people from outside](../guides/outside-access.md) |
 | `pbx` | [office phone system (SOP)](../sop/office-phone-system.md) |
 | `mobile-app` | the app before the native one; [phone app](../guides/phone-app.md) |
 

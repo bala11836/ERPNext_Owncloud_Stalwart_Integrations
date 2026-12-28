@@ -1,12 +1,12 @@
 # Full rights in the sign-in service only for a while, against the real authentik release we pin (P198, P28): the account, the signed
 # approval, the passkey, the fixed end of the session (working on, a changed session, a second sign-in, a restart, the clock), the
-# clean-up, the server's command and the move with its way back. Everything on the runner. Read-only, nothing private.
+# clean-up, the server's command and the move with its way back. Then the outside readers (P409) on the same one. Everything on the runner. Read-only, nothing private.
 name: Real authentik
 on:
   workflow_dispatch:      # by hand, when the path filters below skip a commit
   push:
     branches: ['p198/**', main]
-    paths: &paths ['integrations/authentik/full-rights/**', 'integrations/authentik/invite-recovery/native_recovery.py', 'deployment/stacks/identity.compose.json', '.github/workflows/full-rights-real.yml']
+    paths: &paths ['integrations/authentik/full-rights/**', 'integrations/authentik/outside-reader/**', 'integrations/authentik/invite-recovery/native_recovery.py', 'deployment/stacks/identity.compose.json', '.github/workflows/full-rights-real.yml']
   pull_request:
     paths: *paths
 permissions:
@@ -26,11 +26,13 @@ jobs:
         run: |
           image() { python3 -c "import json;print(json.load(open('deployment/stacks/identity.compose.json'))['services']['$1']['image'])"; }
           made_up=$(openssl rand -hex 32)
+          echo "::add-mask::$made_up"
           docker network create ak
           docker run -d --name db --network ak -e POSTGRES_USER=ak -e POSTGRES_DB=ak -e POSTGRES_PASSWORD="$made_up" "$(image postgresql)"
           docker run -d --name server --network ak -e AUTHENTIK_POSTGRESQL__HOST=db -e AUTHENTIK_POSTGRESQL__USER=ak -e AUTHENTIK_POSTGRESQL__NAME=ak \
             -e AUTHENTIK_POSTGRESQL__PASSWORD="$made_up" -e AUTHENTIK_SECRET_KEY="$made_up$made_up" \
-            -e AUTHENTIK_ERROR_REPORTING__ENABLED=false -e AUTHENTIK_DISABLE_UPDATE_CHECK=true -e FULL_RIGHTS_THROWAWAY=yes \
+            -e AUTHENTIK_ERROR_REPORTING__ENABLED=false -e AUTHENTIK_DISABLE_UPDATE_CHECK=true -e FULL_RIGHTS_THROWAWAY=yes -e OUTSIDE_READER_THROWAWAY=yes \
+            -v "$PWD/integrations/authentik/outside-reader:/outside-reader:ro" \
             -v "$PWD/integrations/authentik/full-rights:/full-rights:ro" -v "$PWD/integrations/authentik/invite-recovery:/invite-recovery:ro" "$(image server)" server
       - name: Wait until it runs (the first start makes the database)
         run: |
@@ -46,3 +48,8 @@ jobs:
           for _ in $(seq 60); do docker exec server ak healthcheck >/dev/null 2>&1 && break; sleep 5; done
           docker exec server ak shell -c "PART = 2; exec(open('/full-rights/test_native.py').read())" > part2.txt 2>&1 || true
           grep -v '^{' part2.txt; grep -q '^NATIVE_OK' part2.txt
+      - name: Outside readers, the link, the passkey, the ERP only, the end (P409)
+        if: ${{ !cancelled() }}
+        run: |
+          docker exec server ak shell -c "exec(open('/outside-reader/test_native.py').read())" > outside.txt 2>&1 || true
+          grep -v '^{' outside.txt; grep -q '^NATIVE_OK' outside.txt

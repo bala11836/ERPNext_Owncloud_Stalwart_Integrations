@@ -42,7 +42,9 @@ def _int(raw, name, low, high, default):
 
 
 def base_url(value):
-    """https on any name, or http only on a private or tailnet address (the control server on the test VM)."""
+    """https on any name; http on a container's name (no dot: our own container network), or on a private or tailnet
+    address. A container's name, never its address: Docker gives the address to another container after a restart.
+    `headscale.py` asks who answers there before it sends the key."""
     if not isinstance(value, str) or not value:
         raise SettingsError('cloud_private_network.base_url is missing.')
     parts = urllib.parse.urlsplit(value)
@@ -56,10 +58,12 @@ def base_url(value):
             address = ipaddress.ip_address(host)
         except ValueError:
             address = None
+        if address is None and re.fullmatch(r'[a-z](?:[a-z0-9-]{0,61}[a-z0-9])?', host) and host != 'localhost':
+            return f'http://{parts.netloc}'
         if address and (address.is_private or address in ipaddress.ip_network('100.64.0.0/10')) \
                 and not address.is_loopback:
             return f'http://{parts.netloc}'
-    raise SettingsError('cloud_private_network.base_url must be https, or http on a private address.')
+    raise SettingsError('cloud_private_network.base_url must be https, or http on a container\'s name or a private address.')
 
 
 def settings(raw, features=None):

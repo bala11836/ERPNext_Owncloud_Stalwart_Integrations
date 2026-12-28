@@ -106,6 +106,7 @@ class DB:
         self.employees = {'pm@x': 'EMP-PM', 'hr@x': 'EMP-HR'}
         self.exempt = set()
         self.incidents = {}
+        self.marks = {}       # Key Mark: what an administrator's block leaves
         self.tokens = {}
         self.commits = self.rollbacks = 0
 
@@ -136,7 +137,10 @@ class DB:
         return False
 
     def sql(self, query, values=None):
-        assert 'tabPresence Incident' in query and 'FOR UPDATE' in query, query
+        assert 'FOR UPDATE' in query, query
+        if 'tabKey Mark' in query:
+            return [[name] for name, row in self.marks.items() if row['user'] == values[0] and not row.get('ended_at')]
+        assert 'tabPresence Incident' in query, query
         return [[name, row['state']] for name, row in self.incidents.items() if row['user'] == values[0]]
 
     def set_value(self, doctype, name, field, value, update_modified=True):
@@ -714,6 +718,27 @@ class AwayToday(Site):
                 self.assertEqual(self.calls.count(('lift', 'pm@x')), lifts, name)
                 self.assertEqual(presence.suspended('pm@x'), not lifts)
 
+    def test_a_lift_keeps_an_administrators_mark(self):
+        """The incident is closed, nothing is sent, and the answer says so in a field of its own; also beside a second incident."""
+        for name, day in (('INC-1', 1), ('INC-2', 2)):
+            fake.db.incidents[name] = Incident(name=name, user='pm@x', day=datetime.date(2026, 12, day), state='Suspended')
+        fake.db.marks.update({'M-1': dict(user='pm@x', ended_at=None), 'M-2': dict(user='other@x', ended_at=None)})
+        self.addCleanup(fake.db.marks.clear)
+        with mock.patch.object(presence, 'may_decide_incident', return_value=True):
+            for name, still in (('INC-1', True), ('INC-2', None)):
+                self.sign_in('phone', user='hr@x', sid='sid-' + name)
+                answer = presence.decide_incident(name, 'Lift', 'spoke with the person, restored')
+                self.assertEqual((answer['state'], answer['key_kept_by_admin'], answer.get('key_still_suspended')), ('Lifted', True, still))
+                self.assertEqual(fake.db.incidents[name].signin_result, "lift_suspension: not sent, an administrator's block stays")
+            self.assertNotIn(('lift', 'pm@x'), self.calls)
+            self.assertFalse(presence.suspended('pm@x'), 'no incident is left')
+            fake.db.marks['M-1']['ended_at'] = 'now'      # ended: the next lift opens the key as always
+            fake.db.incidents['INC-2'].state = 'Suspended'
+            self.sign_in('phone', user='hr@x', sid='sid-again')
+            answer = presence.decide_incident('INC-2', 'Lift', 'spoke with the person, restored')
+            self.assertNotIn('key_kept_by_admin', answer)
+            self.assertIn(('lift', 'pm@x'), self.calls)
+
     def test_what_the_sessions_opened_ends_too_p198(self):
         """Drive, mail and chat: at an incident, at a suspension, and once for a suspended person who goes on asking."""
         from erpnext_drive_integrations.portal import phone_signout
@@ -1017,6 +1042,8 @@ class WhereItIsChecked(unittest.TestCase):
         'custom_hr/ownership.py': {'name_owner': 'approve'},
         'custom_hr/administrators.py': {'leave': 'approve', 'pause': 'approve'},
         'custom_hr/owner_recovery.py': {'vote': 'approve'},
+        # P409: an outside person gets a new link; an account is released. The yes to a team goes through computer_changes.confirm
+        'outside_access/api.py': {'invite_again': 'approve', 'release': 'approve'},
         # P364: a settings change started on the admin's computer, confirmed on the key phone
         'custom_hr/computer_changes.py': {'confirm': 'approve'},
         # Q6 on #383: HR's requests for other people from the key phone

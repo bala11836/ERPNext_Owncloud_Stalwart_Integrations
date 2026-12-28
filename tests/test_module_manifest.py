@@ -97,6 +97,9 @@ CROSSED = {
         'custom_hr/face_service.py custom_hr/hr_writes.py custom_hr/mail_reach.py custom_hr/patches/hr_confirm_waiting.py custom_hr/personal_window.py custom_hr/phone_requests.py '
         'custom_hr/presence.py custom_hr/real_database_integration_tests.py custom_hr/send_token.py custom_hr/site_boundary_service.py '
         'custom_hr/site_zones.py custom_hr/teams.py'),
+    ('custom-hr', 'outside-access'): (
+        "the last check of who is calling starts with the door for people from outside; their team is confirmed with the code on the computer; outside-access "
+        "builds on custom-hr, so declaring it here would make a circle", 'custom_hr/administrators.py custom_hr/computer_changes.py'),
     ('custom-hr', 'phone-app-server'): (
         "the client of the sign-in service is kept there; the admin's settings pages take their limits from its rules",
         'custom_hr/admin_phone.py custom_hr/content_guard.py custom_hr/full_rights.py custom_hr/owner_recovery.py custom_hr/signin_service.py'),
@@ -161,7 +164,10 @@ CROSSED = {
     ('portal-sso', 'custom-hr'): (
         "the trace of a request names its ID, device and role; the Desk page asks whether the person has a mailbox; a phone's "
         "sign-out ends the person's computer sessions; the browser block, the phone's own key and the second person check are phone app settings, and the owner is told of a refused sign-in",
-        'portal/browser_block.py portal/phone_signout.py portal/report_notice.py portal/same_person.py portal/sso.py portal/trace.py www/place_holder.py'),
+        'portal/browser_block.py portal/outside_signin.py portal/phone_signout.py portal/report_notice.py portal/same_person.py portal/sso.py portal/trace.py www/place_holder.py'),
+    ('portal-sso', 'outside-access'): (
+        "who is an outside reader and until when is that module's record; it builds on portal-sso, so declaring it here would make a circle", 'portal/outside_signin.py'),
+    ('portal-sso', 'phone-app-server'): ("the calls about outside readers go to the sign-in service through the sign-up's client", 'portal/outside_signin.py'),
     ('portal-sso', 'private-network-devices'): (
         "the browser block lets in a computer that is approved for the private network", 'portal/browser_block.py'),
     ('portal-sso', 'team-tasks'): ("the numbers on the Desk's top bar are the Inbox's and the tasks'", 'portal/desk.py'),

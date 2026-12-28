@@ -385,6 +385,14 @@ Made against: v16.60.2 (`2df0425`).
   for it. Opened on its own, the business system keeps it. **Upgrade: re-check** a narrow window in each Desk
   application, inside the Desk and outside it; **silent** if the element, the class or the variable is renamed
   (the bar would show again, or a blank strip would stay).
+- **"Open in a new tab" in the Desk (P369, owner, 28 December 2026; made against Frappe 16.63.1):** the Desk page
+  (`www/place_holder.html`, block "P369 step 3") reads Frappe's own elements on a right-click: `.body-sidebar a.item-anchor`
+  with `.sidebar-item-label`, `.desktop-container a` with `.desktop-icon .icon-title`, and our own module list, whose entries
+  take their address from `Sidebar.module_landing_route`. Whether a tab holds unsaved work is asked with a `beforeunload` event
+  that nobody else sees: Frappe's form prevents it while it is dirty (`form.js`, `beforeUnloadListener`), next to `session.js`.
+  **Upgrade: re-check** a right-click on a left-pane link, a module and a start-page icon, and the × of a tab with a changed
+  form; **silent** if a name changes (the browser's own menu shows, or a tab closes without the question). Tests:
+  `tests/test_desk_page_tabs.py` (stand-in page).
 - **The Desk's search** (29 November 2026) **was withdrawn on 30 November 2026** (owner: each application's own
   search, with its own filters, is better): the business system's own search screen and Ctrl+K work as Frappe made
   them; nothing of ours is involved.
@@ -1137,6 +1145,25 @@ Made against: v16.60.2 (`2df0425`).
 - **Tests:** `tests/test_site_locale.py`.
 - **Workaround to retire:** no.
 
+### FRAPPE-OUTSIDE-READERS An account that opens six calls and nothing else; the name of an account (P409)
+
+- **What:** the last check of who is calling (`custom_hr/administrators.py`, `check_request`, in `auth_hooks`) refuses every address but ours for an outside reader; `has_permission` and `permission_query_conditions` for
+  `*` give such an account no record and no row; `doc_events` for `*` and `before_job` refuse saving and jobs. `User.validate` sets the one role and
+  `Website User` after Frappe chose the kind of account, and refuses a typed name (a new account gets HR's name or its address); `Employee.on_update` writes HR's corrected name into the account.
+- **How:** `outside_access/hooks.py`, `outside_access/door.py`, `outside_access/guards.py`, `custom_hr/account_names.py`, root `hooks.py`.
+- **Relies on:** `auth_hooks` running on every request after keys and tokens; hooks named `*` being asked for every kind of record; `on_trash`,
+  `before_rename` and `before_change` (also for `db_set`) running for `*`. Read in Frappe 16.63.1.
+- **Upgrade:** **re-check** (silent). Run `outside_access.check.every_kind` on the test site, and `tests/test_outside_access.py` with `OUTSIDE_APPS`
+  set to the sources of the new versions.
+- **Tests:** `tests/test_outside_access.py`, `tests/test_account_names.py`.
+
+### ERPNEXT-OUTSIDE-READERS Fields and project of ten kinds of records are read directly (P409)
+
+- **What:** Sales Order, Purchase Order, Sales Invoice, Purchase Invoice, Payment Entry, Purchase Receipt, Delivery Note, their lines, Payment Entry Reference and
+  GL Entry are read by SQL with the field names of `outside_access/rules.py`; whose project a line has: its own, else that of the record.
+- **Upgrade:** **re-check** (a renamed field is loud, a new way to hold pay in one of these is silent). Read what is new in these kinds before adding a field.
+- **Tests:** `tests/test_outside_access.py` with `OUTSIDE_APPS` compares every field with the sources (ERPNext 16.62.0).
+
 ## ERPNext
 
 Made against: v16.60.0 (`886ab6a`). See also FRAPPE-5, -7, -8, -18.
@@ -1875,6 +1902,9 @@ clean upload 200, the EICAR test file 400).
   Ctrl+K shortcut for its search window, the settings `baseFontSizeV2`, `theme` and
   `use_system_theme`, and the translation keys `composer|placeholder`, `composer|placeholder_reply`,
   `composer|placeholder_thread`.
+- **The Desk's tabs (P369):** the module shows one project or one room and tells the Desk the projects, rooms and unread counts. It goes to a room by Element's own
+  address (`#/room/…`) and leaves drafts and a running call to Element. Element folds the left pane while a call is open and unfolds it afterwards. **Upgrade: re-check** with
+  `integrations/chat/tabs-test/trial.py` (passed on 1.12.36 and 1.12.38 on 28 December 2026, with a stand-in chat server).
 - **The Desk's colour theme (P198):** the module sets the variables `--cpd-color-*` of Element's design tokens (11.3.0 read) on `body`, with
   `!important`; critical, success and info colours stay. **Upgrade: re-check** the room list, a room and a dialog in light and dark. **Silent** if a variable is renamed: that part then keeps upstream's
   colour. Test: `tests/test_desk_colours.py` (values and names; no upstream page).
@@ -2802,6 +2832,21 @@ every authentik upgrade.**
   and one window opens and ends. An update could make a group superuser again: `state()` shows `only_way_to_full_rights`.
 - **Workaround to retire:** when authentik can give full rights for a limited time.
 - **Tests:** `tests/test_full_rights.py`, `integrations/authentik/full-rights/test_native.py`.
+
+### AUTHENTIK-26 Outside readers: an own way in, for a time, to the ERP only
+
+- **What and why:** auditors read in the business system with a passkey of their own laptop, which nobody else may use (owner, 28 December 2026; P409). `integrations/authentik/outside-reader/outside_reader.py` makes a group,
+  two flows with their stages and policies, a redirect step right after the name in the ordinary sign-in flow, a policy on every authorization flow, a policy in the place of the staff group on the ERP's applications, a claim and the
+  application `outside-reader-commands`. Every other application without a staff group gets a plain rule "not this group" (mode "all") and a policy with its text. Live objects, with a receipt, a rollback and `everybody_out`. The browser block has an optional setting `outside_readers`.
+- **Relies on (2026.8.7):** the redirect stage's mode `flow` with `keep_context` handing on `pending_user` and the address to go back to; `authentication: require_redirect`; `ReevaluateMarker` dropping a step whose
+  policy says no; a policy changing `flow_plan.context`; the deny stage's text from `deny_message`; an invitation deleted when it is opened and `continue_flow_without_invitation`; `device_type_restrictions` when a key is made and `webauthn_allowed_device_types` per
+  step at the sign-in; `auth_method_args.mfa_devices`; `session_duration` as a fixed end and `terminate_other_sessions`; the login event's `context.http_request.path` naming the flow; `check_access`; `goauthentik.io/user/can-change-*`;
+  authentik's list of kinds (`mds/aaguid.json`) knowing Windows Hello; an external account not opening the user pages; policy results not kept (`AUTHENTIK_CACHE__TIMEOUT_POLICIES=0`);
+  a negated group binding answered by the engine itself (`policies/engine.py`, `compute_static_bindings`), while a policy that raises an error gives the binding's `failure_result` (`policies/process.py`).
+- **Upgrade:** **re-check:** "Real authentik" (`.github/workflows/full-rights-real.yml`) passes with the new version, `check(profile)` is `[]`, then step 6 of the tool's README. **Loud** if a name changes (nobody from outside gets in); a login event without its
+  path refuses too.
+- **Workaround to retire:** the notice on the page of a refused application, when authentik shows a flow policy's text there (`handle_no_permission_authenticated()` without the result).
+- **Tests:** `tests/test_outside_reader_signin.py`, `tests/test_outside_signin.py`, `integrations/authentik/outside-reader/test_native.py`.
 
 ## ownCloud oCIS and ownCloud Web (Drive)
 
@@ -3958,6 +4003,19 @@ Made against: commit `c843a4a` (1.22.1, re-applied 2 December 2026, P163), `inte
 - **Upgrade:** **re-apply**; the build stops when a snippet changed. **Re-check** on the test site, also in the menu for moving a mail.
 - **Tests:** `tests/test_mailbox_left.py` (the added method runs in Node.js).
 
+### WEBMAIL-8 Each mailbox is a tab of the Desk's row (P369; made against 1.22.1)
+
+- **What and why:** the Desk shows the mailboxes a person reaches as tabs. On its word the webmail shows one of them alone, without a reload, and it tells the Desk the list, the names and
+  the unread number of each inbox. Upstream lists them all in one pane, reads the accounts at sign-in only, and lets a new mail change its sender when another mailbox is opened.
+- **How:** our files `components/cloud-mailbox-tabs.tsx`, `lib/cloud-mailbox-tabs.ts`, `stores/cloud-shown-store.ts`, and replacements in `source-patches.json`:
+  - `lib/jmap/client.ts`: the session is read again when an answer names another `sessionState`, and once a minute; upstream's `readLeftNames` (WEBMAIL-7) also keeps each account's kind and name.
+  - `components/layout/sidebar.tsx`: the pane shows the mailbox of the open tab. `components/mail/mail-app.tsx`: a mail being written keeps its sender; a new folder is made in the mailbox shown.
+  - `stores/email-store.ts`: "mark all read" marks the mailbox shown. `app/(main)/[locale]/layout.tsx`: the component is mounted.
+- **Outside the Desk** nothing changes but the sender of a mail being written.
+- **Relies on:** `openMailLink` for folder links, `confirmLeave`, `usePinnedPerSession`, `refreshSession`, `startSecondaryAccountPoll`, `buildMailboxTree`; on Stalwart naming a group as a `group` principal.
+- **Upgrade:** **re-apply**; the build stops when a snippet changed. **Re-check** on the test site: switch, a half-written mail, a mailbox given and taken away, one open for an emergency (no tab).
+- **Tests:** `tests/test_webmail_mailbox_tabs.py` (the rules and the added method run in Node.js).
+
 ## Paperless-ngx (documents)
 
 Made against: 3.4.2.
@@ -4923,7 +4981,8 @@ read from the trial server that day).
   expiration, aclTags}` answering `{preAuthKey.key}`; an API key as `Authorization: Bearer`. Phones joining (P241,
   built ahead and merged off; the owner decides the switch-on date) also rely on `node.preAuthKey.id` on every node (the person
   behind a phone node); their keys are made by the narrow key service next to Headscale (`preAuthKey.id` in its
-  answer, `POST /api/v1/preauthkey/expire`), never by the ERP.
+  answer, `POST /api/v1/preauthkey/expire`), never by the ERP. Before the first call `GET /version`, open to anyone, must answer `version` and `commit`: without them
+  no key is sent and the page says that the server could not be reached (**loud**).
 - **How:** `erpnext_drive_integrations/private_network/headscale.py` (calls), `rules.py` (the auth id from a stick's
   code: `hskey-authreq-` plus the code without spaces), `api.py`.
 - **Upgrade:** **re-check** at every Headscale upgrade on the test site: list, approve a waiting request, tag, expire,

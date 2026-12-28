@@ -133,6 +133,10 @@ def _publish(rows):
     status, answer = _call('POST', '/publish', body)
     if status == 200 and answer.get('ok'):
         frappe.db.set_single_value(DOCTYPE, 'published', web_sites.digest(body), update_modified=False)
+        if 'desk_url_front_page' in (answer.get('warnings') or []):
+            frappe.log_error('Thin clients: desk_url is not the Desk\'s own page (desk_url_front_page)',
+                             'In the thin clients\' settings profile write the same address with /place_holder. From a static front page the Desk gets no '
+                                     'thin client\'s mark (no Browser), and the lock finds no sign-in page.')
         return True, None
     return (False if 400 <= status < 500 else None), (
         str(answer.get('message') or '') if status == 400 and answer.get('code') == 'refused' else None)

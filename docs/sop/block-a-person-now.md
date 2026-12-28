@@ -1,6 +1,6 @@
 # Block a person now, from the admin's phone
 
-**Status:** applies when the phone app's screen is released (server calls built, owner's go 6 December 2026) · **Owner of this SOP:** admin · **Last reviewed:** 25 December 2026
+**Status:** applies when the phone app's screen is released (server calls built, owner's go 6 December 2026) · **Owner of this SOP:** admin · **Last reviewed:** 28 December 2026
 
 The rules are in the guide [device and presence](../guides/device-and-presence.md), section "Block a person now".
 
@@ -37,6 +37,7 @@ When a phone is lost or stolen, a person is suspected of misuse, or a leaver mus
    (P198); when it **failed** because the sign-in service or chat did not answer, the system goes on asking for a day. The admin also gets a critical alert when a
    step failed. When it says "Not done: this person's phone may still send waiting work. Block the person again.", do
    just that: a send-only token is left (point 5), and the sign-in service cannot end it.
+   When the step phone key **failed** with `mark_not_kept`, the key is suspended, but the block's own mark is missing: block the person again.
 4. Tell the person's project manager and HR.
 5. A lost or stolen phone may still hold entries made before it was lost and a send-only token that sends them while
    the phone is locked (owner, 6 December 2026; the guide's "Sending while the phone is locked"). Ending the
@@ -45,6 +46,9 @@ When a phone is lost or stolen, a person is suspected of misuse, or a leaver mus
    block again; until it ends, the phone can still send what its owner made on it, and nothing else.
 
 ## What is recorded
+
+The block's own mark on the person's key (**Key Mark**: who, when, why), also when the phone key step failed. It stands until an
+administrator lets the person in again.
 
 The Activity Log entry `block-person` (who blocked whom, each step's outcome, the reason) and an alert in the admin
 inbox without names; for the pause of an administrator also a notice to the owner. When no owner could be told
@@ -63,7 +67,19 @@ the Desk (System Alert).
 ## Lifting the block
 
 - Face phone: the admin's or HR's "Lift" (`face_phone_lift`), then the person registers the phone again.
-- Phone key: lift the suspension at the sign-in service (or, when an away-day incident exists, HR presses "Lift" on it: the HR Head or the HR Exec of the site).
+- Phone key: only an administrator decides it (owner, 28 December 2026). HR's "Lift" of an away-day incident closes the incident and leaves the key as it is; the
+  phone says "Lifted. An admin's block stays." Until the app has a button for it, the person who runs the server does it, on the decision of an
+  administrator other than the blocked person, who is named with the reason (5 to 1,000 characters):
+
+  ```
+  bench --site <site> execute erpnext_drive_integrations.custom_hr.admin_tools.let_in_again \
+      --kwargs "{'user': '<person>', 'administrator': '<administrator>', 'reason': '<why>'}"
+  ```
+
+  It ends every mark of the person, opens the key at the sign-in service and writes the Activity Log entry "let in again". The answer `key` says `open`, or
+  `suspended_for_an_incident`: HR's suspension stands, and HR's "Lift" then opens the key. When the command says that the sign-in service could
+  not do it, the marks stand and how the key stands is not known: run it again. A paused administrator is refused (`admin_paused`): only the owner lifts that. Do not lift the key at the sign-in service by hand: the mark
+  would stay, and HR's next "Lift" would leave the key as it is.
 - Tablet: "Allow tablet" (`tablet_allow`).
 
 ## When it goes wrong

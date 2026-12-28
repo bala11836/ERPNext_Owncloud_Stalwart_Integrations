@@ -138,7 +138,7 @@ Site settings (`site_config.json`, written by the deployment profile), never in 
 | Setting | Default | Range | Who changes it |
 |---|---|---|---|
 | (whole block) | absent: no Devices page | `enabled: false` or `cloud_features.private_network: false` turns it off | operator |
-| `base_url` | none (required) | https on any name; http only on a private or tailnet address | operator |
+| `base_url` | none (required) | https on any name; http only on a container's name (no dot) or a private or tailnet address. **On the same Docker host write the container's name, never its address:** after a restart another container may have it. The server must say on `/version` that it is Headscale before the key is sent | operator |
 | `api_key` | none (required) | a Headscale API key (secret; never shown, logged or returned) | operator |
 | `role` | `System Manager` | a role name | owner |
 | `service_user` | `admin` | the Headscale user that owns tagged devices | operator |

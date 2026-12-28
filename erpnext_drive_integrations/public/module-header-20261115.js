@@ -54,7 +54,7 @@ function openMenu(button,sidebar){if(!button||!sidebar)return;
     so the entry under the pointer was replaced between press and release and no click ever landed. */
  const groups=moduleGroups(sidebar),listKey=sidebar.current_module+'|'+groups.map(g=>g.key+':'+g.label).join();
  if(menuEl.dataset.list!==listKey){menuEl.dataset.list=listKey;menuEl.replaceChildren();
- for(const g of groups){const li=document.createElement('li');li.textContent=g.label;li.setAttribute('role','menuitem');li.tabIndex=0;if(g.key===sidebar.current_module)li.setAttribute('aria-current','true');
+ for(const g of groups){const li=document.createElement('li');li.textContent=g.label;li.setAttribute('role','menuitem');li.tabIndex=0;if(g.path)li.dataset.ufPath=g.path;/* the Desk's "Open in a new tab" (P369) */if(g.key===sidebar.current_module)li.setAttribute('aria-current','true');
   const go=()=>{closeMenu();g.onActivate();};li.addEventListener('click',go);li.addEventListener('keydown',ev=>{if(ev.key==='Enter'||ev.key===' '){ev.preventDefault();go();}});menuEl.append(li);}}
  menuEl.hidden=false;button.setAttribute('aria-expanded','true');}
 /* P179 (owner, 4 December 2026: "left pane is not showing when it opens so i dont have a wayback"): inside the
@@ -192,8 +192,9 @@ function update(){if(window.frappe?.app?.sidebar){keepPane(window.frappe.app.sid
    the icon. */
 /* P170 rework: the dropdown lists the current Frappe app's modules (workspaces) only. Picking one opens it; the
    framework then shows that module's own screens in the sidebar. Non-Frappe apps never reach here. */
+function landingOf(sidebar,key){try{return sidebar.module_landing_route(key)||'';}catch(_){return'';}}
 function moduleGroups(sidebar){const all=frappe.boot?.module_sidebars||{};const current=sidebar.get_sidebar_app?.();const app=current?.app_name||all[sidebar.current_module]?.app;
- return Object.entries(all).filter(([,v])=>v.app===app).map(([key,v])=>({key,label:v.label||key,onActivate:()=>{try{sidebar.open_module(key);}catch(_){}refresh();}}));}
+ return Object.entries(all).filter(([,v])=>v.app===app).map(([key,v])=>({key,label:v.label||key,path:landingOf(sidebar,key),onActivate:()=>{try{sidebar.open_module(key);}catch(_){}refresh();}}));}
 const USER_ROWS=[['settings','My Settings','settings'],['workspace-selector','Manage Dock','monitor'],['reload','Reload','rotate-ccw']];
 function userOptions(sidebar){try{return(sidebar.user_menu_options?.()||[]).flatMap(g=>g.options||[]).filter(o=>{try{return!o.condition||o.condition();}catch(_){return false;}});}catch(_){return[];}}
 function refresh(){if(queued)return;queued=true;requestAnimationFrame(()=>{queued=false;update();});}

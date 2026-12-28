@@ -3828,7 +3828,7 @@ the phone's own list with it): `custom_hr.api.admin_role_set`, `custom_hr.api.ad
 `custom_hr.personal_api.owner_window_open`, `custom_hr.personal_api.message_hold`,
 `custom_hr.personal_api.message_decide`,
 `custom_hr.site_zones.decide_zone`, `custom_hr.site_zones.propose_circle`, `custom_hr.site_zones.retire_zone`,
-`custom_hr.site_zones.zone_settings`, `phone_app.api.number_check_in_person`,
+`custom_hr.site_zones.zone_settings`, `outside_access.api.release`, `phone_app.api.number_check_in_person`,
 `phone_app.api.number_check_receiver_add`, `phone_app.api.number_check_receiver_remove`,
 `team_tasks.areas.area_answer`, `team_tasks.areas.area_let_in`, `team_tasks.areas.area_room`, `team_tasks.areas.area_take_back`,
 `private_network.api.approve`, `private_network.api.expire`, `private_network.api.one_time_key`,
@@ -4063,15 +4063,16 @@ Takes `user`, `reason` (5 to 1,000 characters) and `request_id`. Also needs the 
 Answers `code` (`done`, or `partly` when a step failed), `user` and `steps`: `face_phones` (`outcome`, `phones`,
 and `failed` names when some phone was not revoked), `phone_key` and `sessions` (`outcome`, and for sessions
 `ended_here`). `outcome` is `done`, `nothing_to_do` or `failed`; a failed step carries `code`
-(`face_phone_not_revoked`, `signin_service_error`, `send_token_not_ended`: the person's send-only token is still live).
+(`face_phone_not_revoked`, `signin_service_error`, `mark_not_kept`: the key is suspended, but the block's mark was not written, so block again; `send_token_not_ended`: the person's send-only token is still live).
+The step `phone_key` also writes the block's own mark (`Key Mark`: who, when, why), first, and it stays when the sign-in service fails (28 December 2026).
 `ended_here` is false while a send-only token is live, whatever the code. One failing step never stops the others.
 When the database undid the block, the answer is `in_progress`, never `done` or `partly`: the suspended key and the
 ended sign-ins stay so, but the send-only token is live again (its end was undone too). The same request sent again
 within `decision_signature_seconds` of the first fingerprint does the whole block. Later it is refused (`decision_too_old`, a block names no document) and the admin blocks the person again,
 with a new request ID. One critical admin alert without a name
 ("A block of a person was not finished. ...") stays open until a block of that person is `done`. Recorded in the
-Activity Log (subject `block-person`); a critical alert when a step failed. Lifting: `face_phone_lift`, the
-sign-in service's lift, `tablet_allow`. `user` is matched as the database stores it, in any case (`HR@X` is
+Activity Log (subject `block-person`); a critical alert when a step failed. Lifting: `face_phone_lift`,
+`tablet_allow`, and for the key a command on the server until the app has a call for it (`admin_tools.let_in_again`, [SOP](../../docs/sop/block-a-person-now.md)). `user` is matched as the database stores it, in any case (`HR@X` is
 `hr@x`), and every check and step uses the stored name. **Since P398 (owner, 25 December 2026):** the owner is never
 blocked (`owner_only`; it replaces P242 of 14 December), and a block of another administrator is the emergency pause
 (`administrator_pause` below: the answer also has `paused: true` and the step `api_key`), which only the owner lifts.
@@ -4372,6 +4373,9 @@ confirms and the key is suspended; `Clear`: the activity was legitimate, the res
 suspension ends), `reason` (5 to 1,000 characters; spaces and invisible characters do not count towards the 5), `version` and `request_id`; on the key phone; never by the person.
 It answers `name`, `state` and `version`, and at a `Lift` also `key_still_suspended: true` when another incident of the same person is still Suspended:
 this incident is lifted, the key stays locked until that one is lifted too (28 December 2026).
+A `Lift` also answers `key_kept_by_admin: true` when an administrator's block of the person stands (its `Key Mark` has not ended): this incident is lifted,
+nothing is sent to the sign-in service and the key stays as it is. Without such a block the field is not there. Both fields may be there; the app then says
+this one. When an administrator decides at the same moment, a `Lift` may be answered `in_progress`: the app sends it again. The app's line, word for word (owner, 28 December 2026): "Lifted. An admin's block stays."
 Refusals: `decision_invalid`, `reason_needed`, `not_found`, `not_allowed`, `changed`, `decided`,
 `signin_service_error`, and the refusals above.
 

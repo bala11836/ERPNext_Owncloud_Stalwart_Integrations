@@ -213,7 +213,9 @@ def over_the_web(stamp):
     answer = first.rest('POST', 'User', email=THIRD, first_name='Third', send_welcome_email=0)
     check('the administrator makes an ordinary account', answer.status_code == 200, (answer.status_code, answer.text[-900:]))
     answer = first.rest('PUT', f'User/{FIRST}', first_name='Priya')
-    check('the first user changes their own name', answer.status_code == 200, (answer.status_code, answer.text[-900:]))
+    check('nobody changes their own name', answer.status_code == 403 and 'name_fixed' in answer.text, (answer.status_code, answer.text[-900:]))
+    answer = first.rest('PUT', f'User/{FIRST}', bio='New here')
+    check('the first user changes something else in their own account', answer.status_code == 200, (answer.status_code, answer.text[-900:]))
     now = look()
     # Every new account gets the profile role of the thin clients; it opens nothing of others.
     check('which gives nobody a role', now['holders'] == [FIRST] and 'Phone Report Reader' not in now['roles'][FIRST]
@@ -281,17 +283,18 @@ def over_the_web(stamp):
     import owner_record
     owner_record.tried(check)
 
-    print('HR suspends a key while a pause is lifted, with real connections')
+    print('Two people decide about one key at the same moment, with real connections')
     frappe_command('--site', SITE, 'set-config', '-p', 'cloud_test_copy', 'True')   # this site is thrown away after the last step
     os.environ['CLOUD_DEPLOYMENT_TIER'] = 'test'
-    done = frappe_command('--site', SITE, 'execute', 'erpnext_drive_integrations.custom_hr.real_database_integration_tests.run',
-                          '--kwargs', json.dumps({'site': SITE, 'only': 'held_by_hr'}), fine=False)
-    for line in done.stdout.splitlines():
-        print('   ', line)
-    good = done.returncode == 0 and 'REAL_DATABASE_PASS' in done.stdout
-    check('the check on the real database', good, done.returncode)
-    if not good:
-        print(done.stderr[-6000:])
+    for part in ('held_by_hr', 'mark_and_lift'):
+        done = frappe_command('--site', SITE, 'execute', 'erpnext_drive_integrations.custom_hr.real_database_integration_tests.run',
+                              '--kwargs', json.dumps({'site': SITE, 'only': part}), fine=False)
+        for line in done.stdout.splitlines():
+            print('   ', line)
+        good = done.returncode == 0 and 'REAL_DATABASE_PASS' in done.stdout
+        check(f'the check on the real database: {part}', good, done.returncode)
+        if not good:
+            print(done.stderr[-6000:])
 
 
 if __name__ == '__main__':

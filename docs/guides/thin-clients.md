@@ -30,7 +30,9 @@ enrolment bundle. Section 8 and the SOP "Enrolling a company's thin clients" hav
 
 1. **Private profile:** copy `integrations/thinclient/profile.example.json` into the operations repository's
    deployment profiles and fill in:
-   - `desk_url` (the Desk's https address) and, if sign-in, mail, Drive or chat are on another domain, `allowed_hosts`;
+   - `desk_url` (the Desk's own page: https address with `/place_holder`) and, if sign-in, mail, Drive or chat are on another domain, `allowed_hosts`;
+     with only the front of the site, signing still works, but the signing tool warns and the business system writes
+     `desk_url_front_page` to its Error Log: a static front page can lose the thin client's mark, and the Desk then shows no Browser;
    - `printers` (name, address, model, place for each; give each printer a DHCP reservation first) and
      `default_printer`;
    - `settings.url` and `settings.keyring_b64` (the signed settings file and the public key that signs it), the
@@ -5499,7 +5501,7 @@ still run, so every proof is recorded. A failed proof always means today's appro
   code, the machine key and the name, signed by the attestation key, together with its start log and command line.
   The ERP checks, in this order, and refuses with the first code that fails (table below): the challenge, the secret,
   the quote and its signer, the quoted value, the PCRs, the start log against the quote, Secure Boot on, and the start.
-  A challenge lasts two minutes and is used once.
+  A challenge lasts two minutes and is used once, also when two proofs of it arrive at the same moment.
 - **What counts as our start (condition c).** Allowed without approval: a change of PCR 7 (a Secure Boot key or
   block-list update), any released version's programs, and the firmware's own start programs seen at the first
   approval. Not allowed: a shim, boot loader or kernel (the last three start programs in PCR 4), start-up files or a

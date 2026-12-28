@@ -108,6 +108,11 @@ def invitation_proof(name, user_id, email, flow, expires, attempts=1):
     return _sign('unformat-invitation-2', site(), name, str(user_id), email, flow, int(expires), int(attempts))
 
 
+def outside_proof(text):
+    """For one call of portal/outside_signin.py about an outside reader (integrations/authentik/outside-reader, `heard`)."""
+    return _sign('unformat-outside-1', site(), text)
+
+
 # ---------- the sign-in service ----------
 
 def _command(kind, case, uuid='', minutes=0):

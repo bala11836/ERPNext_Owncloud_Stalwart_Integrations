@@ -56,6 +56,9 @@ class Site(unittest.TestCase):
             TABLES['User'][user] = dict(TABLES['User']['admin@example.com'], name=user, email=user)
             base.ROLES[user] = ['System Manager']
         TABLES['User'][OWNER]['full_name'] = 'Ravi Kumar'
+        for row in TABLES['Employee'].values():
+            if row.get('user_id') == OWNER:
+                row['employee_name'] = 'Ravi Kumar'
         TABLES[FACE] = {'EMP-1': {'name': 'EMP-1', 'employee': 'EMP-1', 'templates': 'locked:[1]', 'model_id': 'm'}}
         self.mails, self.paused = [], set()
         fake.local.site = 'site1'

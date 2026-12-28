@@ -1,0 +1,97 @@
+{
+ "doctype": "DocType",
+ "name": "Outside Access Event",
+ "module": "Outside Access",
+ "engine": "InnoDB",
+ "creation": "2026-12-28 12:00:00.000000",
+ "modified": "2026-12-28 12:00:00.000000",
+ "modified_by": "Administrator",
+ "owner": "Administrator",
+ "states": [],
+ "autoname": "hash",
+ "sort_field": "creation",
+ "sort_order": "DESC",
+ "permissions": [
+  {
+   "role": "System Manager",
+   "read": 1,
+   "report": 1
+  }
+ ],
+ "description": "What an outside reader opened, printed or exported (P409). Never changed or deleted.",
+ "field_order": [
+  "user",
+  "access",
+  "act",
+  "about",
+  "record",
+  "rows",
+  "code",
+  "at"
+ ],
+ "fields": [
+  {
+   "fieldname": "user",
+   "fieldtype": "Data",
+   "label": "Who",
+   "read_only": 1,
+   "reqd": 1,
+   "search_index": 1,
+   "in_list_view": 1
+  },
+  {
+   "fieldname": "access",
+   "fieldtype": "Link",
+   "label": "Access",
+   "read_only": 1,
+   "options": "Outside Access",
+   "reqd": 1,
+   "search_index": 1
+  },
+  {
+   "fieldname": "act",
+   "fieldtype": "Select",
+   "label": "What",
+   "read_only": 1,
+   "options": "list\nrecord\nledger\nattachment\nprint\nexport\nrefused",
+   "reqd": 1,
+   "in_list_view": 1
+  },
+  {
+   "fieldname": "about",
+   "fieldtype": "Data",
+   "label": "Kind",
+   "read_only": 1,
+   "in_list_view": 1
+  },
+  {
+   "fieldname": "record",
+   "fieldtype": "Data",
+   "label": "Record",
+   "read_only": 1,
+   "in_list_view": 1
+  },
+  {
+   "fieldname": "rows",
+   "fieldtype": "Int",
+   "label": "Rows",
+   "read_only": 1
+  },
+  {
+   "fieldname": "code",
+   "fieldtype": "Data",
+   "label": "Code",
+   "read_only": 1
+  },
+  {
+   "fieldname": "at",
+   "fieldtype": "Int",
+   "label": "At (seconds)",
+   "read_only": 1,
+   "reqd": 1,
+   "search_index": 1
+  }
+ ],
+ "track_changes": 0,
+ "in_create": 1
+}

@@ -238,7 +238,7 @@ There is no full-screen button, no bell and no search box. Each application keep
 pages (Alerts, Devices, the thin clients) gathered under Admin as tabs instead of each being an application of its own.
 The screens were agreed on 23 December 2026 (tables A, B, C and E; the keys of table E as changed on 24 December 2026
 with P198). Step 1 is Drive and Admin; the other applications (Mail, Chat, Paperless, the Web app) follow in later
-steps, each with its own agreed screens.
+steps, each with its own agreed screens. (Mail, Chat and the business system: steps 3 to 5, below.)
 
 **This changes** (marked in "Files open at once" below): the file tabs were on thin clients only (answer "A",
 18 December 2026); they are now on every computer, and a PC no longer opens each file in a new browser tab. Devices,
@@ -298,7 +298,7 @@ Desk menu; their pages stay where they are, so links and bookmarks still open th
 - **Websites** is the tab after Thin clients (owner, 28 December 2026: "websites will into admin as a tab"; until then an
   application of its own), for a System Manager as before. `#thin-client-web-sites`, a command to that page and a link in
   another Admin tab open it.
-- An application with only its own page shows no row. Admin with one tab still shows its row, as Drive does.
+- An application with only its own page shows no row, nor do Mail with one mailbox and Chat with one project and nothing to ask. Admin with one tab still shows its row, as Drive does.
 - Nothing about the tabs is kept for the next sign-in or a reload.
 - A file in its own window no longer counts against the limit of open files in the Desk; it is a separate page.
 - The Admin pages are our own pages at the Desk's address: the Desk reads its keys pressed in them itself when a page has
@@ -337,6 +337,76 @@ menu; the badges.
 
 **Setup checklist:** nothing to set up. Deploy the ERP image; Drive's script and the editor's start page need no change
 (Drive's page already understands "file-tabs").
+
+## Tabs in the business system, Chat and Mail (P369 steps 3 to 5; owner, 22 and 28 December 2026)
+
+**Why:** the owner, 22 December 2026: "i need multiple mail boxes to add as tabs under mail / & multiple chat rooms as tabs
+under chat", "let different modules open in different tabs under the same app". 28 December 2026: "better we start with tabs as
+projects / with a suggestion to the user (who you think is stuck with one project) to spread rooms over tabs", "the changes
+should survive multiple logins across TC and WC", "build the tabs". The same on the thin client, the Windows client and in a
+browser.
+
+### Workflow
+
+| Situation | What shows | Choices |
+| --- | --- | --- |
+| Right-click a link of the left pane, a module in the pane's heading or an application on the framework's start page | "Open in a new tab" | Click it. A plain click opens in the same place, as before |
+| As many ERP tabs open as the setting allows | The same row, grey | Close a tab |
+| × on an ERP tab with unsaved work | "You have unsaved work in <tab>. If you close now, it will be lost." | "Keep working", "Close anyway" |
+| Chat | A tab for each project the person is let into; its rooms down the left | Click a tab |
+| Chat, a person with one project, never answered | "Show your rooms as tabs?" in the row | "Pick rooms", "No" |
+| Chat, rooms as tabs | "Chat" (everything), then the picked rooms, then "+" | Click, drag to another place, × closes; "+" opens "Pick a room" |
+| "Pick a room" | Every room the person is in, with its project; the picked ones ticked | Click a room; a click beside the list or Esc closes it |
+| The name's menu | "Chat tabs": "Projects", "Rooms" | Changes it at any time |
+| Mail, more than one mailbox | A tab for each mailbox, the own one first | Click a tab |
+| Mail, one mailbox | No row | |
+| Unread | A number on the tab of the project, room or mailbox; the icon in the bar shows the sum | |
+
+Ctrl+Tab and its popup move between these tabs as between all others.
+
+### Logic
+
+- **Projects are the start for everybody** (28 December 2026: replaces "all is in single tab in the beginning" of the same day).
+  Head office people get a tab for each project they are let into and one for the office. Only somebody the server knows to be
+  restricted to one project is asked about rooms, once; an answer, or a choice in the name's menu, ends the question for good.
+- **The choice, the picked rooms, their order and the answer belong to the person** and are kept on the server, never in the
+  browser. A change is sent again every 15 seconds until the server has it. Another client reads them when it starts, and when
+  Chat comes to the front and the last look is a minute old.
+- **A room, project or mailbox that is taken away** leaves the row by itself. A list that is not finished closes nothing.
+- **One chat page and one mail page.** A tab only tells the page what to show, so a text or mail being written stays. When
+  the page stays where it is (unsaved work there), the tab goes back too.
+- **The row stands still under the hand:** a new number is written into it, and it is built anew only when a tab, a name or a
+  question changed; the keyboard focus and the scrolled place stay. While a mouse button is down on it or a tab is dragged it waits,
+  at most 10 seconds after the last sign of the mouse. The same for the list "Pick a room".
+- **Chat is told nothing while another application is in front:** a room that opens there would count as read.
+- **ERP tabs** are not kept: a sign-out or a reload closes them. A link from elsewhere opens in the application's own page.
+  Only addresses of the business system get the row; every other link keeps the browser's own menu.
+- **The question at the ×** is the one the Windows client asks at its own end. Whether there is unsaved work is the form's own
+  answer, the one behind the browser's "Leave site?".
+- Names come from other servers and are written as text only.
+
+### Code
+
+- `www/place_holder.html`: blocks "P369 step 3" (the business system) and "P369 steps 4 and 5" (`pageTabs`, Mail, Chat), all in the
+  shared row `deskTabs`. The module names carry their address from `public/module-header-20261115.js` (`data-uf-path`).
+- Kept for the person: `chat_rooms.desk_tabs.get` and `chat_rooms.desk_tabs.save_chat`.
+- Setting: `erp_tabs_max` in **Desk File Tab Settings** (see "Files open at once").
+- The messages, each only between the Desk and the application's own frame at its own address:
+
+| Direction | Message | Meaning |
+| --- | --- | --- |
+| Desk → page | `{source:'cloud-desk', type:'tabs?'}` | send your list |
+| Desk → page | `{source:'cloud-desk', type:'tab', round, kind, id}` | show this: `project`, `room`, `all` (Chat), `mailbox` (Mail) |
+| page → Desk | `{source:'cloud-session', type:'tabs', ready, round, current, projects, rooms}` or `mailboxes` | the whole list, at every change, at most once a second. `round` is the last one carried out; `current` counts only with the Desk's latest round |
+
+  Limits at the Desk: 200 projects, 1000 rooms, 100 mailboxes, 50 picked rooms; an id 255 characters, a name 200.
+- Tests: `tests/test_desk_page_tabs.py` (the whole page in a headless browser, with stand-ins for Chat, Mail and the ERP).
+
+**Needs the test site:** the real chat page, webmail and ERP together, and a thin client.
+
+### Setup checklist
+
+Nothing to set up. Change `erp_tabs_max` if the computers have little memory.
 
 ## Files open at once: the file tabs (P277; owner, 16 December 2026)
 
@@ -488,6 +558,7 @@ the limit, default 4 (owner, 16 December 2026), for 4 GB thin clients.
 | Setting | Default | Range | Meaning |
 |---|---|---|---|
 | Files open at once (at most) (`files_open_max`) | 8 (owner, 20 December 2026; was 4) | 2 to 12, refused on save | How many files a person can have open at once in the Desk. One more is refused: the tab row says "Close a file first: up to <n> files can be open at once." and the file does not open. Why 4: every open file keeps its own Drive page and editor in the browser, and a 4 GB thin client is the tight case (owner, 16 December 2026) |
+| ERP tabs open at once (at most) (`erp_tabs_max`) | 8 (as for files) | 2 to 12, refused on save | How many tabs opened with "Open in a new tab" a person can have at once, all applications of the business system together; an application's own page does not count. At the limit the menu row is grey. Each tab is a whole page with its own connection |
 
 - Tests: `tests/test_desk_file_tabs.py` (the model in node, Drive's half in node with a stand-in router, the rest as
   text).
@@ -569,9 +640,9 @@ the lower / upper header) in documents.
 
 **Why:** a photo of the screen taken with a phone cannot be prevented. It then shows whose screen it was, and when: "Ravi Kumar · 27 Dec 2026 · 14:30".
 
-**Which name.** The one in the person's active Employee record, which only HR changes. A person without one can change their own name in the ERP (the
-sign-in writes it only when the account is made), so the sign-in name, which they cannot change, stands beside it: "Ravi Kumar (ravi)". 60 characters
-at most, and the sign-in name is never the part cut off.
+**Which name.** The one in the person's active Employee record, which only HR changes. For an account without one it is the mail
+address and nothing else, 60 characters at most (owner, 28 December 2026). This replaces the name with the sign-in name beside it, "Ravi Kumar (ravi)",
+of 27 December. Nobody can type another name into an account ([reading for people from outside](outside-access.md), section 2).
 
 **What it does.** The line is repeated at a slant over the whole Desk: Home, every application, boxes, menus, the command box, a video or a file on
 the whole screen, and a file in its own window; on each screen where a Desk is open. It takes no click and no key, is not read out, not found by a

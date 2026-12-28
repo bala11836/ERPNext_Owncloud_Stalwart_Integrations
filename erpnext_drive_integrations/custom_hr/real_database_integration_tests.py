@@ -1294,7 +1294,7 @@ class Run:
                 try:
                     admin_tools.unblock_person(user, block, REASON)
                     if how == 'the worker stops':
-                        frappe.db._conn.close()     # without a rollback of Frappe
+                        frappe.db.close()     # without a rollback of Frappe
                         return
 
                     def fails():

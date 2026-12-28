@@ -3597,6 +3597,28 @@ on the pinned image 26 November 2026).
 - **Tests:** `tests/test_editor_own_process.py`.
 - **Workaround to retire:** no.
 
+### OFFICE-14 "Auto fit row height" and merged, wrapped cells (owner, 29 December 2026; re-apply)
+
+- **What and why:** the owner's text stood in B to G, merged and wrapped, and "Auto fit row height" showed only its first line.
+  ONLYOFFICE measures the whole text and then counts one line on purpose, as Microsoft does (`_updateRowHeight`,
+  `cell/view/WorksheetView.js`, "mergedWrapHeight"; 8.1.0 counted all of it).
+- **Made against:** 10.0.0 build 169. **How:** `integrations/onlyoffice/patch_sdkjs.py`, in `sdkjs/cell/sdk-all.js`, `autoFitRowHeight`: after
+  the command has fitted the rows as before, a row with such a cell gets the height of the whole text, in the same undo step.
+  It is kept as a height set by hand; a fitted height would fall back to one line at the next change.
+- **Only the command** does this (the menu, the toolbar, a double click on the row's edge, `AutoFit` of the Office API). Opening a file or typing
+  changes no row. Left as they are: hidden rows, turned text, cells merged over several rows, protected sheets.
+- **Limits:** text that grows later needs the command again. At most 409 pt a row, the format's own limit. Excel shows the height as a fixed one.
+- **Relies on (re-check at every upgrade):** the statements in `FIT_START`, `FIT_CHOICE`, `FIT_DONE` and `FIT_RELIES_ON`, by this build's short names.
+  A new build has other names, so expect `merged-row-height correction NOT applied ... (register OFFICE-14)` in the start log: the
+  editor then works as ONLYOFFICE made it, and the other corrections are not affected. Find the names again, or drop this entry if theirs is mended.
+- **Upgrade:** **re-apply**. Test by hand: text over B to G, merged and wrapped, long and short; the menu and a double click on the row's edge; one
+  Ctrl+Z; save and open again.
+- **Tests:** `tests/test_onlyoffice_sdk_correction.py`. Tried in the real editor on 29 December 2026 (made-up file, with and without the
+  correction): long and short text, line breaks, two fonts, an indent, a hidden row, a protected sheet, two people at once, zoom 50 to 200 %, PDF, LibreOffice.
+- **Upstream:** [ONLYOFFICE forum 9870](https://community.onlyoffice.com/t/spreadsheet-merged-cells-autofit-stopped-working/9870) (July 2024, answered as
+  "expected behavior"; not our post).
+- **Workaround to retire:** yes, when ONLYOFFICE's own command fits these rows.
+
 ## Stalwart mail
 
 Made against: 1.1.1; re-checked on 1.2.2 and moved to 1.2.3 (P163); moved to 1.2.4 and re-checked on the test site (P254, 14 December 2026); moved to 1.3.1 and re-checked on the test

@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
-"""Corrections to ONLYOFFICE's built spreadsheet script, made at container start (P61, register OFFICE-8 and OFFICE-11).
+"""Corrections to ONLYOFFICE's built spreadsheet script, made at container start (P61, register OFFICE-8, OFFICE-11 and
+OFFICE-14).
 
 `Filters.Read_FromBinary2` (cell/model/WorkbookElems.js) stores the *return value* of
 `AutoFilterDateElem.Read_FromBinary2`, which returns nothing. A date filter read back from the editor's own change
@@ -17,6 +18,12 @@ India dates, dd-mmm-yy (owner, 22 December 2026, register OFFICE-11). Two change
   month order still comes from en-IN's short date (day first), and the short date itself (formula bar, built-in
   format 14, TODAY()) stays dd-mm-yyyy with four-digit years, so editing a date never turns 2045 into 1945;
 - dd-mmm-yy is first in en-IN's own list of date formats (Format cells, Date).
+
+"Auto fit row height" and merged cells (owner, 29 December 2026, register OFFICE-14). The editor measures a merged, wrapped
+text in full and then counts one line of it, as Microsoft does, so the command cut the text off. After the command
+has fitted the rows as before, a row with such a cell gets the height of the whole text, kept like a height set by
+hand (else the next change would make it one line again), in the same undo step. Only the command does this; rows
+nobody fits keep their height. Left as they are: hidden rows, turned text, cells merged over several rows.
 
 Runs inside the editor container before it starts. Each correction applies only when the built file holds its
 original code exactly once; otherwise that correction is left out, the script says so and the editor starts as it
@@ -57,8 +64,42 @@ TYPED_FIXED = re.compile(r'(\w+)\.(\w+)="en-IN"===(\w+)\.\w+\?"dd-mmm-yy":\w+\(\
 LIST_FAULT = '16393:"[$-14009]dd\\\\-mm\\\\-yyyy;@{'
 LIST_NEW = '16393:"[$-14009]dd\\\\-mmm\\\\-yy;@{[$-14009]dd\\\\-mm\\\\-yyyy;@{'
 
+# "Auto fit row height" (OFFICE-14), cell/view/WorksheetView.js autoFitRowHeight. The names are those of 10.0.0 build 169.
+# Every piece the correction relies on must stand there exactly as below; any other build is left alone.
+FIT_START = 'k.prototype.sSe=function(J,V){if(this.model.pT(new Asc.Range(0,J,la,V)))'
+FIT_CHOICE = 'ha=function(C){if(!1!==C){for(C=J;C<=V&&!N.model.s0d(C);++C);V<C?(N.zV(new Asc.Range(0,J,la,V)),N.fd(),'
+FIT_DONE = 'N.model.Iwk(J,V),N.zV(new Asc.Range(0,J,la,V)),N.fd(),ba&&'
+FIT_RELIES_ON = (
+    'k.prototype.occ=function(J,V,sa){',                                          # measures a cell; sa: only gives the result
+    'qa=sa?new n:this.Fqg(J,V);', 'qa.flags=M;qa.gfa=A;', 'qa.angle=pa;', 'if(sa)return qa;', 'M.bwd=pa===AscCommonExcel.OWb',
+    'ha=J.flags&&J.flags.dWg(),C=ha&Nb.rows,da=J.gfa,qa=null;if(ha&&J.flags.Efa)',   # the one line of a merged, wrapped text
+    'this.T0a||AscCommonExcel.Lpb(this.y8c(V))', 'Math.min(this.Qod,Math.max(qa,C))', 'M=this.model.LEa,this.model.LEa=!0',
+    '.5<=this.Po()&&this.model.opc(AscCommonExcel.EDb(C),V,V,!1)',
+    '.prototype.s0d=function(I){var x=!1;this.aob(I,function(H){x=H?H.gC()?!0:H.v6a():!1});return x}',   # gC: the row is hidden
+    '.prototype.eWg=function(I){return this.uE.get(I)}', 'this.model.t0d(N.r1,0,N.r2,la,function(M){', 'M.xUa(K);for(var A;A=M.next();)',
+)
+# ufRows: the rows J to V with a merged, wrapped text in one row, each with the height of its text (pixels at 100 %); null: none.
+# A row that was never on the screen has not been measured by the editor, so its other cells count here too.
+# ufKeep: gives those rows that height when the fitted one is lower.
+FIT_NEW = (
+    'k.prototype.ufRows=function(J,V){var N=this,D={},R=[];if(.5>N.Po())return null;'
+    'N.model.eWg(new Asc.Range(0,J,la,V)).all.forEach(function(e){var m=e.Ta,q=m.r1,z=!1;'
+    'if(q!==m.r2||m.sa>=N.cols.length)return;N.model.aob(q,function(H){z=H?H.gC():!1});if(z)return;'
+    'var c=N.occ(m.ka,q,!0);if(c&&c.gfa&&c.flags.Efa&&!c.angle&&!c.flags.bwd)D[q]=Math.max(D[q]||0,c.gfa.height)});'
+    'Object.keys(D).forEach(function(i){var q=+i,h=D[i];if(q>=N.rows.length)N.model.t0d(q,0,q,la,function(M){M.xUa(q);'
+    'for(var A;A=M.next();){var c=N.occ(A.ic,q,!0);c&&c.gfa&&!c.angle&&!(c.flags.dWg()&Nb.rows)&&(h=Math.max(h,c.gfa.height))}});'
+    'R.push([q,h])});return R.length?R:null};'
+    'k.prototype.ufKeep=function(R,J,V){var N=this,x=N.model.LEa,y=!1;if(R){N.model.LEa=!0;R.forEach(function(q){var h=Math.min(N.Qod,q[1]);'
+    'h>AscCommonExcel.Lpb(N.y8c(q[0]))&&(N.model.opc(AscCommonExcel.EDb(h),q[0],q[0],!0),y=!0)});N.model.LEa=x;'
+    'y&&(N.zV(new Asc.Range(0,J,la,V)),N.fd())}};')
+FIT_CHANGES = (
+    (FIT_START, FIT_NEW + FIT_START),
+    (FIT_CHOICE, FIT_CHOICE.replace('{for(', '{var uf=N.ufRows(J,V);for(').replace('V<C?', 'V<C&&!uf?')),
+    (FIT_DONE, FIT_DONE.replace('N.fd(),', 'N.fd(),N.ufKeep(uf,J,V),')),
+)
+
 REGISTER = {'date-filter': 'OFFICE-8', 'time-of-day': 'OFFICE-8', 'india-typed-date': 'OFFICE-11',
-            'india-date-list': 'OFFICE-11'}
+            'india-date-list': 'OFFICE-11', 'merged-row-height': 'OFFICE-14'}
 
 
 def correct_one(text, fault, replacement, fixed):
@@ -96,13 +137,25 @@ def india_date_list(text):
     return text, 'already' if text.count(LIST_NEW) == 1 else 'unknown'
 
 
+def merged_row_height(text):
+    if all(text.count(new) == 1 for _, new in FIT_CHANGES):
+        return text, 'already'
+    if any(text.count(old) != 1 for old, _ in FIT_CHANGES) or any(piece not in text for piece in FIT_RELIES_ON):
+        return text, 'unknown'
+    for old, new in FIT_CHANGES:
+        text = text.replace(old, new)
+    return text, 'patched'
+
+
 def corrected(text):
     """(new text, {correction: 'patched' | 'already' | 'unknown'})."""
     text, empty = date_filter(text)
     text, times = correct_one(text, TIMES_FAULT, TIMES_NEW, TIMES_FIXED)
     text, typed = india_typed_date(text)
     text, listed = india_date_list(text)
-    return text, {'date-filter': empty, 'time-of-day': times, 'india-typed-date': typed, 'india-date-list': listed}
+    text, fitted = merged_row_height(text)
+    return text, {'date-filter': empty, 'time-of-day': times, 'india-typed-date': typed, 'india-date-list': listed,
+                  'merged-row-height': fitted}
 
 
 def refresh_gzip(target, data):

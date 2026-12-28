@@ -432,6 +432,12 @@ class WhatEndsIt(Case):
         self.assertTrue(new['new'])
         self.assertNotEqual(new['box'], self.box)
 
+    def test_start_fresh_never_says_yes_while_the_key_is_there(self):
+        self.assertEqual(self.fresh(self.ticket_, room='e' * 32)['code'], 'not_open')
+        self.assertEqual(self.said(), 'keep')
+        self.assertEqual(self.fresh(self.ticket_), {'ok': True})
+        self.assertEqual(self.said(), 'delete')
+
     def test_a_late_repeat_never_reaches_the_next_box(self):
         self.fresh(self.ticket_)
         new = self.open(self.guest(session='b' * 32), 'b' * 32)['box']

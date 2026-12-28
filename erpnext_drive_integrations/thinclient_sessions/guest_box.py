@@ -341,6 +341,9 @@ def start_fresh(ticket=None, device=None, room=None, key=None, signature=None, p
         if not given:
             raise No('not_open')
         gone = _delete(db, now, 'box=? AND user=? AND room=?', (given['box'], claim['u'], room))
+        # Never a yes while the key is still there: another room's number, or a rename at this very moment.
+        if db.execute('SELECT 1 FROM guest_boxes WHERE site=? AND box=?', (_site(), given['box'])).fetchone():
+            raise No('not_open')
     if gone:
         _log_gone('started fresh', claim['u'], _pc(device))
     return {'ok': True}

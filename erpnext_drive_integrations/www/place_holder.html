@@ -876,7 +876,7 @@ deskKeys.thin=name=>{let counts=name==='app-next'&&!hostCan('over-1228');
  if(name==='app-next'&&!counts){if(!webFront())webForSwitch.seen?.();}
  else if(name==='app-next'){if(early&&Date.now()-cameAt<1000){const opened=early<0;early=Math.abs(early)-1;counts=false;if(opened&&kind)return;}fromBrowser=!kind;}
  else if((name==='commands'||name==='home')&&!webFront())webForSwitch.seen?.();
- const took=deskKeys.host(name);fromBrowser=false;if(took&&counts)waits.push(Date.now());};
+ const took=deskKeys.host(name);fromBrowser=false;if(took&&name==='commands')deskKeys.typedDue?.();if(took&&counts)waits.push(Date.now());};
 const nameOf=id=>id==='web'?'Browser':id==='calc'?'Calculator':id==='user'?'User':(manifest.get(id)?.name||id);
 const PERSON=[['circle',{cx:'12',cy:'8',r:'4'}],['path',{d:'M4 21a8 8 0 0 1 16 0'}]];
 const iconOf=id=>{if(id==='user'){const NS='http://www.w3.org/2000/svg',svg=document.createElementNS(NS,'svg');svg.setAttribute('viewBox','0 0 24 24');svg.setAttribute('aria-hidden','true');for(const[tag,attrs]of PERSON){const el=document.createElementNS(NS,tag);for(const[k,v]of Object.entries(attrs))el.setAttribute(k,v);svg.append(el);}return svg;}
@@ -970,7 +970,7 @@ function commandMatches(list,typed){const flat=t=>String(t).normalize('NFD').rep
  const rank=c=>{const n=flat(c.name);if(!words.every(w=>n.includes(w)))return-1;if(!words.length||n.startsWith(words[0]))return 0;return n.split(/[^\p{L}\p{N}]+/u).some(p=>p.startsWith(words[0]))?1:2;};
  return list.map((c,i)=>({c,i,r:rank(c)})).filter(x=>x.r>=0).sort((a,b)=>a.r-b.r||a.i-b.i).map(x=>x.c);}
 /* P198-COMMANDS-END */
-{const box=$('ph-commands'),find=$('ph-cmd-find'),listBox=$('ph-cmd-list'),none=$('ph-cmd-none');let all=[],hits=[],at=0;
+{const box=$('ph-commands'),find=$('ph-cmd-find'),listBox=$('ph-cmd-list'),none=$('ph-cmd-none');let all=[],hits=[],at=0,due=false,moved=false,waits=false,enterAt=-1;
 let own=[];try{own=JSON.parse($('ph-command-data').textContent||'[]');}catch(_){}if(!Array.isArray(own))own=[];
 const go=id=>{show(id);if(deskKeys.focus)deskKeys.focus();},theme=t=>{look.theme=t;applyLook(true);};
 function commands(){const out=apps.map(a=>({name:a.name,run:()=>go(a.id)}));
@@ -982,15 +982,19 @@ function commands(){const out=apps.map(a=>({name:a.name,run:()=>go(a.id)}));
 function mark(){[...listBox.children].forEach((el,i)=>el.setAttribute('aria-selected',String(i===at)));const el=listBox.children[at];if(el){find.setAttribute('aria-activedescendant',el.id);el.scrollIntoView({block:'nearest'});}else find.removeAttribute('aria-activedescendant');}
 function run(i){const c=hits[i];if(!c)return;box.close();c.run();}
 /* Commands only: a web address is typed in the Web window (owner, 27 December 2026). */
-function paint(){hits=commandMatches(all,find.value);at=0;listBox.replaceChildren(...hits.map((c,i)=>{const el=document.createElement('div'),name=document.createElement('span');el.id='ph-cmd-'+i;el.className='ph-row';el.setAttribute('role','option');name.textContent=c.name;el.append(name);if(c.detail){const s=document.createElement('small');s.textContent=c.detail;el.append(s);}
+function paint(){hits=commandMatches(all,find.value);at=0;moved=false;listBox.replaceChildren(...hits.map((c,i)=>{const el=document.createElement('div'),name=document.createElement('span');el.id='ph-cmd-'+i;el.className='ph-row';el.setAttribute('role','option');name.textContent=c.name;el.append(name);if(c.detail){const s=document.createElement('small');s.textContent=c.detail;el.append(s);}
   el.addEventListener('pointerdown',e=>e.preventDefault());el.addEventListener('click',()=>run(i));return el;}));none.textContent=hits.length?'':'No command found.';find.setAttribute('aria-expanded',String(!!hits.length));mark();}
-function open(){if(ownWindow)return;if(box.open){box.close();return;}closePops();all=commands();find.value='';paint();box.showModal();find.focus();}
-deskKeys.commands=open;find.addEventListener('input',paint);
+function open(){if(ownWindow)return;if(box.open){box.close();return;}closePops();all=commands();find.value='';due=waits=false;enterAt=-1;paint();box.showModal();find.focus();}
+deskKeys.commands=open;find.addEventListener('input',()=>{waits=false;paint();});
 /* What was typed between Alt+Space in the thin client's Browser and the box (its word "typed"): plain text, put before what stands in the
-   box by then. It only searches. Without the box in front it is dropped and kept nowhere. */
-deskKeys.typed=text=>{if(typeof text!=='string'||!box.open||[...document.querySelectorAll('dialog[open]')].some(d=>d!==box&&d.matches(':modal')))return;const add=Array.from(text.slice(0,400).replace(/\p{Cc}/gu,'')).slice(0,100).join('');if(!add)return;
- const from=find.selectionStart,to=find.selectionEnd;find.value=add+find.value;find.setSelectionRange(from+add.length,to+add.length);paint();};
-find.addEventListener('keydown',e=>{if(e.isComposing||e.ctrlKey||e.altKey||e.metaKey)return;const n=hits.length;if(e.key==='Enter'){e.preventDefault();run(at);}else if(n&&(e.key==='ArrowDown'||e.key==='ArrowUp')){e.preventDefault();at=(at+(e.key==='ArrowDown'?1:-1)+n)%n;mark();}});
+   box by then. Without the box in front it is dropped and kept nowhere. It comes once for each box its "commands" opened, also empty; a
+   second one is ignored. Until then the box may show the hits for only the end of the word: an Enter waits for it. That ends
+   once, 500 ms after the first Enter: the Enter that waited does nothing then, and the next one counts at once (the text may never come).
+   Had the person moved the choice, or typed on after the Enter, that Enter is dropped. A key held down is no second Enter. */
+deskKeys.typedDue=()=>{due=box.open;};
+deskKeys.typed=text=>{if(typeof text!=='string'||!due)return;due=false;const enter=waits&&performance.now()-enterAt<=500;waits=false;if(!box.open||[...document.querySelectorAll('dialog[open]')].some(d=>d!==box&&d.matches(':modal')))return;const add=Array.from(text.slice(0,400).replace(/\p{Cc}/gu,'')).slice(0,100).join(''),was=moved;if(add){const from=find.selectionStart,to=find.selectionEnd;find.value=add+find.value;find.setSelectionRange(from+add.length,to+add.length);paint();}
+ if(enter&&!(add&&was))run(at);};
+find.addEventListener('keydown',e=>{if(e.isComposing||e.ctrlKey||e.altKey||e.metaKey)return;const n=hits.length;if(e.key==='Enter'){e.preventDefault();if(e.repeat)return;if(enterAt<0)enterAt=performance.now();if(due&&performance.now()-enterAt<=500)waits=true;else run(at);}else if(n&&(e.key==='ArrowDown'||e.key==='ArrowUp')){e.preventDefault();waits=false;moved=true;at=(at+(e.key==='ArrowDown'?1:-1)+n)%n;mark();}});
 box.addEventListener('pointerdown',e=>{if(e.target===box){const r=box.getBoundingClientRect();if(e.clientX<r.left||e.clientX>r.right||e.clientY<r.top||e.clientY>r.bottom)box.close();}});}
 /* Links to our own pages open here, in the running Desk (CONTRACT.md, section 10): the Windows client's event
    "open-link" {path} or {site, path}, and the thin client's message to this window, which gets an answer. The Desk says
@@ -1188,7 +1192,7 @@ try{await within(wcWeb.over(false));}catch(_){}if(my===layTurn)body.classList.re
    client puts above the Browser, at the place asked for, and gives the keyboard. It holds a picture of the box and no script: what is
    pressed or clicked there is done to the box in this page, and the picture follows the box. Anything else than a yes within
    2.5 seconds: the Browser goes away meanwhile, as before. The thin client keeps the keys from the website for 4 seconds after the
-   Desk's key; all is decided 3.65 seconds after it at the latest, the second for the keyboard included. The thin client closes the window when something else is chosen: cancel. */
+   Desk's key; all is decided about 3.75 seconds after it at the latest, the second for the keyboard included. The thin client closes the window when something else is chosen: cancel. */
 let small=null,smallNo=0;
 function askOver(id,on,box){return new Promise(done=>{const end=ok=>{clearTimeout(timer);removeEventListener('message',hear);done(ok);},timer=setTimeout(()=>end(false),2500),
  hear=e=>{const d=e.data;if(e.source===window&&e.origin===location.origin&&d?.type==='thinclient-over'&&d.id===id)end(d.ok===true);};

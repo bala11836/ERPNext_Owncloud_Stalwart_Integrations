@@ -400,6 +400,8 @@ if(click){for(const e of[new PointerEvent('pointerdown',o),new MouseEvent('click
         small.wait_for_timeout(40)
         self.assertEqual((page.input_value('#ph-cmd-find'), small.input_value('#ph-cmd-find')), ('driv', 'driv'))
         self.assertEqual(small.locator('[role=option]').first.inner_text(), 'Drive')
+        page.evaluate(self.TYPED, '')
+        page.wait_for_timeout(40)
         self.last(small, 'Enter')
         self.assertTrue(self.ended(page))
         self.assertEqual((page.evaluate('WEBNOW.said'), page.evaluate(self.FRONT)[1]), (['hide'], ['drive']))
@@ -498,7 +500,10 @@ if(click){for(const e of[new PointerEvent('pointerdown',o),new MouseEvent('click
         page.wait_for_timeout(40)
         page.keyboard.type('!')
         self.assertEqual(page.input_value('#ph-cmd-find'), 'drive!')
-        page.fill('#ph-cmd-find', '')
+        page.keyboard.press('Escape')
+        self.run_on(page, 1000)
+        self.tell(page, 'commands')
+        page.wait_for_timeout(40)
         page.evaluate(self.TYPED, '<b>' + 'x' * 200)
         page.wait_for_timeout(40)
         self.assertEqual((page.input_value('#ph-cmd-find'), page.locator('#ph-commands b').count()), ('<b>' + 'x' * 97, 0))
@@ -510,7 +515,7 @@ if(click){for(const e of[new PointerEvent('pointerdown',o),new MouseEvent('click
         self.assertEqual(value(), '')
         self.over(page, 'commands')
         self.assertEqual(value(), '', 'not kept for later')
-        for wrong in (None, 5, {'a': 1}, ''):
+        for wrong in (None, 5, {'a': 1}):
             page.evaluate(self.TYPED, wrong)
         page.evaluate("(()=>{const f=document.createElement('iframe');document.body.append(f);f.contentWindow.eval(\"parent.postMessage({source:'thinclient',type:'typed',text:'forged'},'*')\");})()")
         self.assertEqual(value(), '', 'a frame says it')
@@ -526,6 +531,125 @@ if(click){for(const e of[new PointerEvent('pointerdown',o),new MouseEvent('click
         page.evaluate("document.getElementById('ph-commands').showModal()")
         page.evaluate(self.TYPED, 'secret')
         self.assertEqual(value(), '', 'a thin client that does not name the words')
+
+    def waiting(self, direct='', page=None):
+        """The command box in the small window, its text still on the way."""
+        page = page or self.outside(can=('keys-1225', 'keys-1228', 'over-1228', 'switch-off'))
+        page.evaluate("window.OFF=0;addEventListener('message',e=>{if(e.source===window&&e.data?.type==='thinclient-switch-off-ask')OFF++;})")
+        small = self.over(page, 'commands')
+        if direct:
+            small.keyboard.type(direct)
+        return page, small
+
+    def ran(self, page):
+        page.wait_for_timeout(60)
+        for _ in range(6 if not page.locator('#ph-commands').is_visible() else 0):
+            self.run_on(page, 1000)
+        return page.evaluate("(location.hash==='#drive'?['drive']:[]).concat(OFF?['Switch off']:[])"), page.locator('#ph-commands').is_visible()
+
+    def test_an_enter_waits_for_the_text_and_runs_the_hit_for_all_of_it(self):
+        page, small = self.waiting('ve')
+        small.keyboard.press('Enter')
+        self.assertEqual(self.ran(page), ([], True))
+        page.clock.run_for(400)
+        page.evaluate(self.TYPED, 'dri')
+        self.assertEqual(self.ran(page), (['drive'], False))
+
+    def test_the_end_of_a_word_never_switches_off(self):
+        page, small = self.waiting('ff')
+        self.assertEqual(page.locator('#ph-cmd-list [role=option]').first.inner_text(), 'Switch off')
+        small.keyboard.press('Enter')
+        page.evaluate(self.TYPED, 'hando')
+        self.assertEqual(self.ran(page), ([], True))
+        self.assertEqual(page.input_value('#ph-cmd-find'), 'handoff')
+
+    def test_a_text_that_comes_too_late_or_never_starts_nothing(self):
+        page, small = self.waiting('ff')
+        small.keyboard.press('Enter')
+        page.clock.run_for(600)
+        self.assertEqual(self.ran(page), ([], True))
+        page.evaluate(self.TYPED, 'switch o')
+        self.assertEqual(self.ran(page), ([], True), 'the old Enter is gone')
+        small.keyboard.press('Enter')
+        self.assertEqual(self.ran(page), (['Switch off'], False), 'a new one counts at once')
+
+    def test_without_a_text_only_the_first_enter_is_lost(self):
+        page, small = self.waiting('drive')
+        small.keyboard.press('Enter')
+        page.clock.run_for(300)
+        small.keyboard.press('Enter')
+        self.assertEqual(self.ran(page), ([], True), 'still the same wait')
+        page.clock.run_for(300)
+        small.keyboard.down('Enter')
+        self.assertEqual(self.ran(page), (['drive'], False), 'no text came: 500 ms after the first Enter it counts')
+
+    def test_a_held_enter_is_one_enter(self):
+        page, small = self.waiting('ff')
+        small.keyboard.down('Enter')
+        page.clock.run_for(600)
+        small.keyboard.down('Enter')
+        self.assertEqual(self.ran(page), ([], True), 'the repeat after the wait')
+        page.evaluate(self.TYPED, 'switch o')
+        small.keyboard.down('Enter')
+        self.assertEqual(self.ran(page), ([], True), 'and after the text')
+
+    def test_the_wait_belongs_to_the_command_box_alone(self):
+        page, small = self.waiting()
+        self.last(small, 'Escape')
+        page.clock.run_for(2000)
+        small = self.over(page, 'app-next')
+        self.last(small, 'Enter')
+        self.run_on(page, 2000)
+        self.assertEqual(page.evaluate(self.FRONT)[:2], [False, ['erpnext']], 'the popup does not wait')
+        page.evaluate("document.dispatchEvent(new KeyboardEvent('keyup',{key:'Control',bubbles:true}));document.dispatchEvent(new KeyboardEvent('keydown',{code:'Space',key:' ',altKey:true,bubbles:true,cancelable:true}))")
+        page.keyboard.type('drive')
+        page.keyboard.press('Enter')
+        self.assertEqual(self.ran(page), (['drive'], False), 'nor the next command box, opened in the page')
+
+    def test_an_empty_text_lets_the_enter_go(self):
+        page, small = self.waiting('drive')
+        small.keyboard.press('Enter')
+        page.evaluate(self.TYPED, '')
+        self.assertEqual(self.ran(page), (['drive'], False))
+        page, small = self.waiting()
+        small.keyboard.press('ArrowDown')
+        second = page.locator('#ph-cmd-list [aria-selected=true]').inner_text()
+        page.evaluate(self.TYPED, '')
+        page.wait_for_timeout(40)
+        self.assertEqual(page.locator('#ph-cmd-list [aria-selected=true]').inner_text(), second, 'nothing changed, the choice stays')
+
+    def test_a_moved_choice_is_never_run_as_another_command(self):
+        page, small = self.waiting()
+        small.keyboard.press('ArrowDown')
+        small.keyboard.press('Enter')
+        page.evaluate(self.TYPED, 'dri')
+        self.assertEqual(self.ran(page), ([], True))
+        self.assertEqual(page.locator('#ph-cmd-list [aria-selected=true]').inner_text(), 'Drive')
+        for after in ('ArrowDown', 'x'):
+            page, small = self.waiting()
+            small.keyboard.press('Enter')
+            small.keyboard.press(after)
+            page.evaluate(self.TYPED, '')
+            self.assertEqual(self.ran(page), ([], True), after)
+
+    def test_a_second_text_and_a_click(self):
+        page, small = self.waiting()
+        page.evaluate(self.TYPED, 'dri')
+        page.evaluate(self.TYPED, 'zz')
+        page.wait_for_timeout(40)
+        self.assertEqual(page.input_value('#ph-cmd-find'), 'dri')
+        page, small = self.waiting('drive')
+        small.locator('[role=option]').first.click()
+        self.assertEqual(self.ran(page), (['drive'], False), 'a click does not wait')
+
+    def test_a_box_not_opened_by_the_thin_client_waits_for_nothing(self):
+        page = self.outside()
+        page.evaluate("document.querySelector('[data-app-id=erpnext]').click()")
+        self.run_on(page, 1000)
+        page.evaluate("window.OFF=0;document.dispatchEvent(new KeyboardEvent('keydown',{code:'Space',key:' ',altKey:true,bubbles:true,cancelable:true}))")
+        page.keyboard.type('drive')
+        page.keyboard.press('Enter')
+        self.assertEqual(self.ran(page), (['drive'], False))
 
     def test_an_answer_after_two_seconds_still_counts(self):
         page = self.outside()

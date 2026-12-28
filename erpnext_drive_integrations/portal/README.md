@@ -340,7 +340,7 @@ programs: `integrations/desktop-client/CONTRACT.md`, sections 9 and 10.
 | Ctrl + the key above Tab, by its place (Shift: back) | the applications in rotation, most recent first; "User", the person's menu, is the last stop | ~~Ctrl+Tab~~ (24 December 2026) |
 | Ctrl+Tab (Shift: back) | the tabs of the application in front | ~~Ctrl+PageUp / Ctrl+PageDown~~ (20 December 2026) |
 | Alt+Space | the command box | new |
-| Alt+Home | the Desk's Home | new |
+| Alt + the key above Tab, by its place | the Desk's Home | ~~Alt+Home~~ (28 December 2026; still works) |
 | F5, Ctrl+R, Ctrl+F5, Ctrl+Shift+R, Ctrl+N, Alt+F4 | nothing | new |
 | Ctrl+PageUp / PageDown, Alt+PageUp / PageDown | not ours: the editor's own | |
 

@@ -5,7 +5,7 @@ Desk, the same on a thin client and in the Windows client (integrations/desktop-
 | Ctrl + the key above Tab (Shift: back) | the applications in rotation; "User", the person's menu, is one of the stops |
 | Ctrl+Tab (Shift: back) | the tabs of the application in front, the most recently used first |
 | Alt+Space | the command box |
-| Alt+Home | the Desk's Home |
+| Alt + the key above Tab, Alt+Home | the Desk's Home |
 | F5, Ctrl+R, Ctrl+F5, Ctrl+Shift+R, Ctrl+N, Alt+F4 | nothing |
 | Ctrl+PageUp/PageDown, Alt+PageUp/PageDown | not ours |
 
@@ -46,6 +46,8 @@ class InNode(unittest.TestCase):
             (ev('R', 'KeyR', ctrl=1, shift=1), 'none'), (ev('к', 'KeyR', ctrl=1), 'none'), (ev('p', 'KeyR', ctrl=1), ''),
             (ev('n', 'KeyN', ctrl=1), 'none'), (ev('F4', 'F4', alt=1), 'none'), (ev('F4', 'F4'), ''),
             (ev('PageUp', 'PageUp', ctrl=1), ''), (ev('PageDown', 'PageDown', alt=1), ''), (ev('r', 'KeyR'), ''),
+            (ev('`', 'Backquote', alt=1), 'home'), (ev('²', 'Backquote', alt=1), 'home'), (ev('`', 'Quote', alt=1), ''), (ev('`', 'Backquote'), ''),
+            (ev('~', 'Backquote', alt=1, shift=1), ''), (ev('~', 'Backquote', ctrl=1, alt=1, shift=1), ''), (ev('`', 'Backquote', alt=1, meta=1), ''),
             (ev('`', 'Backquote', ctrl=1, alt=1), ''), (ev('Tab', 'Tab', ctrl=1, meta=1), ''), ({}, '')]
         out = wc.node(keys_of(SCRIPT) + 'console.log(JSON.stringify(%s.map(deskKey)));' % json.dumps([t[0] for t in table]))
         self.assertEqual(out, [t[1] for t in table])
@@ -185,9 +187,13 @@ class InABrowser(shared.Browser):
         self.opens(page)
         self.assertEqual(page.evaluate('document.activeElement.id'), 'ph-cmd-find')
         page.keyboard.press('Escape')
-        page.keyboard.press('Alt+Home')
-        self.settle(page)
-        self.assertEqual(self.at(page), '')
+        for key, app in (('Alt+Backquote', 'erpnext'), ('Alt+Home', 'erpnext'), ('Alt+Backquote', 'drive')):     # from our own page and another site's
+            page.evaluate("id=>document.querySelector('[data-app-id='+id+']').click()", app)
+            self.settle(page)
+            (erp if app == 'erpnext' else drive).locator('#f').click()
+            page.keyboard.press(key)
+            self.settle(page)
+            self.assertEqual(self.at(page), '', (key, app))
 
     def test_tabs_of_the_application_in_front_also_in_a_page_without_the_shared_script(self):
         page = self.desk(own=ERP_PAGE.replace(wc.SESSION.replace('</script', '<\\/script'), ''))

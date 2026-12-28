@@ -75,7 +75,7 @@ class HomeTabs(Browser):
                 self.choose(page, 'Approvals')
                 page.evaluate(app)
                 page.evaluate("document.getElementById('ph-home').focus()")
-                page.keyboard.press('Alt+Home')
+                page.keyboard.press('Alt+Backquote')
                 self.assertEqual((shown(), page.evaluate("document.body.classList.contains('ph-active')")), (['Home'], False))
                 self.run_on(page, 1000)
 

@@ -517,7 +517,7 @@ no longer opens the strip on a thin client. The shared keys:
 | ~~Ctrl+Tab~~ | ~~Switches between the Desk's applications~~ | 24 December 2026; replaced 25 December 2026 |
 | ~~Ctrl+PageDown / Ctrl+PageUp~~ | ~~The next / previous tab (Drive and its files; the Web window's tabs)~~ | 20 December 2026; replaced 25 December 2026 |
 | Alt+PageDown / Alt+PageUp | The next / previous sheet in the spreadsheet editor (ONLYOFFICE's own; the "Visible cells" add-on's `sheetkeys.js` leaves them to it) | 20 December 2026, unchanged |
-| Alt+Home | Back to the Desk | unchanged |
+| Alt+Home | Back to the Desk | unchanged; since 28 December 2026 also Alt + the key above Tab |
 
 The editor's own use of these keys (checked 24 December 2026 in ONLYOFFICE's keyboard help for the document,
 spreadsheet and presentation editors): Ctrl+Tab and Ctrl+Shift+Tab are listed only as "switch to the next / previous
@@ -653,7 +653,7 @@ client's side is built and was tried with a stand-in Desk; the thin client's sid
 | Ctrl + the key above Tab, by its place on the keyboard (Shift: back) | The applications in rotation; "User", the person's menu, is a stop |
 | Ctrl+Tab (Shift: back) | The tabs of the application in front (both: [the two popups](#the-two-popups-about-and-shortcuts-28-december-2026)) |
 | Alt+Space | The command box; in the Windows client only while it is in front |
-| Alt+Home | The Desk's Home |
+| ~~Alt+Home~~ Alt + the key above Tab, by its place (28 December 2026, owner: everything with the left hand) | The Desk's Home. Alt+Home, the key before, still works and is no longer listed. With Shift or Ctrl held too: nothing |
 | Ctrl+PageUp / PageDown, Alt+PageUp / PageDown | Not ours: the editor's own |
 | Alt+F4, F5, Ctrl+R, Ctrl+F5, Ctrl+Shift+R, Ctrl+N | Nothing, in every frame |
 
@@ -1113,7 +1113,7 @@ requried", "only admin", then "go, add it to this build".
 with the number of decisions; **Tasks**, only "My work" (Mine | Team), with the number of open tasks, or in red the overdue
 ones. It is one page: a tab hides the other parts (`homeTabs` in `www/place_holder.html`, `data-tab` in
 `public/team_tasks/inbox.css`). The same in a phone's browser, on the thin client and in the Windows client, whose notices
-about an approval or a task open the tab. The logo comes back to the tab that was left; clicked again, with that page in front, it opens Home. Alt+Home always opens Home
+about an approval or a task open the tab. The logo comes back to the tab that was left; clicked again, with that page in front, it opens Home. Alt + the key above Tab always opens Home
 (owner, 28 December 2026: "ok build c"). The numbers are read every
 minute, when the page under the logo comes to the front, with its list, and after a document was saved or decided in the Desk
 (at most every 5 seconds); without an answer in 15 seconds they go. Test: `tests/test_desk_home_tabs.py`.

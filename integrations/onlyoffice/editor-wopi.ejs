@@ -193,7 +193,7 @@ div {
         };
 
         /* cloud-integrations (P198; owner, 25 December 2026): the Desk's keys work in every editor too: Ctrl + the key above
-           Tab (applications), Ctrl+Tab (tabs), Alt+Space (command box), Alt+Home (Home); F5, the other reload keys and
+           Tab (applications), Ctrl+Tab (tabs), Alt+Space (command box), Alt + the key above Tab or Alt+Home (Home); F5, the other reload keys and
            Ctrl+N do nothing. They are taken before ONLYOFFICE sees them, with the release of Ctrl or Alt that follows, and
            the page around (window.top) is told {source: 'cloud-desk-keys', type: 'key', key}. Only on a thin client and in
            the Windows client, whose Desk has these keys: Drive's page says so ({source: 'cloud-desk-tabs', keys: true}
@@ -204,7 +204,7 @@ div {
         function deskKey(e){const c=e.ctrlKey,a=e.altKey,s=e.shiftKey,k=e.key||'',code=e.code||'',l=k.length===1&&k<'\u0080'?k.toLowerCase():code.replace(/^Key/,'').toLowerCase();if(e.metaKey)return'';
         if(k==='F5'||k==='BrowserRefresh')return a?'':'none';
         if(c&&!a){if(code==='Backquote')return s?'app-previous':'app-next';if(k==='Tab')return s?'tab-previous':'tab-next';if(l==='r'||(l==='n'&&!s))return'none';}
-        if(a&&!c&&!s){if(code==='Space')return deskBoxAsked(e);if(k==='Home')return'home';if(k==='F4')return'none';}
+        if(a&&!c&&!s){if(code==='Space')return deskBoxAsked(e);if(code==='Backquote'||k==='Home')return'home';if(k==='F4')return'none';}
         return deskTyped(e);}
         /* After Alt+Space the box opens a moment later, once the Desk has heard of it. What is typed until it has the keyboard goes to
            the box ('type:' and the letter), never into this page, and any other key does nothing here: an Enter would confirm something. */

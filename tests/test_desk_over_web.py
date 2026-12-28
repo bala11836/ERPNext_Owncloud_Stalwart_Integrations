@@ -2,6 +2,7 @@
 and unpolished"), in a real browser. The client is a stand-in: with "over-web" it lays the Desk above the website; without it, or when
 it says no, the website goes away meanwhile, as before. Written with AI assistance.
 """
+import contextlib
 import unittest
 
 from tests import desk_notices_page as shared
@@ -303,6 +304,191 @@ class ThinClient(shared.Browser):
         page.evaluate("(()=>{const f=document.createElement('iframe');document.body.append(f);f.contentWindow.eval(\"parent.postMessage({source:'thinclient',type:'key',key:'app-next'},'*')\");})()")
         page.wait_for_timeout(40)
         self.assertFalse(self.open(page), 'from a page inside')
+
+
+
+@unittest.skipUnless(wc.CHROME and wc.sync_playwright, 'needs Playwright for Python and Chrome')
+class SmallWindow(ThinClient):
+    """The thin client that names "over-1228": the open box in one small window above its Browser. The thin client is a stand-in that
+    answers the Desk's messages; that it places the window and gives it the keyboard is not tried here."""
+    FIRST = ThinClient.FIRST + """window.ASKED=[];window.TC={ok:true};addEventListener('message',e=>{const d=e.data;if(e.source!==window||d?.type!=='thinclient-over-ask')return;ASKED.push(d);if(TC)postMessage({type:'thinclient-over',id:d.id,...TC},location.origin);});"""
+
+    def outside(self, can=('keys-1225', 'keys-1228', 'over-1228')):
+        return super().outside(can)
+
+    def over(self, page, *words):
+        with page.expect_popup() as found:
+            self.tell(page, *words)
+            page.clock.run_for(200)
+        page.wait_for_timeout(40)
+        return found.value
+
+    def to_thin(self, page):
+        page.wait_for_timeout(40)
+        return page.evaluate('ASKED.splice(0)')
+
+    @staticmethod
+    def last(small, key='', up='', click=''):
+        """What ends the window, done a moment later: Playwright waits for ever for a press in a window that closes under it."""
+        small.evaluate("""([key,up,click])=>{const c=new MessageChannel();c.port1.onmessage=()=>{const at=click?[...document.querySelectorAll('button')].find(b=>b.id===click||b.innerText.trim()===click):document.activeElement||document.body,o={bubbles:true,cancelable:true};
+if(click){for(const e of[new PointerEvent('pointerdown',o),new MouseEvent('click',o)])at.dispatchEvent(e);}else at.dispatchEvent(new KeyboardEvent(up?'keyup':'keydown',{key:key||up,...o}));};c.port2.postMessage(0);}""", [key, up, click])
+        with contextlib.suppress(Exception):
+            small.wait_for_event('close', timeout=3000)
+
+    def ended(self, page):
+        """The Desk closed the window and told it."""
+        asked = self.to_thin(page)
+        for _ in range(100):
+            if len(page.context.pages) == 1:
+                break
+            page.wait_for_timeout(20)
+        return len(page.context.pages) == 1 and [a['on'] for a in asked] == [False]
+
+    def test_the_hello_names_it(self):
+        self.assertIn('over-1228', self.outside().evaluate('HELLO')[0])
+
+    def test_the_popup_with_its_keys(self):
+        page = self.outside()
+        small = self.over(page, 'app-next')
+        ask = self.to_thin(page)[0]
+        box = page.evaluate("(()=>{const r=document.getElementById('ph-switcher').getBoundingClientRect();return[r.left,r.top,r.width,r.height]})()")
+        self.assertEqual(sorted(ask), ['box', 'id', 'on', 'type'])
+        for got, want in zip((ask['box'][k] for k in ('x', 'y', 'width', 'height')), box):
+            self.assertLessEqual(abs(got - want), 1)
+        self.assertEqual(page.evaluate('WEBNOW.said'), [], 'the Browser stays')
+        self.assertEqual(small.url, 'about:blank')
+        self.assertTrue(small.evaluate('window.opener===null&&!document.scripts.length&&!document.querySelector("[href],[onclick]")'))
+        marked = lambda: small.locator('[aria-selected=true]').inner_text()
+        first = marked()
+        self.assertIn('Browser', small.locator('button').all_inner_texts())
+        small.keyboard.down('Control')
+        small.keyboard.press('ArrowRight')
+        small.wait_for_timeout(30)
+        self.assertNotEqual(marked(), first)
+        small.keyboard.press('ArrowLeft')
+        small.wait_for_timeout(30)
+        self.assertEqual(marked(), first)
+        self.last(small, up='Control')
+        self.assertTrue(self.ended(page))
+        self.assertEqual((page.evaluate('WEBNOW.said'), page.evaluate(self.FRONT)[:2]), (['hide'], [False, ['erpnext']]))
+
+    def test_escape_and_a_click_in_the_popup(self):
+        page = self.outside()
+        small = self.over(page, 'app-next')
+        self.to_thin(page)
+        self.last(small, 'Escape')
+        self.assertTrue(self.ended(page))
+        self.assertEqual((page.evaluate('WEBNOW.said'), page.evaluate(self.FRONT)[0]), ([], True))
+        page.clock.run_for(2000)
+        small = self.over(page, 'app-next')
+        self.to_thin(page)
+        self.last(small, click='Drive')
+        self.assertTrue(self.ended(page))
+        self.assertEqual((page.evaluate('WEBNOW.said'), page.evaluate(self.FRONT)[1]), (['hide'], ['drive']))
+
+    def test_a_quick_swap_opens_no_window(self):
+        page = self.outside()
+        self.tell(page, 'app-next', 'ctrl-up')
+        self.run_on(page, 1000)
+        self.assertEqual((self.to_thin(page), page.evaluate('WEBNOW.said'), page.evaluate(self.FRONT)[:2]), ([], ['hide'], [False, ['erpnext']]))
+
+    def test_the_command_box(self):
+        page = self.outside()
+        small = self.over(page, 'commands')
+        self.to_thin(page)
+        small.keyboard.type('driv')
+        small.wait_for_timeout(40)
+        self.assertEqual((page.input_value('#ph-cmd-find'), small.input_value('#ph-cmd-find')), ('driv', 'driv'))
+        self.assertEqual(small.locator('[role=option]').first.inner_text(), 'Drive')
+        self.last(small, 'Enter')
+        self.assertTrue(self.ended(page))
+        self.assertEqual((page.evaluate('WEBNOW.said'), page.evaluate(self.FRONT)[1]), (['hide'], ['drive']))
+
+    def test_the_menu_under_the_name(self):
+        page = self.outside()
+        with page.expect_popup() as found:
+            page.click('#ph-user')
+        small = found.value
+        small.wait_for_timeout(40)
+        self.to_thin(page)
+        self.assertEqual(page.evaluate('WEBNOW.said'), [])
+        small.locator('button[data-colour-choice]:not([aria-pressed=true])').first.click()
+        small.wait_for_timeout(40)
+        self.assertEqual(small.evaluate("document.documentElement.getAttribute('style')"), page.evaluate("document.documentElement.getAttribute('style')"))
+        small.keyboard.press('ArrowDown')
+        small.wait_for_timeout(40)
+        self.assertEqual(small.locator('.ph-at').count(), 1)
+        self.last(small, click='ph-shortcuts-open')
+        page.wait_for_timeout(60)
+        self.assertTrue(self.ended(page))
+        self.assertEqual((page.locator('#ph-shortcuts').is_visible(), page.evaluate('WEBNOW.said')), (True, ['hide']), 'the list itself opens in the page')
+
+    def test_the_thin_client_closes_it(self):
+        for word, box in (('app-next', '#ph-switcher'), ('commands', '#ph-commands')):
+            page = self.outside()
+            small = self.over(page, word)
+            self.to_thin(page)
+            small.close()
+            page.clock.run_for(400)
+            page.wait_for_timeout(40)
+            self.assertEqual((page.locator(box).is_visible(), page.evaluate(self.FRONT)[0], page.evaluate('WEBNOW.said'), self.to_thin(page)), (False, True, [], []), word)
+
+    def test_no_answer_or_no(self):
+        for answer in (None, {'ok': False, 'code': 'not_now'}):
+            page = self.outside()
+            page.evaluate('a=>{TC=a;}', answer)
+            self.tell(page, 'commands')
+            page.wait_for_timeout(40)
+            self.run_on(page, 2000)
+            self.assertTrue(page.locator('#ph-commands').is_visible())
+            self.assertEqual((page.evaluate('WEBNOW.said'), len(page.context.pages)), (['hide'], 1))
+            page.keyboard.press('Escape')
+            self.run_on(page, 1000)
+            self.assertEqual(page.evaluate('WEBNOW.said'), ['hide', 'show'])
+
+    def test_closed_before_the_answer(self):
+        page = self.outside()
+        page.evaluate('TC=null')
+        self.tell(page, 'commands')
+        page.keyboard.press('Escape')
+        asked = self.to_thin(page)
+        self.assertEqual([a['on'] for a in asked], [True, False])
+        page.evaluate("id=>postMessage({type:'thinclient-over',id,ok:true},location.origin)", asked[0]['id'])
+        page.wait_for_timeout(60)
+        self.assertEqual((len(page.context.pages), page.evaluate('WEBNOW.said')), (1, []))
+
+    def test_a_name_is_text_and_nothing_comes_from_outside(self):
+        page = self.outside()
+        page.evaluate("()=>{const a=document.querySelector('[data-app-id=drive]');a.querySelector('svg,img')?.remove();a.insertAdjacentHTML('afterbegin','<img src=\"https://elsewhere.example.net/i.png\" onerror=\"window.BAD=1\">');}")
+        seen = []
+        page.context.on('request', lambda r: seen.append(r.url))
+        small = self.over(page, 'app-next')
+        self.assertEqual(small.locator('img[src*=elsewhere],[onerror]').count(), 0)
+
+    def test_it_ends_when_a_helper_begins_to_see_the_screen(self):
+        self.FIRST += self.THIN
+        page = self.person(page_of=lambda **_o: self.outside(can=('keys-1228', 'over-1228', 'support')))
+        self.ask(page)
+        self.mine = dict(self.mine, state='taken', helper='Ravi', attempt=1)
+        self.run_on(page, 5000)
+        self.assertTrue(page.evaluate(self.FRONT)[0])
+        self.to_thin(page)
+        page.evaluate('WEBNOW.said=[]')
+        self.over(page, 'commands')
+        self.assertEqual([a['on'] for a in self.to_thin(page)], [True])
+        self.mine = dict(self.mine, state='allowed')
+        page.evaluate("postMessage({source:'thinclient',type:'support-state',state:'allowed',helper:'Ravi'},location.origin)")
+        page.wait_for_timeout(40)
+        self.run_on(page, 1000)
+        self.assertTrue(self.ended(page))
+        self.assertEqual((page.evaluate('WEBNOW.said'), page.locator('#ph-commands').is_visible()), (['hide'], True), 'the box stands in the page then')
+
+    # the counting of the older thin client does not apply here
+    test_a_quick_press_in_its_browser_and_the_count_that_comes_with_it = test_the_count_first_then_the_word = None
+    test_two_presses_before_the_count_is_read = test_two_presses_and_one_count_after_the_other = None
+    test_a_word_whose_count_never_comes = test_no_count_belongs_to_the_command_box_or_home = None
+    test_no_word_is_counted_while_a_question_is_open = test_the_words_move_open_and_cancel = None
+    test_the_command_box_and_home_from_its_browser = test_only_from_this_window_and_only_when_the_thin_client_names_it = None
 
 
 if __name__ == '__main__':

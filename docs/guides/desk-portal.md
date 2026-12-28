@@ -620,7 +620,7 @@ so both windows show the same.
 | Ctrl+Tab, quick or held | The same with the tabs of the application in front, the most recently used first; the popup below the middle. In the Windows client's Browser: its tabs |
 | In a popup, Ctrl held | The same key or the arrows move; Enter or a click opens; letting go of Ctrl opens the marked one; Escape or a click beside it closes it |
 | Enter or Escape held down | The page that comes in front gets nothing of it: it has the keyboard when the key is let go |
-| Command box, menu, About, Shortcuts or a popup while the Browser is in front | Windows client that names `over-web`: they lie over the website, which stays drawn. An older one, and the thin client: the website goes away meanwhile, as before |
+| Command box, menu, About, Shortcuts or a popup while the Browser is in front | Windows client that names `over-web`: they lie over the website, which stays drawn. A thin client that names `over-1228`: the two popups, the command box and the menu stand in one small window above its Browser, which stays drawn; About and Shortcuts not. Any older one: the website goes away meanwhile, as before |
 
 - Never both popups at once. "Web" is called **"Browser"** wherever a person reads it.
 - **The menu under the name:** "About", "Shortcuts", "Minimise" (only a Windows client that names `put-away`), "Lock", "Sign out", on a thin client "Switch off". ~~"Commands"~~ is gone
@@ -639,7 +639,13 @@ so both windows show the same.
 
 **Code:** `www/place_holder.html`: `deskKeys.press`, `up`, `host` (the Windows client's words) and `thin` (the thin client's), `takeKeys`, `holdOn`, `stepSwitch`, `stepTabs`, `lay`, `shortcutsHere`.
 **Tests:** `tests/test_desk_popups.py`, `test_desk_over_web.py`, `test_desk_shortcuts.py`. **Setting it up:** nothing. The server's Desk page goes out before the two programs; each new part shows
-only when the program names it (`over-web`, `put-away`, `keys-1228`).
+only when the program names it (`over-web`, `put-away`, `keys-1228`, `over-1228`).
+
+**The small window on a thin client.** The Desk asks with `{type:'thinclient-over-ask', id, on:true, box}` (the box in the page's pixels) and opens one empty window only after
+`{type:'thinclient-over', id, ok:true}`; no answer within 1.5 seconds or another one: the Browser goes away meanwhile. The window holds a picture of the box, names as text, and
+no script; it is given no way back to the Desk. A key or a click there is done to the same line of the box in the page, and to nothing else. It ends with the box (`on:false`),
+and when the thin client closes it, that is cancel. A quick press opens none. While a helper sees the screen it is not used. Code: `layThin`, `smallDraw`; test: `SmallWindow` in
+`tests/test_desk_over_web.py`, with a stand-in for the thin client.
 
 ## The Desk's keys, the menu, the command box and links (P198, third build)
 

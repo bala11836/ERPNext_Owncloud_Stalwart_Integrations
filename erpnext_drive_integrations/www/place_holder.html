@@ -871,8 +871,10 @@ wcCall('on','key',k=>deskKeys.host(k));
    come by a look three seconds later stands for none. */
 let fromBrowser=false,cameAt=0,early=0,waits=[];
 webForSwitch.count=(rose,asked)=>{const n=Math.min(rose,waits.length);waits=waits.slice(n).filter(t=>asked-t<3000);return rose-n;};
-deskKeys.thin=name=>{let counts=name==='app-next';
- if(name==='app-next'){if(early&&Date.now()-cameAt<1000){const opened=early<0;early=Math.abs(early)-1;counts=false;if(opened&&kind)return;}fromBrowser=!kind;}
+deskKeys.thin=name=>{let counts=name==='app-next'&&!hostCan('over-1228');
+ /* "over-1228": it hides nothing and counts nothing at "app-next", the Browser is still in front */
+ if(name==='app-next'&&!counts){if(!webFront())webForSwitch.seen?.();}
+ else if(name==='app-next'){if(early&&Date.now()-cameAt<1000){const opened=early<0;early=Math.abs(early)-1;counts=false;if(opened&&kind)return;}fromBrowser=!kind;}
  else if((name==='commands'||name==='home')&&!webFront())webForSwitch.seen?.();
  const took=deskKeys.host(name);fromBrowser=false;if(took&&counts)waits.push(Date.now());};
 const nameOf=id=>id==='web'?'Browser':id==='calc'?'Calculator':id==='user'?'User':(manifest.get(id)?.name||id);
@@ -992,7 +994,7 @@ box.addEventListener('pointerdown',e=>{if(e.target===box){const r=box.getBoundin
 wcCall('on','open-link',d=>{if(!openLink(d))sayIt(NO_APP);});
 /* The thin client closed a window whose page is not allowed (its message "blocked", without an address);
    the Desk says so (text agreed 25 December 2026). */
-if(thinClient&&!ownWindow){const hello=()=>window.postMessage({source:'desk',type:'hello',can:['open-link','blocked','upload-off','download-off','uploaded','download','keys-1228']},location.origin);
+if(thinClient&&!ownWindow){const hello=()=>window.postMessage({source:'desk',type:'hello',can:['open-link','blocked','upload-off','download-off','uploaded','download','keys-1228','over-1228']},location.origin);
  addEventListener('message',e=>{const d=e.data;if(e.source!==window||e.origin!==location.origin||d?.source!=='thinclient')return;if(d.type==='hello')hello();else if(d.type==='key'){if(hostCan('keys-1228'))deskKeys.thin?.(d.key);}else if(['blocked','upload-off','download-off','download','uploaded'].includes(d.type)){if(webForSwitch.event)webForSwitch.event(d);else if(d.type==='blocked')sayIt('That page is not allowed on this thin client.');}else if(d.type==='open-link'){
   /* answered at once, before anything is opened or waits: without an answer in 2 seconds the thin client loads the Desk again */
   const ok=!!deskLink(d,apps,location.origin)||deskOwn(d,location.origin);window.postMessage({source:'desk',type:'open-link',ok},location.origin);if(ok)openLink(d);else sayIt(NO_APP);}});hello();}
@@ -1171,11 +1173,61 @@ let hiding=0;const openNow=()=>[...document.querySelectorAll('.ph-pop,.ph-test-r
    this page, with a transparent ground, above the website while one of these boxes is open; the website stays as it is. Any other box, a
    client that cannot or says no: the website goes away meanwhile, as before. */
 const LAID=new Set(['ph-commands','ph-switcher','ph-tabswitch','ph-user-menu','ph-about','ph-shortcuts']);let laid=false,layTurn=0,layNo=false;
-const canLay=()=>!!wcWeb&&hostCan('over-web')&&typeof wcWeb.over==='function'&&!helpCover.on();
+const canLay=()=>!helpCover.on()&&(thinClient?hostCan('over-1228'):!!wcWeb&&hostCan('over-web')&&typeof wcWeb.over==='function');
+/* On a thin client one box at a time, and only these four */
+const canStay=open=>open.every(e=>LAID.has(e.id))&&(!thinClient||(open.length===1&&!['ph-about','ph-shortcuts'].includes(open[0].id)));
 const within=answer=>Promise.race([answer,new Promise(r=>setTimeout(r,1500))]);
-async function lay(on){if(on===laid)return;laid=on;const my=++layTurn;
+async function lay(on){if(thinClient)return layThin(on);if(on===laid)return;laid=on;const my=++layTurn;
 if(on){body.classList.add('ph-over');let ok=false;try{const a=await within(wcWeb.over(true));ok=!!a&&a.ok===true;}catch(_){}if(ok||my!==layTurn)return;layNo=true;void lay(false);place();return;}
 try{await within(wcWeb.over(false));}catch(_){}if(my===layTurn)body.classList.remove('ph-over');}
+/* The thin client ("over-1228"): its Browser is a window of its own, so the open box is drawn again in one small window, which the thin
+   client puts above the Browser, at the place asked for, and gives the keyboard. It holds a picture of the box and no script: what is
+   pressed or clicked there is done to the box in this page, and the picture follows the box. Anything else than a yes within
+   1.5 seconds: the Browser goes away meanwhile, as before. The thin client closes the window when something else is chosen: cancel. */
+let small=null,smallNo=0;
+function askOver(id,on,box){return new Promise(done=>{const end=ok=>{clearTimeout(timer);removeEventListener('message',hear);done(ok);},timer=setTimeout(()=>end(false),1500),
+ hear=e=>{const d=e.data;if(e.source===window&&e.origin===location.origin&&d?.type==='thinclient-over'&&d.id===id)end(d.ok===true);};
+ if(on)addEventListener('message',hear);else end(true);window.postMessage(Object.assign({type:'thinclient-over-ask',id,on},on?{box}:{}),location.origin);});}
+function smallEnd(byThem){const s=small;if(!s)return;small=null;clearInterval(s.watch);s.follow?.disconnect();document.removeEventListener('focusin',s.draw);removeEventListener('pagehide',s.gone);
+ if(!byThem){try{s.win?.close();}catch(_){}void askOver(s.id,false);}}
+async function layThin(on){const el=on?openNow()[0]:null;if(on?small?.el===el:!small)return;smallEnd();laid=on;if(!on)return;
+ const r=el.getBoundingClientRect(),box={x:Math.round(r.left),y:Math.round(r.top),width:Math.ceil(r.width),height:Math.ceil(r.height)},s=small={id:'o'+(++smallNo),el};
+ const ok=await askOver(s.id,true,box);if(small!==s)return;
+ if(ok)try{s.win=window.open('','ph-over-'+s.id,'popup,width='+box.width+',height='+box.height);}catch(_){}
+ if(!s.win){smallEnd();laid=false;layNo=true;place();return;}
+ smallDraw(s);}
+/* The page's own rules, as they hold for this page's width and not for the small window's. */
+function smallRules(rules){let out='';for(const r of rules)out+=r instanceof CSSMediaRule?matchMedia(r.conditionText).matches?smallRules(r.cssRules):'':r.cssText+'\n';return out;}
+function smallDraw(s){const w=s.win,d=w.document,el=s.el,style=d.createElement('style'),shell=d.importNode(el,false);let field=null,from=[],to=[];try{w.opener=null;}catch(_){}
+ style.textContent=smallRules(document.querySelector('style').sheet.cssRules)+'html,body{margin:0!important;height:100%;overflow:hidden;background:var(--ph-card)!important}#'+el.id+'{position:static!important;box-sizing:border-box!important;transform:none!important;margin:0!important;width:100%!important;max-width:none!important;height:100%!important;max-height:none!important;border-radius:0!important;box-shadow:none!important}'
+  +'#ph-commands{display:flex;flex-direction:column}#ph-cmd-find{flex:none;box-sizing:border-box}#ph-cmd-list{flex:0 1 auto;min-height:0;max-height:none!important}.ph-at{outline:2px solid var(--ph-accent);outline-offset:-2px}';
+ d.head.replaceChildren(style);d.body.replaceChildren(shell);
+ const same=(a,b)=>{for(const n of[...b.attributes])if(!a.hasAttribute(n.name))b.removeAttribute(n.name);for(const n of a.attributes)if(!/^on/i.test(n.name))b.setAttribute(n.name,n.value);};
+ /* names stay text; a picture only from here */
+ const clean=n=>{for(const x of n.querySelectorAll('script,iframe,object,link'))x.remove();for(const x of[n,...n.querySelectorAll('*')]){for(const a of[...x.attributes])if(/^on|^(href|srcset|formaction)$/i.test(a.name))x.removeAttribute(a.name);if(x.tagName==='IMG'){const u=x.src;if(u&&!u.startsWith(location.origin+'/')&&!u.startsWith('data:image/'))x.remove();}}return n;};
+ s.draw=()=>{if(small!==s||w.closed)return;same(root,d.documentElement);d.body.className=body.className;same(el,shell);const at=document.activeElement;from=[el];to=[shell];
+  for(const n of[...shell.childNodes])if(n!==field)n.remove();
+  for(const n of el.childNodes){if(n.nodeType===1&&n.id==='ph-cmd-find'){if(!field){field=d.importNode(n,false);shell.append(field);}else same(n,field);if(field.value!==n.value)field.value=n.value;from.push(n);to.push(field);continue;}
+   const c=d.importNode(n,true);if(n.nodeType===1){from.push(n,...n.querySelectorAll('*'));to.push(c,...c.querySelectorAll('*'));if(at&&at!==n&&!n.contains(at));else to[from.indexOf(at)]?.classList.add('ph-at');clean(c);}shell.append(c);}
+  shell.querySelector('[aria-selected=true],.ph-at')?.scrollIntoView({block:'nearest'});};
+ s.draw();
+ const mine=t=>from[to.indexOf(t.nodeType===1?t:t.parentElement)],again=(e,target)=>{const n=new KeyboardEvent(e.type,{key:e.key,code:e.code,ctrlKey:e.ctrlKey,altKey:e.altKey,shiftKey:e.shiftKey,metaKey:e.metaKey,repeat:e.repeat,bubbles:true,cancelable:true});target.dispatchEvent(n);};
+ const target=()=>{const a=document.activeElement;return a&&el.contains(a)?a:el.id==='ph-commands'?$('ph-cmd-find'):el;};
+ d.addEventListener('keydown',e=>{if(small!==s||e.isComposing)return;const desk=deskKey(e),typing=field&&!desk&&!['Enter','Escape','ArrowUp','ArrowDown','Tab'].includes(e.key);if(typing)return;e.preventDefault();
+  if(e.key==='Escape'&&el.tagName==='DIALOG'){el.close();return;}
+  if(!desk&&el.id==='ph-user-menu'&&(e.key==='Enter'||e.key===' ')){if(!e.repeat&&el.contains(document.activeElement))document.activeElement.click();return;}
+  if(e.key==='Tab'&&!desk){if(el.id==='ph-user-menu')target().dispatchEvent(new KeyboardEvent('keydown',{key:e.shiftKey?'ArrowUp':'ArrowDown',bubbles:true,cancelable:true}));return;}
+  again(e,target());},true);
+ d.addEventListener('keyup',e=>{if(small===s)again(e,target());},true);
+ d.addEventListener('input',()=>{if(small!==s||!field)return;const f=$('ph-cmd-find');f.value=field.value;f.dispatchEvent(new Event('input'));});
+ d.addEventListener('contextmenu',e=>e.preventDefault());d.addEventListener('dragstart',e=>e.preventDefault());
+ d.addEventListener('pointerdown',e=>{if(small!==s||e.button||e.target===field)return;e.preventDefault();const t=mine(e.target);if(t)t.dispatchEvent(new PointerEvent('pointerdown',{bubbles:true,cancelable:true}));},true);
+ d.addEventListener('mousedown',e=>{if(e.target!==field)e.preventDefault();},true);
+ d.addEventListener('click',e=>{if(small!==s||e.target===field)return;e.preventDefault();const t=mine(e.target);if(t&&t!==el)t.dispatchEvent(new MouseEvent('click',{bubbles:true,cancelable:true}));},true);
+ s.follow=new MutationObserver(s.draw);s.follow.observe(el,{subtree:true,childList:true,characterData:true,attributes:true});s.follow.observe(root,{attributes:true});document.addEventListener('focusin',s.draw);
+ s.gone=()=>smallEnd();addEventListener('pagehide',s.gone);
+ s.watch=setInterval(()=>{if(small!==s)return;if(w.closed){smallEnd(true);layEnded();}else if(helpCover.on())place();},150);
+ (field||w).focus();}
 /* The client ended it by itself: the box closes. */
 function layEnded(){if(!laid)return;laid=false;layTurn++;body.classList.remove('ph-over');deskKeys.cancel?.();closePops();for(const e of openNow())if(LAID.has(e.id)&&e.open)e.close();}
 /* The browser's tabs for Ctrl+Tab: names only, never an address. */
@@ -1186,7 +1238,7 @@ function mark(on){if(on){button.setAttribute('aria-current','page');for(const a 
    again and has the keyboard. was: it showed before; the answer of the window itself counts more. turn: a newer try decides for itself. */
 let turn=0;async function refused(was,my){let on=was;try{const s=await(await helper('/web/status')).json();if(typeof s?.shown==='boolean')on=s.shown;}catch(_){}
 if(my!==turn||!current)return;if(on){sent=true;return;}current=false;sent=false;mark(false);show(fromHash().id,false);if(typeof webForSwitch==='object')webForSwitch.refocus?.();}
-function place(force){const open=openNow();if(!open.length)layNo=false;const over=current&&sent&&!layNo&&open.length>0&&open.every(e=>LAID.has(e.id))&&canLay(),want=current&&(!open.length||over);if(over)void lay(true);if(!force&&want===sent){if(!over)void lay(false);return;}const was=sent,my=++turn;sent=want;const go=()=>(want?post('/web/show',{top:barTop()}):post('/web/hide')).catch(e=>{if(!want){sent=true;return;}say(notOpen(e),true);return refused(was,my);});
+function place(force){const open=openNow();if(!open.length)layNo=false;const over=current&&sent&&!layNo&&open.length>0&&canStay(open)&&canLay(),want=current&&(!open.length||over);if(over)void lay(true);if(!force&&want===sent){if(!over)void lay(false);return;}const was=sent,my=++turn;sent=want;const go=()=>(want?post('/web/show',{top:barTop()}):post('/web/hide')).catch(e=>{if(!want){sent=true;return;}say(notOpen(e),true);return refused(was,my);});
 /* While a helper sees this window: covered before the Web window shows, and until it is gone. */
 if(!helpCover.on()){void go().then(()=>{if(!want)void lay(false);});return;}if(want)void helpCover.covered().then(()=>{if(sent)void go();});else{hiding++;void go().then(()=>{hiding--;void lay(false);helpCover.changed();});}}
 const notOpen=e=>'The web browser did not open'+(e.message?': '+e.message:'.');
@@ -1195,7 +1247,7 @@ appShown.push(()=>{if(!current)return;current=false;mark(false);place();});
 /* P277: the Web app in the Desk's Alt+Tab switcher (block P277-SWITCH): it is listed while its window is open; choosing
    it shows the window as the "Web" button does; a key that reaches the Desk while it was in front means the thin
    client already hid it (leave). */
-if(typeof webForSwitch==='object')Object.assign(webForSwitch,{open:()=>state.open,front:()=>current,seen:()=>{current=sent=true;mark(true);},show:()=>void openWeb(''),leave:()=>{current=false;sent=false;mark(false);}});
+if(typeof webForSwitch==='object')Object.assign(webForSwitch,{open:()=>state.open,front:()=>current,seen:()=>{current=sent=true;mark(true);},show:()=>void openWeb(''),leave:()=>{if(thinClient&&hostCan('over-1228')){webForSwitch.hide();return;}current=false;sent=false;mark(false);}});
 if(typeof webForSwitch==='object')Object.assign(webForSwitch,{hide:()=>{if(!current)return;current=false;mark(false);place();},over:()=>current||sent||hiding>0,lays:canLay,tabs:()=>typeof wcWeb?.tab==='function'&&webTabs.some(t=>!t.current)?{tabs:webTabs,pick:webPick}:null});
 /* The Windows client does not hide its Web window by itself at a key: the Desk does. */
 if(window.desktopClient)webForSwitch.leave=webForSwitch.hide;

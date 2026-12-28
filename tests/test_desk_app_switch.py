@@ -174,7 +174,7 @@ class WebInTheSwitcher(unittest.TestCase):
 
     def test_listed_while_its_window_is_open(self):
         self.assertIn("const ids=()=>[...apps.map(a=>a.id).filter(id=>manifest.has(id)),...(webOpen()||webFront()?['web']:[]),...(calcForSwitch.listed&&calcForSwitch.listed()?['calc']:[]),'user'];", SWITCH)
-        self.assertIn("if(typeof webForSwitch==='object')Object.assign(webForSwitch,{open:()=>state.open,front:()=>current,seen:()=>{current=sent=true;mark(true);},show:()=>void openWeb(''),leave:()=>{current=false;sent=false;mark(false);}});", self.WEB)
+        self.assertIn("if(typeof webForSwitch==='object')Object.assign(webForSwitch,{open:()=>state.open,front:()=>current,seen:()=>{current=sent=true;mark(true);},show:()=>void openWeb(''),leave:()=>{if(thinClient&&hostCan('over-1228')){webForSwitch.hide();return;}current=false;sent=false;mark(false);}});", self.WEB)
 
     def test_chosen_it_shows_as_the_web_button_does(self):
         self.assertIn("if(id==='web'){afterWeb=false;if(calcForSwitch.hide)calcForSwitch.hide();const open=()=>{if(!webFront()&&webForSwitch.show)webForSwitch.show();};if(hold)afterHold=open;else open();return;}", SWITCH)

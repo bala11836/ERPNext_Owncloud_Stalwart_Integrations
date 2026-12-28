@@ -109,7 +109,7 @@ tap leads to a finished screen. This folder currently holds the foundation every
     are never read again by themselves (core `Recovery` R11, R13) where the screen knows the reason: Cockpit's figures,
     HR, number checks, away-day incidents, other sign-ins (by `Why`), Tasks' list, an approval's whole document and the faces' agreement and workers
     (by the answer's code, R13). Cockpit's attendance, My attendance, My team, Inbox, approvals and sign-up checks do
-    not yet carry the reason out of their reads: a refusal there is read again at the passes (a read only; cleanup row). An approval's whole document is read again by itself as well.
+    not yet carry the reason out of their reads: a refusal there is read again at the passes (a read only; cleanup row).
     Nothing that decides, approves, pays or signs is automatic. One write is (OUT-2, MD 8 Dec): an own check-in or
     check-out whose answer was lost waits in the outbox for its minutes, and while it waits each pass runs the outbox,
     which asks `request_status` and sends the same request, unchanged, only when it never arrived (`ResendLost`).

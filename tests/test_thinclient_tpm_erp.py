@@ -33,7 +33,17 @@ class Refused(Exception):
 
 class FakeCache:
     def __init__(self):
-        self.data = {}
+        self.data, self.marks = {}, set()
+
+    def make_key(self, name):
+        return f'site|{name}'.encode()
+
+    def set(self, key, value, nx=False, ex=None):
+        assert nx and ex
+        if key in self.marks:
+            return None
+        self.marks.add(key)
+        return True
 
     def hgetall(self, name):
         # As Frappe's own cache: Redis answers the keys as bytes, whatever they were written as
@@ -221,6 +231,30 @@ class Erp(unittest.TestCase):
         entry = self.waiting.waiting_list()['waiting'][0]
         self.assertTrue(entry['code'].replace(' ', '').endswith(six), 'the page shows the TPM\'s six at the end')
         return self.waiting.approve(entry['id'], six)
+
+    def test_two_proofs_of_one_challenge_at_the_same_moment_only_one_passes(self):
+        self.proof()
+        self.admin_approves(P.tpm_code(self.fx.ek_area))
+        self.service_calls.clear()
+        prove, answers = self.tpm.prove, []
+
+        def both(**kw):
+            read = self.tpm.cache_hash.read
+
+            def first_reads(name):
+                found = read(name)
+                self.tpm.cache_hash.read = read
+                answers.append(prove(**kw))     # the second one runs whole between the first one's reading and deleting
+                return found
+            self.tpm.cache_hash.read = first_reads
+            try:
+                return prove(**kw)
+            finally:
+                self.tpm.cache_hash.read = read
+        with mock.patch.object(self.tpm, 'prove', both):
+            self.refused_proof('challenge_unknown')
+        self.assertEqual([a['result'] for a in answers], ['approved'])
+        self.assertEqual(len(self.service_calls), 1)
 
     def subjects(self):
         return [row['subject'] for row in self.frappe.logs]

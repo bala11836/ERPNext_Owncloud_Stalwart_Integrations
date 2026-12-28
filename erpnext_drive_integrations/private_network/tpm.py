@@ -39,6 +39,7 @@ from erpnext_drive_integrations.private_network import thinclient_approval as ru
 from erpnext_drive_integrations.private_network import tpm_proof as proof
 
 CHALLENGES = 'p366:tpm-challenges'
+USED = 'p366:tpm-challenge-used'
 PENDING = 'p366:tpm-pending'
 MAX_CHALLENGES = 200      # fixed: anyone may ask, so at most this many open challenges at once
 MAX_PENDING = 100
@@ -190,6 +191,8 @@ def prove(id=None, secret=None, quote=None, signature=None, log=None, cmdline=No
     challenge_id = id if isinstance(id, str) and CHALLENGE_ID.fullmatch(id) else ''
     found = cache_hash.read(CHALLENGES)
     entry = found.get(challenge_id) if challenge_id else None
+    if entry and not frappe.cache.set(frappe.cache.make_key(f'{USED}:{challenge_id}'), 1, nx=True, ex=2 * proof.CHALLENGE_SECONDS):
+        entry = None   # of two requests at the same moment only one gets it (as once.take)
     if challenge_id:
         frappe.cache.hdel(CHALLENGES, challenge_id)   # once, whatever happens below
     name = (entry or {}).get('name')

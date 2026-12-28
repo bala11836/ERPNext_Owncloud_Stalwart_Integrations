@@ -9,6 +9,8 @@ text and the blueprint stores literal lists, so this tool rewrites those copies:
   * invite-recovery/install_native.py   allowed
   * configuration.json                  webauthn_allowed_device_types, and the
                                         embedded copies of native_recovery.py
+  * outside-reader/outside_reader.py    ALLOWED_AAGUIDS, from the list `outside_readers` (P409): Windows Hello
+                                        stands only there, never in the list for everybody
 
     python3 tools/sync_passkey_providers.py          # rewrite the copies
     python3 tools/sync_passkey_providers.py --check  # exit 1 if any copy differs
@@ -26,11 +28,12 @@ NATIVE = AUTH / "invite-recovery/native_recovery.py"
 POLICY = AUTH / "invite-recovery/provider_policy.py"
 INSTALL = AUTH / "invite-recovery/install_native.py"
 BLUEPRINT = AUTH / "configuration.json"
+OUTSIDE = AUTH / "outside-reader/outside_reader.py"
 EMBED_SPLIT = "\ntry:\n"
 
 
-def providers():
-    items = json.loads(SETTING.read_text())["providers"]
+def providers(key="providers"):
+    items = json.loads(SETTING.read_text())[key]
     seen = [p["aaguid"].lower() for p in items]
     if len(seen) != len(set(seen)) or not seen:
         raise SystemExit("passkey-providers.json must list each provider once")
@@ -67,7 +70,10 @@ def rendered():
             if head.strip() in (old_native, native.strip()) or "ALLOWED_AAGUIDS" in head:
                 attrs["expression"] = native.rstrip("\n") + "\n" + EMBED_SPLIT.lstrip("\n") + tail
     blueprint = json.dumps(graph, indent=2, ensure_ascii=False) + "\n"
-    return {NATIVE: native, POLICY: policy, INSTALL: install, BLUEPRINT: blueprint}
+    outside = replace_block(OUTSIDE.read_text(encoding="utf-8"), r"ALLOWED_AAGUIDS = \{\n.*?\}",
+                            "ALLOWED_AAGUIDS = {\n" + "".join(f"    '{a}',     # {n}\n" for a, n in providers("outside_readers")) + "}",
+                            OUTSIDE.name)
+    return {OUTSIDE: outside, NATIVE: native, POLICY: policy, INSTALL: install, BLUEPRINT: blueprint}
 
 
 def main(argv=None):

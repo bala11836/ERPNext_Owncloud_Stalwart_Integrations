@@ -191,10 +191,14 @@ def callback(code, state):
     response.raise_for_status()
     info = response.json()
     email = str(info.get("email", "")).lower()
-    if not is_approved(claims) or not email or info.get("sub") != claims["sub"]:
+    from . import browser_block, outside_signin, same_person
+    # P409: an outside reader is not approved for the workspace; the token says so in a claim of its own.
+    if not (is_approved(claims) or outside_signin.claimed(claims)) or not email or info.get("sub") != claims["sub"]:
         raise frappe.AuthenticationError("This identity is not approved")
-    from . import same_person
     same_person.refuse_acting(email, claims)       # an administrator acting as this person: nothing of it is stored
+    app = bool(native_app_authorize_target(redirect_to, native_client_id(), frappe.conf.get("host_name")))
+    way = browser_block.way(claims, app)
+    outside_signin.check(email, claims, way)
     bid = browser_id()
     if bid:
         with registry() as db:
@@ -215,9 +219,6 @@ def callback(code, state):
                 redirect(FINISH)
     ensure_app_user(email, info, claims)
     # P198: in an ordinary browser nobody is let in, when that is switched on.
-    from . import browser_block
-    app = bool(native_app_authorize_target(redirect_to, native_client_id(), frappe.conf.get("host_name")))
-    way = browser_block.way(claims, app)
     if browser_block.refuses(way, email):
         browser_block.hold(email, info, claims, redirect_to)   # the page that asks for the proof; nobody is signed in
     complete_signin(email, info, claims, redirect_to, way, app)

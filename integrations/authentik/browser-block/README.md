@@ -16,6 +16,7 @@ While the switch is on (kept on the group `browser-block-everybody` here, writte
 | any browser, for a while | a pass of at most 24 hours, noted on the person |
 | a member of the Apple group on an iPhone or iPad, or on a Mac, while the owner's switch for it is on | their Apple Passwords key (the app-keys rule, P173, class `apple`), the group as it is now (`apple_group`), and **what the browser says it runs on: no proof**. Each login is in the event log (`browser_block`, result `apple`) |
 | an account in `exempt`, never an administrator's | the profile |
+| an outside reader, only while their period runs (P409; setting `outside_readers`, off by default) | the account's type, group and period, and no staff group: [outside-reader](../outside-reader/README.md) |
 
 It is looked at twice: at the end of every sign-in, and each time an application asks for a sign-in with a session that is already there. A session
 made behind a gate works only behind that gate.
@@ -81,7 +82,7 @@ says. A new passkey by an invitation, or by `first-admin.sh`, is made; only the 
    names no grant types too: leave it only `authorization_code` and `refresh_token`.
    `chat`: the client, the issuer and the ID as in chat's own configuration (`UPSTREAM_CLIENT_ID`, `UPSTREAM_ISSUER`, `UPSTREAM_ID`); chat must run with
    `on_backchannel_logout: logout_all` (`integrations/chat/configure.py`). `exempt`: accounts of no person that need a browser, each with the reason; an administrator
-   or the ERP's own account is refused there. `apple_group`: the group of the app-keys rule; empty: nobody has the Apple exception.
+   or the ERP's own account is refused there. `outside_readers` (optional): `{"group": ..., "staff": [every staff group]}`, the same groups as in `outside-reader/`. `apple_group`: the group of the app-keys rule; empty: nobody has the Apple exception.
 4. In `ak shell`: load `browser_block_signin.py`, then `plan(profile)`, `apply(profile, '<receipt>')`, `check(profile)` (must be `[]`).
 5. `login-claim/`: put the same address into `desktop_gate_addresses` of its profile and apply it, so the ERP sees the gate too.
 6. The ERP needs nothing more: it calls with the account of the phone sign-up (`cloud_signup_authentik`). That account must be of the type *service account* and in

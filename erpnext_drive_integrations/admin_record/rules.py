@@ -652,6 +652,7 @@ PASSES, INSTALLED = 'Browser passes', 'Administrators and heads'
 LINKS = ' Open invitations for: {links}.'
 LINKS_SHOWN = False   # a proposal the owner has not seen: not shown before it is agreed
 AREAS = INSTALLED     # a heading of their own, 'Departments, projects and groups', is proposed and not agreed
+OUTSIDE = INSTALLED   # a heading of their own is not agreed
 SAID = {
     'line_mailbox_shared': (MAILBOXES, '{by} let {name} open the shared mailbox {mailbox}.{why}'),
     'line_mailbox_left': (MAILBOXES, '{by} let {name} read {box}, who has left, until {until}.{why}'),
@@ -682,6 +683,9 @@ SAID = {
     'notice_content_setup': (SIGN_IN, '{by} changed the sign-in service: {name}.'),
     'notice_content_secret': (SIGN_IN, '{by} looked at or renewed a secret key of the sign-in service.'),
     'line_full_rights_ended': (SIGN_IN, "{name}'s full rights have ended. {changes}{open}"),
+    # P409: proposed on 28 December 2026 and not agreed; no such access can be asked for before they are (outside_access/texts.py).
+    'line_outside_in': (OUTSIDE, '{firm} ({count} people) reads projects {projects} until {last}. Asked by {asked}, confirmed by {confirmed}, approved by {approved}.'),
+    'line_outside_out': (OUTSIDE, '{firm}: ended. {opened} records opened, {taken} prints or exports.'),
     'line_late': (NOT_COMPLETE, 'The record of {day} was closed more than a day late.'),
     'line_pass': (PASSES, '{by} gave {name} a pass for normal browsers until {until}.{why}'),
     'line_installed_on_administrator': (INSTALLED, '{by} chose {name} as administrator.'),

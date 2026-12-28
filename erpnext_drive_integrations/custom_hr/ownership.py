@@ -796,7 +796,15 @@ def view(ask=True):
 
 
 def full_name(user):
-    return frappe.db.get_value('User', user, 'full_name') or user
+    """As shown in our lists and messages: the staff record's name, else the mail address (P409; owner, 28 December 2026)."""
+    from erpnext_drive_integrations.custom_hr import account_names
+    return account_names.shown(user)
+
+
+def with_address(user):
+    """"Anna (anna@x)"; the address alone when that is the name."""
+    name = full_name(user)
+    return name if name == user else f'{name} ({user})'
 
 
 # ---------- the server's last resort ----------

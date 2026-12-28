@@ -32,7 +32,9 @@ _OFF_UNLESS_ON = ("file_links", "outside_chat")
 
 def _feature_enabled(name, configured):
     """cloud_features switch for one feature; `custom_hr` was called `field` before, and that key still counts.
-    A feature in `_OFF_UNLESS_ON` loads only when its switch is true."""
+    A feature in `_OFF_UNLESS_ON` loads only when its switch is true. What closes the ERP to people from outside (P409) has no switch."""
+    if name == "outside_access":
+        return True
     if name in _OFF_UNLESS_ON:
         return configured.get(name) is True
     return configured.get(name, configured.get("field", True) if name == "custom_hr" else True) is not False
@@ -49,7 +51,7 @@ _ALWAYS = {"personal": "erpnext_drive_integrations.custom_hr.personal_hooks",
            # P398: the owner and the administrators. Last of these: its check of the caller runs after every hook that signs
            # one in (the phone app's token, the send-only token of presence_hooks).
            "owner": "erpnext_drive_integrations.custom_hr.owner_hooks"}
-for _feature in ("portal", "custom_hr", "onboarding", "drive_store", "chat_rooms", "mobile_push", "notifications", "team_tasks", "admin_alerts", "thinclient_sessions", "phone_app", "file_links", "file_archive", "outside_chat", "support_help", "personal", "pay", "presence", "api_keys", "admin_record", "owner"):
+for _feature in ("portal", "custom_hr", "onboarding", "drive_store", "chat_rooms", "mobile_push", "notifications", "team_tasks", "admin_alerts", "thinclient_sessions", "phone_app", "file_links", "file_archive", "outside_chat", "support_help", "personal", "pay", "presence", "api_keys", "admin_record", "owner", "outside_access"):
     if _feature not in _ALWAYS and not _feature_enabled(_feature, _configured):
         continue
     _fragment = import_module(_ALWAYS.get(_feature) or f"erpnext_drive_integrations.{_feature}.hooks")
@@ -69,6 +71,11 @@ for _feature in ("portal", "custom_hr", "onboarding", "drive_store", "chat_rooms
             scheduler_events.setdefault(_frequency, []).extend(_values(_handlers))
     website_route_rules.extend(getattr(_fragment, "website_route_rules", []))
     fixtures.extend(getattr(_fragment, "fixtures", []))
+
+# Nobody types a name into an account; a new one gets HR's name or the mail address (P409). The stored name of an account that exists stays.
+_names = "erpnext_drive_integrations.custom_hr.account_names."
+doc_events["User"]["validate"].append(_names + "guard")
+doc_events.setdefault("Employee", {}).setdefault("on_update", []).append(_names + "follow")
 
 # Who made a record is put back before any other check of a save looks at it (custom_hr/record_maker.py).
 _maker = "erpnext_drive_integrations.custom_hr.record_maker.keep"

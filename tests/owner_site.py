@@ -199,6 +199,8 @@ class World:
             return [[sid] for sid, user in self.sessions.items() if user == values[0]]
         if 'tabPresence Incident' in query:
             return [[name, row['state']] for name, row in self.rows('Presence Incident').items() if row['user'] == values[0]]
+        if 'tabKey Mark' in query:
+            return [[name] for name, row in self.rows('Key Mark').items() if row['user'] == values[0] and not row.get('ended_at')]
         assert 'tabOwner Record' in query, query
         if 'FOR UPDATE' in query and not self.tx().holds:
             self.at_lock()
@@ -306,6 +308,9 @@ class Each:
 
 
 class Connection(types.SimpleNamespace):
+    def table_exists(self, doctype):
+        return not doctype.startswith('Outside Access')      # P409: a site without outside readers
+
     @property
     def _disable_transaction_control(self):
         return self.world.no_commits()
@@ -323,7 +328,7 @@ class OwnerSite(gates.Site):
                             (PERSON, ['Employee'])):
             w.committed['User'][user] = {'enabled': 1, 'user_type': 'System User', 'email': user, 'roles': roles,
                                          'role_profiles': [], 'full_name': user.split('@')[0].title()}
-            w.committed['Employee'][f'EMP-{user}'] = {'user_id': user, 'status': 'Active', 'employee_name': 'x'}
+            w.committed['Employee'][f'EMP-{user}'] = {'user_id': user, 'status': 'Active', 'employee_name': user.split('@')[0].title()}
         self.enrolled = {A, B, C, OWNER, PERSON}
         self.signatures, self.mails, self.there = [], w.mails, {}
         db = Connection(
@@ -435,7 +440,7 @@ class OwnerSite(gates.Site):
         """A person with the role HR Head, their employee record and key phone."""
         self.world.committed['User'][user] = {'enabled': 1, 'user_type': 'System User', 'email': user, 'roles': ['HR Manager', *more],
                                               'role_profiles': [], 'full_name': user.split('@')[0].title()}
-        self.world.committed['Employee'][f'EMP-{user}'] = {'user_id': user, 'status': 'Active', 'employee_name': 'x'}
+        self.world.committed['Employee'][f'EMP-{user}'] = {'user_id': user, 'status': 'Active', 'employee_name': user.split('@')[0].title()}
         self.enrolled.add(user)
         return user
 

@@ -184,6 +184,7 @@
         "erpnext_drive_integrations/bootstrap.py",
         "erpnext_drive_integrations/settings_fill.py",
         "erpnext_drive_integrations/migrate_steps.py",
+        "erpnext_drive_integrations/cache_hash.py",
         "erpnext_drive_integrations/migration.py",
         "erpnext_drive_integrations/modules.txt",
         "erpnext_drive_integrations/patches.txt",
@@ -196,6 +197,7 @@
         "tests/test_hook_composition.py",
         "tests/test_settings_fill.py",
         "tests/test_migrate_steps.py",
+        "tests/test_cache_hash.py",
         "tests/test_hook_asset_paths.py",
         "tests/test_js_call_methods.py",
         "tests/test_scheduler_tick.py",
@@ -206,6 +208,7 @@
         "tests/test_hook_composition.py",
         "tests/test_settings_fill.py",
         "tests/test_migrate_steps.py",
+        "tests/test_cache_hash.py",
         "tests/test_hook_asset_paths.py",
         "tests/test_js_call_methods.py",
         "tests/test_scheduler_tick.py",
@@ -246,6 +249,7 @@
         "tests/test_phone_signout.py",
         "tests/test_same_person.py",
         "tests/test_browser_block.py",
+        "tests/test_outside_signin.py",
         "tests/desk_keys_page.py",
         "tests/test_desk_home_tabs.py",
         "tests/test_desk_help_server.py",
@@ -371,6 +375,7 @@
         "erpnext_drive_integrations/www/data_window.py",
         "erpnext_drive_integrations/www/full-rights.html",
         "erpnext_drive_integrations/www/full_rights.py",
+        "tests/test_account_names.py",
         "tests/test_custom_hr.py",
         "tests/test_custom_hr_fence_times.py",
         "tests/test_custom_hr_own_face.py",
@@ -454,6 +459,7 @@
       "tests": ["tests/test_site_map_maker.py", "tests/test_site_map.py", 
         "erpnext_drive_integrations/custom_hr/test_checkout.py",
         "tests/test_checkout_lock_order.py",
+        "tests/test_account_names.py",
         "tests/test_custom_hr.py",
         "tests/test_custom_hr_face.py",
         "tests/test_custom_hr_face_queue.py",
@@ -618,6 +624,37 @@
       "tests": ["tests/test_file_archive.py", "tests/test_file_archive_links.py"],
       "upstream": [
         {"name": "Frappe Framework", "license": "MIT", "url": "https://github.com/frappe/frappe"}
+      ]
+    },
+    {
+      "id": "outside-access",
+      "title": "Reading for people from outside",
+      "summary": "Auditors, accountants and inspectors read chosen records of chosen projects for a time (P409): asked by a department, confirmed by its head, approved by an administrator; six calls open, everything else refused; the end comes by itself.",
+      "readme": "erpnext_drive_integrations/outside_access/README.md",
+      "paths": [
+        "erpnext_drive_integrations/outside_access/**",
+        "tests/test_outside_access.py",
+        "tests/tests_outside_names.py"
+      ],
+      "depends_on": [
+        "erp-addon-shell",
+        "custom-hr",
+        "portal-sso"
+      ],
+      "tests": [
+        "tests/test_outside_access.py"
+      ],
+      "upstream": [
+        {
+          "name": "Frappe Framework",
+          "license": "MIT",
+          "url": "https://github.com/frappe/frappe"
+        },
+        {
+          "name": "ERPNext",
+          "license": "GPL-3.0",
+          "url": "https://github.com/frappe/erpnext"
+        }
       ]
     },
     {
@@ -1262,6 +1299,7 @@
         "tests/test_authentik_card_corners.py",
         "tests/test_login_claim.py",
         "tests/test_browser_block_signin.py",
+        "tests/test_outside_reader_signin.py",
         "tests/test_signin_settings.py",
         "tests/test_content_guard.py",
         "tests/test_mailbox_access.py",
@@ -1281,6 +1319,8 @@
         "integrations/authentik/full-rights/test_native.py",
         "tests/test_full_rights.py",
         "tests/test_browser_block_signin.py",
+        "tests/test_outside_reader_signin.py",
+        "integrations/authentik/outside-reader/test_native.py",
         "tests/test_authentik_card_corners.py",
         "tests/test_login_claim.py",
         "tests/test_signin_settings.py",

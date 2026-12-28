@@ -68,6 +68,7 @@ def _record(action, target, detail, severity='info'):
 
 
 def _fail(error):
+    headscale.log_another_server(error)
     frappe.throw(str(error) or 'The control server could not be reached. Try again in a minute.')
 
 

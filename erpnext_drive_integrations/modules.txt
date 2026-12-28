@@ -12,3 +12,4 @@ Outside Chat
 Support Help
 File Archive
 Admin Record
+Outside Access

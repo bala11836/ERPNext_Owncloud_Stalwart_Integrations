@@ -28,6 +28,8 @@ Only the sign-in service itself is played (`SignInService`), as the test site ha
 * `held_by_hr`: HR's suspension for an incident is held open (told to the sign-in service, not committed yet) while an administrator's pause is
   lifted: before its first question about incidents, and while it unlocks the key. The key ends locked both times. It needs no
   sign-in of the app, so the New site trial runs it on its throwaway site (`tools/new_site/trial.py`).
+* `mark_and_lift`: an administrator's block and HR's Lift for the same person at the same moment, in both orders. The key ends locked and the
+  mark stands both times. The New site trial runs it too.
 
 Over all of them `undone` counts the calls the request log answered as undone: just those a lock error undid.
 """
@@ -1069,6 +1071,77 @@ class Run:
                        used == [(True, True)] * 3 and left == [False, False], f'{used} {left}')
 
 
+    def in_the_site(self, call):
+        """`call` on a connection of its own, committed at its end."""
+        def runs():
+            frappe.init(self.web.site, force=True)
+            frappe.connect()
+            try:
+                call()
+                frappe.db.commit()
+            finally:
+                frappe.destroy()
+        return Call(runs)
+
+    # ----- an administrator blocks while HR lifts -----
+
+    def mark_and_lift(self):
+        for first in ('the block', 'the lift'):
+            user = self.account('mark-' + secrets.token_hex(2), [])
+            self.service.enrol(user, 'x')
+            self.service.people[user]['attributes']['app_keys_suspension'] = {'since': 'before', 'reason': REASON}
+            incident = frappe.get_doc(dict(doctype=presence.INCIDENT, user=user, day=nowdate(), why='absent', state=presence.SUSPENDED))
+            incident.flags.field_service = True
+            name = incident.insert(ignore_permissions=True).name
+            frappe.db.commit()
+            told, go, answers, self.service.commands = threading.Event(), threading.Event(), [], []
+
+            def holds():        # the first one stands at the sign-in service, its transaction still open
+                told.set()
+                go.wait(60)
+
+            def blocks():
+                answers.append(admin_tools._mark_and_suspend(user, 'Administrator', REASON))
+
+            def lifts():
+                for left in (1, 0):
+                    try:
+                        return answers.append(presence.decide_incident(name, 'Lift', REASON))
+                    except Exception as error:  # noqa: BLE001 - the mark is newer than what this request had read: the app sends it again
+                        if str(error) != request_log.IN_PROGRESS:
+                            raise
+                        frappe.db.rollback()
+                        if not left:
+                            raise
+            calls = [blocks, lifts] if first == 'the block' else [lifts, blocks]
+            try:
+                with patch.object(presence, 'guard', lambda *a, **k: None), \
+                        patch.object(presence, 'may_decide_incident', lambda *a: True):
+                    setattr(self.service, 'during_suspend' if first == 'the block' else 'during_lift', holds)
+                    one = self.in_the_site(calls[0])
+                    if not told.wait(60):
+                        one.result()
+                        raise AssertionError(f'{first} did not come to the sign-in service')
+                    two = self.in_the_site(calls[1])
+                    wait_for_waiters(1)
+                    waited = two.is_alive()
+                    go.set()
+                    one.result()
+                    two.result()
+            finally:
+                go.set()
+                self.service.during_suspend = self.service.during_lift = None
+            frappe.db.commit()
+            locked = bool(self.service.people[user]['attributes'].get('app_keys_suspension'))
+            marks = frappe.db.count(presence.MARK, {'user': user, 'ended_at': ['is', 'not set']})
+            state = frappe.db.get_value(presence.INCIDENT, name, 'state')
+            kept = [a.get('key_kept_by_admin') for a in answers if 'state' in a]
+            wanted = (['suspend'], [True]) if first == 'the block' else (['lift_suspension', 'suspend'], [None])
+            self.check(f'{first} comes first: the other one waits for it', waited)
+            self.check(f'{first} comes first: the key ends locked, the mark stands and the incident is Lifted',
+                       locked and marks == 1 and state == 'Lifted' and (self.service.commands, kept) == wanted,
+                       (locked, marks, state, self.service.commands, kept))
+
     # ----- HR suspends while a pause is lifted -----
 
     def held_by_hr(self):
@@ -1082,17 +1155,6 @@ class Run:
             frappe.db.commit()
             told, go, hr, self.service.commands = threading.Event(), threading.Event(), [], []
 
-            def in_the_site(call):
-                def runs():
-                    frappe.init(self.web.site, force=True)
-                    frappe.connect()
-                    try:
-                        call()
-                        frappe.db.commit()
-                    finally:
-                        frappe.destroy()
-                return Call(runs)
-
             def suspends():
                 presence.decide_incident(name, 'Suspend', REASON)
                 told.set()      # the sign-in service has recorded it; HR's transaction is still open
@@ -1100,7 +1162,7 @@ class Run:
 
             def begins():
                 self.service.during_lift = None
-                hr.append(in_the_site(suspends))
+                hr.append(self.in_the_site(suspends))
                 if not told.wait(60):
                     raise AssertionError('HR did not come to the sign-in service')
             try:
@@ -1110,7 +1172,7 @@ class Run:
                         begins()
                     else:
                         self.service.during_lift = begins
-                    opens = in_the_site(lambda: administrators._open_key(user))
+                    opens = self.in_the_site(lambda: administrators._open_key(user))
                     wait_for_waiters(1)
                     waited = opens.is_alive()
                     go.set()
@@ -1129,8 +1191,8 @@ class Run:
 
 
 # Each part, and how many of its calls a lock error undoes.
-PARTS = {'approvals': 0, 'marks': 0, 'block': 0, 'block_lock_error': 7, 'own_row': 4, 'held_by_hr': 0}
-ALONE = {'held_by_hr'}   # asked for by itself, it needs none of the people and records of `Run.make`
+PARTS = {'approvals': 0, 'marks': 0, 'block': 0, 'block_lock_error': 7, 'own_row': 4, 'held_by_hr': 0, 'mark_and_lift': 0}
+ALONE = {'held_by_hr', 'mark_and_lift'}   # asked for by itself, each needs none of the people and records of `Run.make`
 
 
 def run(site=None, only=None):

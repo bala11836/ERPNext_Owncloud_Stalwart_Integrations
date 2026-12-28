@@ -576,6 +576,7 @@ class TheMailServer(Site):
 
     def test_two_readers_of_the_same_name_are_told_apart(self):
         self.world.committed['User'][PRIYA]['full_name'] = 'Meena'
+        self.world.committed['Employee'][f'EMP-{PRIYA}']['employee_name'] = 'Meena'
         for reader in (MEENA, PRIYA):
             self.open(reader=reader)
         lines = lambda: [(o['name'], o['user']) for o in access_.mailbox_list()['open'] if o['mailbox'] == 'accounts@x']  # noqa: E731
@@ -1290,7 +1291,7 @@ class NoStaffRecord(Site):
     def test_without_a_record_nothing_ends_and_the_hr_head_sees_who_it_is(self):
         self.begin()
         self.assertTrue(self.mail.reads(MEENA, 'old@x'))
-        self.assertEqual(self.listed(), [{'user': MEENA, 'name': 'Meena', 'mailboxes': ['old@x'], 'record': 'none'}])
+        self.assertEqual(self.listed(), [{'user': MEENA, 'name': MEENA, 'mailboxes': ['old@x'], 'record': 'none'}])
         self.open()
         self.assertEqual(self.listed()[0]['mailboxes'], ['accounts@x', 'old@x'])
 

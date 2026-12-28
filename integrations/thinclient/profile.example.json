@@ -1,6 +1,6 @@
 {
   "_comment": "Example thin-client profile (P166) with reserved names only. The real profile, with the Desk address and the printers' addresses, is private and stays out of this repository.",
-  "desk_url": "https://desk.example.com/",
+  "desk_url": "https://desk.example.com/place_holder",
   "allowed_hosts": ["example.com"],
   "language": "en-US",
   "timezone": "UTC",

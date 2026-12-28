@@ -10,8 +10,11 @@ otherwise; an Apple sign-in never counts). The lists change nothing, hold no sec
   with their app tokens, and at the sign-in service in every application, as the kill switch does). Never for
   oneself, never the owner; another administrator is paused instead (administrators.pause, P398). Recorded in the Activity Log
   (subject `block-person`) and the admin alerted (no names); a block the database undid is alerted as not finished
-  until the person is blocked (`tell_unfinished`). Lifting is as before: `face_phone_lift` and
-  `presence_incident_decide` (Lift) or the sign-in service's lift.
+  until the person is blocked (`tell_unfinished`). The block leaves a mark of its own (`Key Mark`: who, when, why), written in the
+  key's step before the sign-in service is asked, and kept also when that one fails. While it stands, HR's Lift of an incident
+  closes the incident and leaves the key as it is (owner, 28 December 2026). `face_phone_lift` is as before.
+* On the server only (`bench execute`), until the administrator's page has it: `let_in_again` ends the marks and opens the key;
+  `earlier_blocks` lists the blocks in the Activity Log that have no mark, for an administrator to check. It changes nothing.
 * `face_phone_list`, `blocked_tablets`: the lists the admin's screens call revoke, lift and `tablet_allow` from.
   `face_phone_list` also answers the HR Head (HR Manager), who already removes and lifts face phones (NP-14); each
   person on it comes with a name and role word (NM-1).
@@ -35,6 +38,7 @@ DONE, NOTHING, FAILED = 'done', 'nothing_to_do', 'failed'
 UNFINISHED = 'A block of a person was not finished. Open the app and block the person again.'
 TOKEN_LEFT = "Not done: this person's phone may still send waiting work. Block the person again."
 PHONE = 'Field Face Phone'
+MARK = 'Key Mark'   # as presence.MARK
 
 
 def text(value):
@@ -56,11 +60,11 @@ def require_admin():
 
 
 def full_name(user):
-    """The person's full name: their Employee record's, else the User's; None when unknown."""
+    """The person's full name: their Employee record's, else the account's mail address (P409); None when unknown."""
     if not user:
         return None
     employee = frappe.db.get_value('Employee', {'user_id': user}, 'employee_name')
-    return employee or frappe.db.get_value('User', user, 'full_name') or None
+    return employee or frappe.db.get_value('User', user, 'name') or None
 
 
 def face_phone_list():
@@ -199,6 +203,22 @@ def _suspend_key(user, reason):
     return {'outcome': DONE}
 
 
+def _keep_mark(user, admin, reason):
+    doc = frappe.get_doc(dict(doctype=MARK, user=user, made_by=admin, made_at=frappe.utils.now_datetime(), reason=reason[:1000]))
+    doc.flags.field_service = True
+    doc.insert(ignore_permissions=True)
+    return {'outcome': DONE}
+
+
+def _mark_and_suspend(user, admin, reason):
+    """The key's step of a block. The mark comes first: a Lift at the same moment is either over before the key is suspended here, or
+    sees the mark (`presence.held_by_mark`). Neither half stops the other; without the mark the step is not done, and blocking again
+    does it."""
+    mark = _step(lambda: _keep_mark(user, admin, reason))
+    key = _step(lambda: _suspend_key(user, reason))
+    return {'outcome': FAILED, 'code': 'mark_not_kept'} if mark['outcome'] == FAILED and key['outcome'] != FAILED else key
+
+
 def _end_sessions(user, reason):
     """ERP first (at once, so a failing sign-in service leaves nobody signed in here), then the sign-in service. Ending
     the send-only token logs its own error and goes on (`send_token.end`), so whether one is left is looked at here,
@@ -270,7 +290,7 @@ def block_person(user, reason):
         presence.refuse(_('This is the last admin with an enrolled phone key. Blocking them would lock everyone out.'),
                         'last_admin', frappe.ValidationError)
     steps = {'face_phones': _step(lambda: _revoke_phones(user, reason)),
-             'phone_key': _step(lambda: _suspend_key(user, reason)),
+             'phone_key': _mark_and_suspend(user, admin, reason),
              'sessions': _step(lambda: _end_sessions(user, reason))}
     failed = sorted(name for name, step in steps.items() if step['outcome'] == FAILED)
     record(admin, user, steps, reason, failed)
@@ -282,7 +302,17 @@ def block_person(user, reason):
 def tell_unfinished(user):
     """The database undid a block (`request_log.once`, `undone`): the key is suspended and the sign-ins are ended, but
     the face phones are registered and the send-only token is live again, and the Activity Log row and the block's own
-    alert are gone. One critical admin alert, without a name, so it is not forgotten when nobody sends the block again."""
+    alert are gone. One critical admin alert, without a name, so it is not forgotten when nobody sends the block again.
+    The mark goes with the key, so the key's step is done once more, mark first: a Lift that got in between is over by then. It comes before
+    the alert, so that a lock error here loses only the mark. Not for an
+    administrator whose block is the emergency pause: that one keeps its own record and only the owner ends it."""
+    from erpnext_drive_integrations.custom_hr import administrators, ownership
+    try:
+        person = frappe.db.get_value('User', {'name': str(user or '').strip()}, 'name')
+        if person and not (administrators.is_admin(person) and ownership.users()):
+            _mark_and_suspend(person, frappe.session.user, 'The database undid this block after its key step; its reason was not kept.')
+    except Exception:  # noqa: BLE001 - the alert goes out all the same
+        frappe.log_error(title=f'{RECORD}: the mark was not kept')
     _unfinished(user, 'open')
 
 
@@ -337,3 +367,71 @@ def record(admin, user, steps, reason, failed, owners_told=True):
                            severity='critical' if failed else 'warning')
     except Exception:  # noqa: BLE001
         frappe.log_error(title=f'{RECORD} alert not sent')
+
+
+# ---------- on the server only, until the administrator's page has it (owner, 28 December 2026) ----------
+
+def let_in_again(user, administrator, reason):
+    """`bench execute` only. An administrator decided that a blocked person may come in again: the marks end and the key is opened at the
+    sign-in service, unless HR's suspension for an incident stands (HR's Lift opens it then). When the sign-in service does not say that it
+    did it, the marks stay: run it again. A face phone is lifted apart (`face_phone_lift`)."""
+    from erpnext_drive_integrations.custom_hr import access, administrators, ownership, signin_service
+    person = frappe.db.get_value('User', {'name': str(user or '').strip()}, 'name')
+    admin = frappe.db.get_value('User', {'name': str(administrator or '').strip()}, 'name')
+    reason = str(reason or '').strip()
+    if not person or not admin:
+        presence.refuse(_('There is no such person.'), 'not_found', frappe.DoesNotExistError)
+    if not access.is_manager(admin):
+        presence.refuse(_('Only the admin can do this.'), 'not_allowed', frappe.PermissionError)
+    if person == admin:
+        presence.refuse(_('Another admin decides this.'), 'own_request')
+    if rules.reason_problem(reason):
+        presence.refuse(_('Give the reason in 5 to 1,000 characters.'), 'reason_needed', frappe.ValidationError)
+    if administrators.paused(person):
+        ownership.refuse('admin_paused')
+    held = presence.held_by_incident(person)     # the same locks in the same order as HR's decision
+    ended = [row[0] for row in frappe.db.sql(f'SELECT name FROM `tab{MARK}` WHERE user=%s AND ended_at IS NULL FOR UPDATE', (person,))]
+    for name in ended:
+        doc = frappe.get_doc(MARK, name)
+        doc.ended_at, doc.ended_by, doc.end_reason = frappe.utils.now_datetime(), admin, reason[:1000]
+        doc.flags.field_service = True
+        doc.save(ignore_permissions=True)
+    if not held:
+        try:
+            signin_service.lift_suspension(person, f'{RECORD}: let in again: {reason}')
+        except signin_service.Unavailable as error:
+            presence.refuse(_('The sign-in service could not do it: {0}. Nothing was changed.').format(error),
+                            'signin_service_error', frappe.ValidationError)
+    key = 'suspended_for_an_incident' if held else 'open'
+    frappe.get_doc({'doctype': 'Activity Log', 'subject': f'{RECORD}: {person} let in again'[:140],
+                    'content': f'marks ended: {len(ended)}, key: {key}. {reason}'[:2000], 'operation': '', 'status': 'Success',
+                    'user': admin}).insert(ignore_permissions=True)
+    return {'user': person, 'marks_ended': len(ended), 'key': key}
+
+
+def earlier_blocks():
+    """`bench execute` only, and it changes nothing: each person whose latest row in the Activity Log is a block, without a mark,
+    newest first, with what an administrator needs to decide: who, when, why, and how the key stands now (`suspended`, `open` or
+    `not_known`). `pause`: an administrator's emergency pause, which has a record of its own. The log keeps its rows as long as Log Settings
+    says; a block without a row is not here."""
+    from erpnext_drive_integrations.custom_hr import signin_service
+    rows = frappe.get_all('Activity Log', filters={'subject': ['like', f'{RECORD}: %']}, order_by='creation desc',
+                          fields=['creation', 'user', 'subject', 'content'], limit=0)
+    marked = set(frappe.get_all(MARK, filters={'ended_at': ['is', 'not set']}, pluck='user'))
+    items, seen = [], set()
+    for row in rows:
+        said = str(row.get('subject') or '')[len(RECORD) + 2:]
+        person = said.removesuffix(' let in again').removesuffix(' blocked')
+        if person in seen:
+            continue
+        seen.add(person)
+        if said.endswith(' let in again') or person in marked:
+            continue
+        try:
+            key = 'suspended' if signin_service.suspension(person) else 'open'
+        except signin_service.Unavailable:
+            key = 'not_known'
+        items.append({'user': person, 'full_name': full_name(person), 'blocked_at': text(row.get('creation')),
+                      'blocked_by': row.get('user'), 'said': row.get('content'),
+                      'pause': ', api_key: ' in str(row.get('content') or ''), 'key': key})
+    return {'items': items, 'count': len(items)}

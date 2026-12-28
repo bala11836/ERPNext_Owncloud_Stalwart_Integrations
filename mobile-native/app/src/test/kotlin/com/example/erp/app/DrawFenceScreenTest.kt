@@ -864,7 +864,7 @@ class DrawFenceScreenTest {
         tapTargets("use")
         use()
         shown("Corners: 4")
-        shown("The fence now follows this building: 4 corners. Check them, and move a corner where needed.")
+        shown("4 corners set. Check them.")
         shown(DrawnFence.ROUGH)
         shown("Zoomed to 4")
         gone(DrawnFence.USE_HOW)
@@ -878,7 +878,7 @@ class DrawFenceScreenTest {
         // From here on it is a fence like any other: moved, closed, named, signed, sent.
         use()
         tap("Drag corner 1")
-        gone("The fence now follows")
+        gone("corners set.")
         tap("Undo")
         tap("Done")
         assertEquals("after Done", 0, compose.onAllNodesWithText(DrawnFence.USE_BUILDING).fetchSemanticsNodes().size)
@@ -898,7 +898,7 @@ class DrawFenceScreenTest {
         show(map)
         for (i in 0 until 3) tap("Map place ${i + 1}")
         map.crossOn(onYard)
-        val question = "Replace the 3 corners you drew with the corners of this building?"
+        val question = "Replace your 3 corners?"
         use()
         shown(question)
         shown("Corners: 3")
@@ -921,6 +921,32 @@ class DrawFenceScreenTest {
         shown("Zoomed to 4")
         tap("Undo")
         shown("Corners: 3")
+    }
+
+    /** The page's own short sentences letter by letter (owner, 28 December 2026, #225, 8145928105), and the numbers as they are drawn. */
+    @Test
+    fun theShortSentencesCountTheCornersOfTheDrawing() {
+        assertEquals("Tap each corner, or use the cross and Add corner.", DRAW_HOW)
+        assertEquals("At least 3 corners.", DRAW_MORE)
+        assertEquals("Put the cross on the new place, tap Move.", DRAW_MOVE)
+        val threeSided = ring(listOf(LAT + 0.007 to LON, LAT + 0.007 to LON + 0.0004, LAT + 0.0074 to LON))
+        houses(house(LAT + 0.005, LON), SiteShapesTest.outline("[$threeSided]"))
+        val map = StandIn(square)
+        show(map)
+        tap("Map place 1")
+        map.crossOn(onYard)
+        use()
+        shown("Replace your 1 corner?")
+        tap(DrawnFence.USE_REPLACE)
+        shown("3 corners set. Check them.")
+        map.crossOn(onHouse)
+        use()
+        shown("Replace your 3 corners?")
+        tap(DrawnFence.USE_REPLACE)
+        shown("4 corners set. Check them.")
+        map.crossOn(onYard)
+        use()
+        shown("Replace your 4 corners?")
     }
 
     @Test
@@ -1025,7 +1051,7 @@ class DrawFenceScreenTest {
         shown("Marked: 5")
         map.glidedTo = onYard
         use()
-        shown("The fence now follows this building: 4 corners. Check them, and move a corner where needed.")
+        shown("4 corners set. Check them.")
         assertEquals("not the neighbour", 0, compose.onAllNodesWithText(DrawnFence.USE_YARD).fetchSemanticsNodes().size)
     }
 
@@ -1041,10 +1067,10 @@ class DrawFenceScreenTest {
         shown("Corners: 4")
     }
 
-    /** The button stands in sight without scrolling, at the start, while drawing and after a tap that changed nothing, and the map keeps its least height. */
+    /** The buttons are whole inside the page without scrolling, at the start, while drawing and after a tap that changed nothing, on the lowest page lying down with the largest letters too; upright the map keeps its least height. */
     @Test
     @Config(qualifiers = "w900dp-h900dp")
-    fun theButtonStandsWithoutScrollingOnCommonPhones() {
+    fun theButtonsAreAlwaysInSight() {
         gotMaps += withBuildings()
         var phone by mutableStateOf(Triple(IntSize(360, 775), 1f, Palettes.LIGHT))
         val map = Hands()
@@ -1064,32 +1090,182 @@ class DrawFenceScreenTest {
         }
         val large = listOf(1f, 1.3f, 2f)
         for ((size, scales) in listOf(IntSize(360, 775) to large, IntSize(360, 640) to large, IntSize(320, 568) to listOf(1f),
-            // Lying down, also less the phone's own bars; the narrower phone has two rows of buttons under it.
-            IntSize(775, 360) to listOf(1f), IntSize(775, 336) to listOf(1f), IntSize(775, 312) to listOf(1f), IntSize(640, 360) to listOf(1f), IntSize(640, 340) to listOf(1f))) for (scale in scales) for (look in listOf(Palettes.LIGHT, Palettes.OUTDOOR)) {
+            // The lowest upright page, and lying down, also less the phone's own bars, down to the lowest with the largest letters.
+            IntSize(320, 480) to large, IntSize(775, 360) to large, IntSize(775, 336) to large, IntSize(775, 312) to large, IntSize(640, 360) to large, IntSize(640, 340) to large,
+            IntSize(568, 320) to large, IntSize(568, 296) to large,
+            // As low as this no line of the words has to be whole; every button is.
+            IntSize(640, 230) to listOf(2f), IntSize(568, 230) to listOf(2f))) for (scale in scales) for (look in listOf(Palettes.LIGHT, Palettes.OUTDOOR)) {
             compose.runOnIdle { phone = Triple(size, scale, look) }
             val where = "$size at $scale, ${look.name}:"
             val lying = size.width > size.height
-            fun stands(state: String) {
+            val veryLow = size.height < 296
+            fun stands(state: String, vararg words: String = arrayOf(DrawnFence.USE_BUILDING, "Undo", "Add corner", "Done")) {
                 compose.waitForIdle()
-                for (word in listOf(DrawnFence.USE_BUILDING, "Undo", "Add corner", "Done")) {
+                for (word in words) {
                     val button = compose.onNodeWithText(word).assertIsDisplayed().fetchSemanticsNode()
                     val page = bounds("page")
-                    assertTrue("$where $state: $word whole", button.boundsInRoot.height >= button.size.height - 1 && button.boundsInRoot.bottom <= page.bottom + 1 && (if (lying) button.boundsInRoot.right <= bounds("map").left + 1 else button.boundsInRoot.top >= bounds("map").bottom - 1))
+                    assertTrue("$where $state: $word whole", button.boundsInRoot.height >= button.size.height - 1 && button.size.height >= 48 * dense - 1 && button.boundsInRoot.top >= page.top - 1 && button.boundsInRoot.bottom <= page.bottom + 1 && (if (lying) button.boundsInRoot.right <= bounds("map").left + 1 else button.boundsInRoot.top >= bounds("map").bottom - 1))
                 }
                 // Less the dock's own line (at most 2 dp).
                 if (!lying) assertTrue("$where $state: the map is ${bounds("map").height / dense} dp", bounds("map").height >= 210 * dense - 1)
             }
             waitFor("Corners: 0")
             stands("at the start")
-            for (words in listOf("Corners: 0", DRAW_MORE)) firstLineInSight(words, where)
+            // On the lowest pages one line of the words; the rest scrolls.
+            if (!veryLow) firstLineInSight(DRAW_MORE, where)
+            val lowest = if (lying) scale == 2f && size.height < 340 else scale > 1f && size.height < 640
+            if (!lowest) firstLineInSight("Corners: 0", where)
             compose.onNodeWithText(DrawnFence.USE_BUILDING).performSemanticsAction(SemanticsActions.OnClick)
             waitFor(DrawnFence.USE_FLAT_NOW) // [Hands] hands no middle over, as a tilted map
             stands("after a tap")
             compose.runOnIdle { for ((latitude, longitude) in bowtie) map.tap(latitude, longitude) }
             waitFor(FenceShape.CROSSES)
             stands("sides that cross")
-            firstLineInSight(FenceShape.CROSSES, where)
+            if (!veryLow) firstLineInSight(FenceShape.CROSSES, where)
+            repeat(bowtie.size) { word("Undo") }
+            waitFor("Corners: 0")
+            compose.runOnIdle { for ((latitude, longitude) in square) map.tap(latitude, longitude) }
+            waitFor("Corners: 4")
+            word("Done")
+            waitFor("The shape is closed.")
+            // Before signing too, and Back leads to the same corners.
+            stands("closed", "Save with your fingerprint", "Change the shape")
+            val back = compose.onNodeWithContentDescription("Back").assertIsDisplayed().fetchSemanticsNode().boundsInRoot
+            assertTrue("$where Back is ${back.width} x ${back.height}", minOf(back.width, back.height) >= 48 * dense - 1)
+            press("Back")
+            waitFor("Corners: 4")
+            stands("open again")
         }
+    }
+
+    /** While a field is typed in and the keyboard takes its part, the field and the save button stay; on a page too low for both the button is at the end of the words. */
+    @Test
+    @Config(qualifiers = "w900dp-h900dp")
+    fun whileTypingTheSaveButtonStays() {
+        class Case(val width: Int, val height: Int, val left: Int, val scale: Float, val change: Boolean, val save: Boolean = true)
+        val cases = listOf(
+            Case(360, 775, 470, 1f, change = true), Case(360, 775, 470, 2f, change = true), Case(360, 640, 360, 1f, change = true), Case(360, 640, 360, 2f, change = false),
+            Case(775, 336, 140, 1f, change = false), Case(568, 320, 120, 2f, change = false, save = false),
+        )
+        var now by mutableStateOf(cases.first())
+        var high by mutableIntStateOf(now.height)
+        val map = Hands()
+        val dense = compose.density.density
+        compose.setContent {
+            val case = now
+            CompositionLocalProvider(LocalDensity provides Density(dense, case.scale)) { ErpTheme(Palettes.LIGHT) {
+                LaunchedEffect(Unit) { app.lifecycle.currentState = Lifecycle.State.RESUMED }
+                val info = object : WindowInfo {
+                    override val isWindowFocused = true
+                    override val containerSize = IntSize((case.width * dense).toInt(), (case.height * dense).toInt())
+                }
+                CompositionLocalProvider(LocalLifecycleOwner provides app, LocalWindowInfo provides info) {
+                    key(case) { Box(Modifier.size(case.width.dp, high.dp).testTag("page")) { DrawFencePage(server, "SITE-A", "Site A", place, map = map, onWalk = {}, onBack = {}) } }
+                }
+            } }
+        }
+        for (case in cases) {
+            compose.runOnIdle { now = case; high = case.height }
+            val where = "${case.width} x ${case.left} at ${case.scale}:"
+            waitFor("Corners: 0")
+            compose.runOnIdle { for ((latitude, longitude) in square) map.tap(latitude, longitude) }
+            waitFor("Corners: 4")
+            word("Done")
+            waitFor("The shape is closed.")
+            type("Name of the zone", "Yard")
+            compose.runOnIdle { high = case.left }
+            compose.waitForIdle()
+            compose.onNode(hasSetTextAction() and hasText("Name of the zone", substring = true)).assertIsDisplayed()
+            fun whole(word: String) = compose.onNodeWithText(word).fetchSemanticsNode().let { it.boundsInRoot.height >= it.size.height - 1 && it.boundsInRoot.bottom <= bounds("page").bottom + 1 }
+            if (case.save) assertTrue("$where the save button", whole("Save with your fingerprint"))
+            if (case.change) assertTrue("$where the other button", whole("Change the shape"))
+            for (word in listOf("Save with your fingerprint", "Change the shape")) reach(compose.onNodeWithText(word)).assertIsDisplayed()
+            val back = compose.onNodeWithContentDescription("Back").assertIsDisplayed().fetchSemanticsNode().boundsInRoot
+            assertFalse("$where the credit over Back", bounds("credit").overlaps(back))
+        }
+    }
+
+    /** A refusal is the first thing in sight, before a long title too: nobody takes the fence for saved. */
+    @Test
+    @Config(qualifiers = "w900dp-h900dp")
+    fun aRefusalIsTheFirstThingInSight() {
+        var phone by mutableStateOf(IntSize(640, 340) to 1f)
+        val map = Hands()
+        val dense = compose.density.density
+        compose.setContent {
+            val (size, scale) = phone
+            CompositionLocalProvider(LocalDensity provides Density(dense, scale)) { ErpTheme(Palettes.LIGHT) {
+                LaunchedEffect(Unit) { app.lifecycle.currentState = Lifecycle.State.RESUMED }
+                val info = object : WindowInfo {
+                    override val isWindowFocused = true
+                    override val containerSize = IntSize((size.width * dense).toInt(), (size.height * dense).toInt())
+                }
+                CompositionLocalProvider(LocalLifecycleOwner provides app, LocalWindowInfo provides info) {
+                    key(phone) { Box(Modifier.size(size.width.dp, size.height.dp)) {
+                        DrawFencePage(server, "SITE-A", "Site A, the riverside quarters with the northern store yard and both gates", place, mayDecide = true, map = map, onWalk = {}, onBack = {})
+                    } }
+                }
+            } }
+        }
+        val lying = listOf(IntSize(640, 340), IntSize(568, 296), IntSize(568, 230))
+        for (one in lying.map { it to 1f } + lying.map { it to 2f } + (IntSize(320, 480) to 2f)) {
+            compose.runOnIdle { phone = one }
+            val where = "${one.first} at ${one.second}:"
+            waitFor("Corners: 0")
+            compose.runOnIdle { for ((latitude, longitude) in square) map.tap(latitude, longitude) }
+            waitFor("Corners: 4")
+            word("Done")
+            waitFor("The shape is closed.")
+            type("Name of the zone", "Yard")
+            // Said by the phone while the person types, also a second time after they scrolled on.
+            type("Why?", "ab")
+            repeat(2) {
+                word("Save with your fingerprint")
+                waitFor(Presence.REASON_SHORT)
+                firstLineInSight(Presence.REASON_SHORT, where)
+                reach(compose.onNodeWithText(DrawnFence.ROUGH_OFF))
+            }
+            // Said by the server.
+            type("Why?", "cdef")
+            answers += Reply.Answer(409, fields = mapOf("ok" to "false", "code" to "zone_label_taken"))
+            word("Save with your fingerprint")
+            val refused = "This site already has a zone with this name. Choose another name."
+            waitFor(refused)
+            compose.waitForIdle()
+            firstLineInSight(refused, where)
+        }
+    }
+
+    /** After the save the line about the check on site stands only where the server asks for that check and the zone does not count yet. */
+    @Test
+    fun theCheckOnSiteIsSaidOnlyWhereItIsAskedFor() {
+        answers += Reply.Answer(200, fields = mapOf("ok" to "true", "status" to "Approved", "counts" to "true", "needs_site_confirm" to "false"))
+        drawAndClose()
+        type("Name of the zone", "Yard")
+        tap("Save with your fingerprint")
+        shown("Saved. The zone is in use now.")
+        assertEquals(0, compose.onAllNodesWithText(DrawnFence.CONFIRM_ON_SITE).fetchSemanticsNodes().size)
+    }
+
+    @Test
+    fun theCheckOnSiteIsSaidWhereItIsAskedFor() {
+        answers += Reply.Answer(200, fields = mapOf("ok" to "true", "status" to "Approved", "counts" to "false", "needs_site_confirm" to "true"))
+        drawAndClose()
+        type("Name of the zone", "Yard")
+        tap("Save with your fingerprint")
+        shown("Saved. The zone is in use now.")
+        shown(DrawnFence.CONFIRM_ON_SITE)
+    }
+
+    /** How far the line can be off belongs to the drawing: before the line about the phone's own place. */
+    @Test
+    fun theDrawingsWordsComeBeforeThePhonesPlace() {
+        phoneSays = fix(accuracy = 80.0)
+        drawAndClose()
+        waitFor("The shape is closed.")
+        val at = listOf(DrawnFence.CONFIRM_ON_SITE, DrawnFence.ROUGH_OFF, "Location not exact enough (about 80 m). Go outside or near a window.").map { compose.onNodeWithText(it).fetchSemanticsNode().positionInRoot.y }
+        assertEquals(at.sorted(), at)
+        assertEquals("three places", 3, at.distinct().size)
     }
 
     @Test
@@ -1107,7 +1283,7 @@ class DrawFenceScreenTest {
         map.crossOn(onYard)
         buttons(DrawnFence.USE_BUILDING, "Undo", "Add corner", "Done")
         use()
-        shown("Replace the 3 corners you drew with the corners of this building?")
+        shown("Replace your 3 corners?")
         tapTargets("question")
         nothingCutOff()
         tap(DrawnFence.USE_REPLACE)
@@ -1288,7 +1464,7 @@ class DrawFenceScreenTest {
         assertTrue("at the start: ${share()}", share() >= atStart)
         assertEquals("from the top", 0f, bounds("map").top, 1f)
         // The count and what is missing, without scrolling.
-        for (said in listOf("Corners: 0", "A fence needs at least 3 corners before it can be closed.")) compose.onNodeWithText(said).assertIsDisplayed()
+        for (said in listOf("Corners: 0", "At least 3 corners.")) compose.onNodeWithText(said).assertIsDisplayed()
         shown(DrawnFence.ROUGH)
         buttons(DrawnFence.USE_BUILDING, "Undo", "Add corner", "Done")
         compose.onNodeWithText("Undo").assertIsNotEnabled()
@@ -1297,7 +1473,7 @@ class DrawFenceScreenTest {
         touch()
         shown("Corners: 1")
         gone(DRAW_HOW)
-        shown("A fence needs at least 3 corners before it can be closed.")
+        shown("At least 3 corners.")
         assertTrue("while drawing: ${share()}", share() >= drawing)
         val map = bounds("map")
         val dock = bounds("dock")
@@ -1306,7 +1482,7 @@ class DrawFenceScreenTest {
         assertEquals("the cross in the middle", map.center.x, bounds("cross").center.x, 1f)
         assertEquals("the cross in the middle", map.center.y, bounds("cross").center.y, 1f)
         creditIsClear()
-        for (said in listOf("Corners: 1", "A fence needs at least 3 corners before it can be closed.")) compose.onNodeWithText(said).assertIsDisplayed()
+        for (said in listOf("Corners: 1", "At least 3 corners.")) compose.onNodeWithText(said).assertIsDisplayed()
         tapTargets("full screen")
         press("Menu")
         for (action in listOf("Clear", "Walk the edge instead", "Remove the saved map from this phone")) compose.onNodeWithText(action).assertIsDisplayed()
@@ -1325,7 +1501,7 @@ class DrawFenceScreenTest {
     @Test
     fun addCornerPutsACornerUnderTheCross() {
         show(StandIn(square))
-        shown(DRAW_CROSS)
+        shown(DRAW_HOW)
         compose.onNodeWithTag("cross").assertIsDisplayed()
         tap("Add corner")
         shown("Corners: 1")
@@ -1477,9 +1653,9 @@ class DrawFenceScreenTest {
         map.tilt = 45.0
         tap("Move")
         assertEquals("flat now", 0.0, map.tilt, 0.0)
-        shown(drawMove(2)) // still picked, still where it was
+        shown(DRAW_MOVE) // still picked, still where it was
         tap("Move")
-        gone(drawMove(2))
+        gone(DRAW_MOVE)
         shown("Corners: 2")
     }
 
@@ -1487,7 +1663,7 @@ class DrawFenceScreenTest {
         show(StandIn(square))
         for (i in square.indices) tap("Map place ${i + 1}")
         tap("Tap corner 2")
-        shown(drawMove(2))
+        shown(DRAW_MOVE)
         buttons("Delete corner 2", "Move", "Cancel")
         tapTargets("picked")
         for (other in listOf("Undo", "Add corner", "Done")) assertEquals(other, 0, compose.onAllNodesWithText(other).fetchSemanticsNodes().size)
@@ -1570,7 +1746,7 @@ class DrawFenceScreenTest {
             }
             fun whole(vararg words: String) = bothViews {
                 for (word in words) assertTrue("$where $word in sight", compose.onNodeWithText(word).fetchSemanticsNode().let { it.boundsInRoot.height >= it.size.height - 1 && it.size.height >= 48 * dense - 1 })
-                for (button in listOf("Menu", "Zoom in", "Zoom out", "Where am I", TO_NORTH) + if (size.width < size.height) listOf("Back") else emptyList()) {
+                for (button in listOf("Menu", "Zoom in", "Zoom out", "Where am I", TO_NORTH, "Back")) {
                     val box = compose.onNodeWithContentDescription(button).fetchSemanticsNode().boundsInRoot
                     assertTrue("$where $button is ${box.width} x ${box.height}", minOf(box.width, box.height) >= 52 * dense - 1)
                 }
@@ -1607,14 +1783,16 @@ class DrawFenceScreenTest {
             waitFor("Corners: 4")
             whole("Undo", "Add corner", "Done")
             compose.runOnIdle { map.pick(1) }
-            waitFor(drawMove(2))
+            waitFor(DRAW_MOVE)
             whole("Delete corner 2", "Move", "Cancel")
-            firstLineInSight(drawMove(2), where)
+            firstLineInSight(DRAW_MOVE, where)
             word("Cancel")
             word("Done")
             waitFor("The shape is closed.")
             bothViews {
                 firstLineInSight(credit, "$where closed,")
+                val back = compose.onNodeWithContentDescription("Back").fetchSemanticsNode().boundsInRoot
+                assertTrue("$where closed, Back is ${back.width} x ${back.height}", minOf(back.width, back.height) >= 52 * dense - 1)
                 nothingCutOff(scrolls = credit, where = "$where closed,")
             }
         }
@@ -1651,6 +1829,8 @@ class DrawFenceScreenTest {
         show(StandIn(square), mayDecide = true)
         for (i in square.indices) tap("Map place ${i + 1}")
         tap("Done")
+        // Without scrolling to them.
+        for (word in listOf("Save with your fingerprint", "Change the shape")) compose.onNodeWithText(word).fetchSemanticsNode().let { assertTrue("$word whole", it.boundsInRoot.height >= it.size.height - 1) }
         shown("The shape is closed.")
         assertTrue("the shape stays in sight", bounds("dock").height <= compose.onAllNodes(isRoot()).onFirst().fetchSemanticsNode().boundsInRoot.height * 0.56f)
         shown("Band 4") // the map with the shape
@@ -1661,7 +1841,7 @@ class DrawFenceScreenTest {
         shown(Zones.REASON_OPTIONAL)
         assertEquals("the reason starts empty", listOf("", ""), compose.onAllNodes(hasSetTextAction()).fetchSemanticsNodes().map { it.config[SemanticsProperties.EditableText].text })
         shown(DrawnFence.CONFIRM_ON_SITE)
-        val off = "A line drawn on this picture can be 10 to 20 m off."
+        val off = "Can be 10–20 m off."
         val said = reach(compose.onNodeWithText(off)).assertIsDisplayed().fetchSemanticsNode().positionInRoot.y
         assertTrue("above the signature", said < compose.onNodeWithText("Save with your fingerprint").fetchSemanticsNode().positionInRoot.y)
         reach(compose.onNodeWithText("Save with your fingerprint")).assertIsNotEnabled()

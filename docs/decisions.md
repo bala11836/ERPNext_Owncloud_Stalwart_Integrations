@@ -4,6 +4,43 @@ What we decided and why, for anyone building a similar setup from scratch.
 Newest first. Each entry: **decision**, **why**, and where it lives. The
 discussion that led to a decision is not repeated here.
 
+### Phone app: a chat room is read back after a gap — P406 (27 December 2026)
+
+- **Decided:** agreed: the owner, 27 December 2026 (#225, comment 8119398639, from his agent: "go"), with the table of texts of
+  comment 8119159129. When the chat library restarts a room's list of messages (`Clear` or `Reset`, as its source does after a
+  gap in the signal), the app asks for the older messages again. An opened conversation is read back the same way.
+- **Why:** the library then keeps only the newest messages in the list and the app never asked for the others. The room
+  lacked messages, or said "No conversations yet.", until the app was started again; an open conversation closed and typed text was lost.
+- **What a room that shows nothing says**, on its page and in the room list:
+  "Reading." while it is read; "No conversations yet." only once it was read to its start; "The conversations could not be read
+  yet. The app tries again by itself." after a failed read or four pages of only answers. A room that shows something says
+  nothing more. Without a signal the notice "No connection. You can read the last ..." stands above, and the second or third text.
+  "Without a signal" is: the phone has no network at all (said at once), or it has one it does not call good and the chat library's sync does not run.
+  On a network the phone never calls good chat works, so nothing says "No connection" there. The library notices that such a network carries nothing
+  only when a request failed (three tries), so there the notice may come some minutes late.
+- **It tries again by itself:** when the room is opened, when Chat comes to the front, and at the passes of the app's one automatic recovery (the
+  signal back, the app in front again, then after about 5, 15 and 60 seconds and every 5 minutes) while Chat is open. No timer
+  of its own; out of sight nothing is tried again. A room whose timeline could not even be opened is also tried every 30 to 60 seconds, as before.
+- **How much:** pages of 50 until the start is reached or 50 messages show, at most 4 pages at a time, one room after the other.
+  If they held only answers, the next pass goes on where they stopped. The first read of a room or conversation follows the same rule. Where
+  something shows, older messages wait until the room is opened again.
+- **Also without a `Clear`:** beside a message not sent yet the library may take the older messages out one by one. So a message
+  of the server that leaves the list counts as a restart too. A single deleted message costs at most one such read.
+- **No tight loop:** a room restarted during its read, or within 30 to 60 seconds after it, waits for the next pass.
+- **Nothing is held up:** the reads have a job of their own; one without an answer stops neither a send, nor the other rooms'
+  new messages, nor the closing of chat, and after 60 seconds the next room is read. That holds for the first page too: rooms
+  and conversations are there at once with what the phone has, and without a signal an answer is taken in one not opened before.
+- **An open conversation stays open and keeps the typed text** while the restarted list lacks it. It closes, and the text goes, when the server
+  deleted it, when neither the room, read to its start, nor its own messages have it, when the room is left, and at the lock, the sign-out and every wipe. The text is
+  in memory only, as before. A conversation that closed so is forgotten: when the list restarts again its old copy does not come back; it opens when it is tapped.
+- **Known limits:** a conversation deleted during a gap stays open until the room is read to its start, or longer if the library still holds its first message. The library may
+  answer a page before its messages are in the list; the app waits until the list was quiet for half a second, at most 3 seconds. Both to be looked at on the phone run.
+  A person removed from a room and added again while the app was out of sight, but not yet locked, can see the old copy until the room is read to its start. On a good network with the chat
+  server itself down there is no "No connection" line.
+- **Where:** no manual step: the app does it by itself. `mobile-native` `MatrixChat.kt` (`readBack`, `read`, `page`, `readOn`),
+  `ChatScreen.kt` (`nothingShown`, `stillOpen`), `ServerChatScreen.kt`, `ChatLink.kt` (`online`), `AutoRecover.kt` (`anyNetwork`), core `Chat.kt` (`RoomRead`); guide `docs/guides/phone-app.md`;
+  tests `p406*` in `MatrixChatTest`, `ChatScreensTest`, `ChatLinkTest` and `AutoRecoverTest`. AI-assisted by Claude Code.
+
 ### The contract fingerprint covers everything the phone app calls — P390, the wider contract (24 December 2026)
 
 - **Decided:** ordered by the MD in writing, 24 December 2026; registered as P390 by the owner the same day (#225, "go",
@@ -1382,20 +1419,21 @@ discussion that led to a decision is not repeated here.
 - **The full-screen drawing page and its texts (agreed: owner, 24 December 2026 (#225, 8030625296)):** on a phone the map fills
   the page; what is said and done stands in a dock under it. A thin cross in the middle marks where "Add corner" puts a corner;
   a tap on a corner only picks it, for "Delete corner N", "Move" or "Cancel". Corners change on the flat map only.
-  Above "Save with your fingerprint" stands "A line drawn on this picture can be 10 to 20 m off." (agreed: owner,
-  24 December 2026 (#225, 8032500598)).
+  Above "Save with your fingerprint" stands "Can be 10–20 m off." (agreed: owner,
+  24 December 2026 (#225, 8032500598); shortened 28 December 2026 (#225, 8145928105)).
+- **The buttons always stay in sight, and the short sentences (agreed: owner, 28 December 2026 (#225, 8145928105)):** "Use this building",
+  "Undo", "Add corner" and "Done", and after "Done" also "Save with your fingerprint" and "Change the shape", stay in sight, also with the
+  phone lying down and the largest letters; words and fields that do not fit scroll. While a field is typed in it keeps its room: where
+  the keyboard leaves too little, first "Change the shape" and only then the save button stands at the end of the words.
+  After "Done" a refusal is the first thing in sight, before the title; on a page too low for it and both buttons, they give way in the
+  same order. The page's sentences while drawing and before signing are the short ones of that comment.
 - **"Use this building" (P379; agreed with its texts: owner, 24 December 2026 (#225, 8029565549, 8030625296)):** the building at
   the cross, on it or at most 10 m from its edge, has a thick edge, and one tap makes its outer edge the corners of the drawing;
   corners already there only after a question, and one "Undo" brings them back. It is never simplified: a limit it breaks is said
   and nothing changes. No change on the server; it checks the sent fence as any other. Our own choices, to be tried on a phone:
   - "Equally near" is less than 1 m apart when the cross is beside both; on a building it is that one.
-  - The button stands fixed on its own row while the map keeps 276 dp (its least height, 212 dp, and the row's own 64) and three lines
-    of the words stay in sight. The words give the row its room, not the map, so that at the start the credit's sentence stays as whole as without it;
-    the words that no longer fit scroll. Upright that is from about 495 dp of page at normal text, 580 dp at 1.3 and 625 dp at double
-    size, so on common phones at normal and larger text (a page of 640 dp and more at every size); on a phone
-    lying down the title goes last on a low page, and it is from about 266, 286 and 332 dp where "Undo", "Add corner" and "Done" fit in one row,
-    and from about 330, 350 and 396 dp where they need two (a narrow phone, or double size; up to 8 dp more in Outdoor). On a lower page,
-    so at double size on common phones lying down, the button scrolls with the words.
+  - The words give the button its room, not the map, so that at the start the credit's sentence stays as whole as without it.
+    On a page under 480 dp lying down, Back stands on the map and the title after the words.
   - The tap takes the building with the thick edge, also while the map still glides.
   - After the tap the map zooms so that the whole building is in view, its middle under the cross. In a U-shaped building that middle may lie
     outside the walls, and then the building is marked only when the cross is near one of them.

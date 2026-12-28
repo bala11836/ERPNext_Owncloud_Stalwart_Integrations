@@ -283,17 +283,18 @@ def over_the_web(stamp):
     import owner_record
     owner_record.tried(check)
 
-    print('HR suspends a key while a pause is lifted, with real connections')
+    print('Two people decide about one key at the same moment, with real connections')
     frappe_command('--site', SITE, 'set-config', '-p', 'cloud_test_copy', 'True')   # this site is thrown away after the last step
     os.environ['CLOUD_DEPLOYMENT_TIER'] = 'test'
-    done = frappe_command('--site', SITE, 'execute', 'erpnext_drive_integrations.custom_hr.real_database_integration_tests.run',
-                          '--kwargs', json.dumps({'site': SITE, 'only': 'held_by_hr'}), fine=False)
-    for line in done.stdout.splitlines():
-        print('   ', line)
-    good = done.returncode == 0 and 'REAL_DATABASE_PASS' in done.stdout
-    check('the check on the real database', good, done.returncode)
-    if not good:
-        print(done.stderr[-6000:])
+    for part in ('held_by_hr', 'mark_and_lift'):
+        done = frappe_command('--site', SITE, 'execute', 'erpnext_drive_integrations.custom_hr.real_database_integration_tests.run',
+                              '--kwargs', json.dumps({'site': SITE, 'only': part}), fine=False)
+        for line in done.stdout.splitlines():
+            print('   ', line)
+        good = done.returncode == 0 and 'REAL_DATABASE_PASS' in done.stdout
+        check(f'the check on the real database: {part}', good, done.returncode)
+        if not good:
+            print(done.stderr[-6000:])
 
 
 if __name__ == '__main__':

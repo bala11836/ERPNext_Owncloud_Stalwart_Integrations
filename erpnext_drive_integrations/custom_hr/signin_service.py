@@ -19,7 +19,7 @@ are the sign-in service's `integrations/authentik/app-keys/CONTRACT.md` section 
   (`DELETE .../authenticated_sessions/<uuid>/`); authentik's own API, not yet in CONTRACT.md section 8.
 
 The person is found by user name (`GET /api/v3/core/users/?username=`), their mail address in small letters (P82,
-`signup.username`). No token, key or link is ever put into an error or a log line.
+`signup.username`); somebody whose account there has another name, by the name of their last sign-in (`account`). No token, key or link is ever put into an error or a log line.
 """
 import base64
 import urllib.parse
@@ -31,6 +31,7 @@ KEY_CACHE_SECONDS = 600
 APPLICATION = 'app-keys-commands'
 ACTIONS = ('suspend', 'lift_suspension', 'end_second_device_sessions', 'end_other_sessions', 'allow_tablet')
 REASON_MAX = 280
+PROVIDER = 'authentik'     # portal/signin_name.py: whose row keeps the name and the subject of the last sign-in
 ADMIN_GROUP = 'authentik Admins'     # says who is an administrator there, also after the move to full_rights.py takes the rights off it
 
 
@@ -85,28 +86,51 @@ def _client_call(method, path, data=None):
         raise failed from None
 
 
-def person_pk(user):
+def account(user):
+    """The person's account there: the one named by their mail address, as sign-up makes it. Where there is none, the one of their last
+    sign-in (portal/signin_name.py), if it is still theirs: the same subject and the same address, because an administrator can write the
+    kept name, and whose key is locked or checks a signature hangs on this. `NoAccount` only when no other name is kept."""
     from erpnext_drive_integrations.phone_app import signup_authentik
     try:
-        person = client().user(username(user))
+        service = client()
+        person = service.user(username(user))
+        if not person:
+            try:
+                kept = frappe.db.get_value('User Social Login', {'parent': user, 'parenttype': 'User', 'provider': PROVIDER},
+                                           ['username', 'userid'], as_dict=True)
+            except Exception:  # noqa: BLE001
+                raise Unavailable('The sign-in name of this person could not be read.') from None
+            name = username((kept or {}).get('username'))
+            if name and name != username(user):
+                person = service.user(name)
+                if not person or not kept.get('userid') or str(person.get('uid') or '') != kept['userid'] \
+                        or username(person.get('email')) != username(user):
+                    raise Unavailable('The sign-in service has no account of this person under the name of their last sign-in.')
     except signup_authentik.SigninServiceError as error:
         if isinstance(error, signup_authentik.SeveralAccounts):
             log_hourly(user, 'The sign-in service has more than one account of one name')
         raise Unavailable(str(error)) from None
     if not person or person.get('pk') is None:
         raise NoAccount('The sign-in service does not know this person.')
-    return person['pk']
+    return person
+
+
+def person_pk(user):
+    return account(user)['pk']
 
 
 def log_hourly(user, title, message=None):
-    """One line in the Error Log for this person and title, at most once an hour: for what is tried again every few minutes."""
+    """One line in the Error Log for this person and title, at most once an hour: for what is tried again every few minutes. The hour
+    begins when the line is stored: one that is rolled back is written again."""
     cache = frappe.cache
+    key = f'p398:logged:{username(user)}:{title}'
     try:
-        first = cache.set(cache.make_key(f'p398:logged:{username(user)}:{title}'), 1, ex=3600, nx=True)
+        if cache.get_value(key):
+            return
     except Exception:  # noqa: BLE001 - without the cache rather too many lines than none
-        first = True
-    if first:
-        frappe.log_error(title=title, message=message)
+        pass
+    frappe.log_error(title=title, message=message)
+    frappe.db.after_commit.add(lambda: cache.set_value(key, 1, expires_in_sec=3600))
 
 
 def reason_text(reason):
@@ -202,11 +226,12 @@ def session_names(user, keep_systems=()):
 
 def _sessions(user, only, keep_systems, end):
     from erpnext_drive_integrations.phone_app import signup_authentik
-    pk = person_pk(user)
+    person = account(user)
+    pk = person['pk']
     try:
         service = client()
         rows = service.pages('core/authenticated_sessions/?' + urllib.parse.urlencode({'user__username':
-                                                                                        username(user)}))
+                                                                                        person.get('username') or username(user)}))
         names = []
         for row in rows:
             owner = row.get('user')

@@ -398,6 +398,14 @@ class BecomingTheOwner(OwnerSite):
         answer = self.done(OWNER, ownership.confirm, PASSWORD)
         self.assertEqual((answer['owner'], answer['master_password'], self.signatures), (True, True, [OWNER]))
         self.assertEqual(self.state()['owner']['sub'], 'sub-' + OWNER)
+        self.assertEqual(answer['master_password_at'], ownership.shown(ownership.now().isoformat()))
+        gates.NOW[0] += __import__('datetime').timedelta(hours=3)
+        from erpnext_drive_integrations.custom_hr import owner_recovery
+        self.done(OWNER, owner_recovery.set_password, 'Another!Lemon7&Otter')
+        self.act(OWNER)
+        self.assertEqual(ownership.view()['master_password_at'], ownership.shown(ownership.now().isoformat()), 'which one counts')
+        self.act(A)
+        self.assertNotIn('master_password_at', ownership.view())
         self.act(A)
         self.assertEqual(self.code(ownership.name_owner, A), 'owner_exists', 'the seat is taken')
 
@@ -440,7 +448,16 @@ class BecomingTheOwner(OwnerSite):
         self.done(A, ownership.name_owner, OWNER)
         self.act(PERSON)
         self.assertEqual(self.code(ownership.withdraw_name), 'not_allowed')
-        self.done(B, ownership.withdraw_name)
+        self.act(B)
+        from erpnext_drive_integrations.custom_hr import owner_api
+        for form in ({'user': PERSON}, {'user': ''}, {}):   # somebody else was meant, or an app that does not say whom
+            with mock.patch.object(fake.local, 'form_dict', form, create=True):
+                self.assertEqual(self.code(owner_api.owner_name_withdraw, 'r' * 20), 'request_too_old')
+                self.act(B)
+        self.assertEqual(self.state()['next']['user'], OWNER)
+        with mock.patch.object(fake.local, 'form_dict', {'user': OWNER.upper()}, create=True):
+            self.done(B, owner_api.owner_name_withdraw, 'r' * 20)
+        self.assertIsNone(self.state()['next'])
         self.act(OWNER)
         self.assertEqual(self.code(ownership.confirm, PASSWORD), 'not_named')
         self.done(A, ownership.name_owner, OWNER)

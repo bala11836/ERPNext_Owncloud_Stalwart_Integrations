@@ -47,6 +47,7 @@ doc_events = {
 # After Frappe signed the caller in, whatever they came with (a cookie, a token, an API key).
 auth_hooks = ["erpnext_drive_integrations.custom_hr.personal_insights.remember_caller", A + "check_request"]
 before_request = [A + "refuse_backup_download"]
+after_request = [O + "hide_secrets"]
 on_login = [A + "refuse_login"]
 scheduler_events = {"hourly": [A + "check", "erpnext_drive_integrations.custom_hr.installed.look_for_leavers"],
                     "cron": {"*/5 * * * *": ["erpnext_drive_integrations.custom_hr.content_guard.compare",

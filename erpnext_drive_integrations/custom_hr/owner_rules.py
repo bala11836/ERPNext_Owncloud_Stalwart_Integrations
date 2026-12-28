@@ -174,6 +174,7 @@ PASSWORD_MOST = 200          # a slow hash of a huge text would be a way to keep
 PASSWORD_TRIES = 5
 PASSWORD_LOCK_HOURS = 1
 WAIT_HOURS = 24
+TAKE_HOURS = 24              # so long after them the request still waits for the owner's face and the new phone
 NAMED_DAYS = 7               # a named owner who never confirms does not block the seat for ever
 FACE_FRESH_MINUTES = 60      # a passed face check counts for the steps of the same sitting only
 CODE_DIGITS = 8
@@ -275,6 +276,20 @@ def password_matches(password, kept):
         return False
     n, r, p, salt, digest = str(kept).split('$')
     return hmac.compare_digest(_scrypt(password, bytes.fromhex(salt), int(n), int(r), int(p)), bytes.fromhex(digest))
+
+
+def quietly(check, *password_and_more):
+    """One of the checks above (they, and the library they ask, hold the password in variables of many names). What fails in them unexpectedly
+    is told by its kind only: neither its sentence nor its steps reach a log."""
+    try:
+        return check(*password_and_more)
+    except Exception as error:  # noqa: BLE001
+        kind = type(error).__name__
+    raise RuntimeError(f'The password could not be checked ({kind})')   # outside, so that nothing hangs on it
+
+
+# What the calls of owner_api.py are sent and no log may keep (`ownership.hide_secrets`).
+SECRET_FIELDS = ('master_password', 'code', 'address')
 
 
 # ---------- the recovery email ----------

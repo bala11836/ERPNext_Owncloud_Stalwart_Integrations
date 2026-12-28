@@ -368,16 +368,33 @@ def _known_unlocked(person):
 
 
 def _surely_locked(person, reason):
-    """The key is locked at the sign-in service, or is locked now. A person without an account there has no key."""
+    """The key is locked at the sign-in service, or is locked now. A person without an account there has no key; that counts only while the
+    service shows us somebody else, because it answers in the same way when our account may see nobody."""
     from erpnext_drive_integrations.custom_hr import admin_tools, signin_service
     try:
         if signin_service.suspension(person):
             return True
     except signin_service.NoAccount:
-        return True
+        return _sees_somebody(person)
     except signin_service.Unavailable:
         return False
     return admin_tools._suspend_key(person, reason)['outcome'] != admin_tools.FAILED
+
+
+def _sees_somebody(but):
+    """Whether the sign-in service shows us the account of an owner or an administrator other than this person."""
+    from erpnext_drive_integrations.custom_hr import signin_service
+    for each in sorted({*ownership.users(), *((ownership.current() or {}).get('admins') or [])}):
+        if rules.one_account(each, but):
+            continue
+        try:
+            signin_service.person_pk(each)
+            return True
+        except signin_service.NoAccount:
+            continue
+        except signin_service.Unavailable:
+            return False
+    return False
 
 
 def _lock_again(person):

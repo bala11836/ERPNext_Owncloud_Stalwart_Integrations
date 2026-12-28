@@ -237,6 +237,26 @@ def _request(signup_id, install_id, limit_key='status'):
     return doc
 
 
+def _first_step(doc):
+    """Before the 24 hours of any way begin: somebody who administers the sign-in service is refused now, not at their end (`_grant` asks again).
+    When that service does not answer, the way goes on."""
+    from erpnext_drive_integrations.phone_app import signup
+    if signup.signin_administrator(doc.account):
+        signup.refuse(signup.SIGNIN_ADMIN, 'signin_admin_account', frappe.PermissionError)
+
+
+def signin_administrator(user, ask=True):
+    """Whether this person administers the sign-in service too: then no way back gives them a new phone key (`_first_step`).
+    None: not known now. Kept for ten minutes, because the page asks often. `ask=False`: only what is kept."""
+    from erpnext_drive_integrations.phone_app import signup
+    key = 'p398:signin_administrator:' + str(user).lower()
+    kept = frappe.cache.get_value(key)
+    if kept is None and ask:
+        kept = {True: 'yes', False: 'no'}.get(signup.signin_administrator(user), 'unknown')
+        frappe.cache.set_value(key, kept, expires_in_sec=60 if kept == 'unknown' else 600)
+    return {'yes': True, 'no': False}.get(kept)
+
+
 def _fresh(doc, state):
     passed = state['private'].get('face_at')
     return bool(passed and passed['request'] == doc.name
@@ -290,8 +310,9 @@ def _grant(doc, state, way):
 def _open_call(call):
     """An open call of the new phone, without a request ID: what waits until it is stored (`request_log.after_stored`) follows here."""
     @functools.wraps(call)
-    def called(*args):
-        answer = call(*args)
+    def called(*secret_values):   # so named, because Frappe hides variables with `secret` in their name where it logs them
+        ownership.hide_secrets()
+        answer = call(*secret_values)
         request_log.then()
         return answer
     return called
@@ -322,6 +343,7 @@ def by_password(signup_id, install_id, master_password):
     recovery email. Five wrong ones close this way for an hour and tell the administrators that somebody is trying, not
     how. The count is kept even though the call is refused."""
     doc = _request(signup_id, install_id, 'owner-password')
+    _first_step(doc)
     wrong = None
     with ownership.change() as state:
         _open(doc, state)
@@ -330,9 +352,9 @@ def by_password(signup_id, install_id, master_password):
         until = ownership.when(private.get('locked_until'))
         if until and until > ownership.now():
             refuse('password_locked', frappe.ValidationError)
-        if rules.password_matches(master_password, private.get('password')):
+        if rules.quietly(rules.password_matches, master_password, private.get('password')):
             private.update(tries=0, locked_until=None)
-            state['recovery'] = _asked(doc, BY_PASSWORD, start=_in_a_day())
+            state['recovery'] = _asked(doc, BY_PASSWORD, start=_in_a_day(doc))
             _tell_all(state, 'asked')
             _tell_owner(state, 'notice_new_phone_reason', mail=False)
         else:
@@ -356,7 +378,7 @@ def set_password(master_password):
     with ownership.change() as state:
         if not state['owner']:
             refuse('no_owner')
-        state['private'].update(password=kept, tries=0, locked_until=None)
+        state['private'].update(password=kept, password_at=ownership.now().isoformat(), tries=0, locked_until=None)
     return {'code': 'done'}
 
 
@@ -473,6 +495,7 @@ def confirm_mail(code):
 @_open_call
 def send_code(signup_id, install_id):
     doc = _request(signup_id, install_id, 'owner-code')
+    _first_step(doc)
     with ownership.change() as state:
         _open(doc, state)
         _slow_way(doc, state)
@@ -490,7 +513,7 @@ def by_code(signup_id, install_id, code):
         _slow_way(doc, state)
         problem = _code_problem(state['private'], doc.name, code)
         if not problem:
-            state['recovery'] = _asked(doc, BY_MAIL, start=_in_a_day())
+            state['recovery'] = _asked(doc, BY_MAIL, start=_in_a_day(doc))
             _tell_all(state, 'asked')
     if problem:
         _counted(problem)
@@ -502,7 +525,16 @@ def _asked(doc, way, start=None, voters=()):
             'voters': list(voters), 'votes': [], 'granted': False}
 
 
-def _in_a_day():
+def _in_a_day(doc):
+    """The end of the 24 hours that begin now. The request (locked by the caller) lives on until a day after it, whenever the last vote came,
+    so that the owner still finds it."""
+    from frappe.utils import get_datetime
+
+    from erpnext_drive_integrations.phone_app import signup
+    until = frappe.utils.now_datetime() + datetime.timedelta(hours=rules.WAIT_HOURS + rules.TAKE_HOURS)
+    if get_datetime(doc.expires_at) < until:
+        doc.expires_at = until
+        signup.save(doc)
     return (ownership.now() + datetime.timedelta(hours=rules.WAIT_HOURS)).isoformat()
 
 
@@ -534,6 +566,7 @@ def _voters(state):
 @_open_call
 def ask_vote(signup_id, install_id):
     doc = _request(signup_id, install_id, 'owner-vote')
+    _first_step(doc)
     with ownership.change() as state:
         _open(doc, state)
         _slow_way(doc, state)
@@ -552,6 +585,13 @@ def _can_vote(user, state):
     return not rules.among(user, state['paused']) and access.works_here(user)
 
 
+def _alive(doc):
+    from frappe.utils import get_datetime
+
+    from erpnext_drive_integrations.phone_app import signup_rules
+    return doc.state in (signup_rules.FACE_NEEDED, signup_rules.FACE_MATCHED) and get_datetime(doc.expires_at) >= frappe.utils.now_datetime()
+
+
 def _needed(state):
     """Of the larger of the administrators at the start and now, so removing or pausing one makes no vote smaller."""
     return rules.votes_needed(max(len(state['recovery']['voters']), len(_voters(state))))
@@ -562,9 +602,13 @@ def vote():
     from erpnext_drive_integrations.custom_hr import administrators, presence
     presence.guard('approve')
     user = administrators.require_admin()
+    from erpnext_drive_integrations.phone_app import signup
+    asked = (ownership.current() or {}).get('recovery')
+    doc = signup.lock(asked['request']) if asked and asked['way'] == BY_VOTE else None   # before the record, as in every step
     with ownership.change() as state:
         running = state['recovery']
-        if not running or running['way'] != BY_VOTE or running['from'] or running['granted']:
+        if not running or running['way'] != BY_VOTE or running['from'] or running['granted'] or not doc \
+                or running['request'] != doc.name or not _alive(doc):
             refuse('not_found', frappe.DoesNotExistError)
         if not rules.among(user, running['voters']) or not rules.among(user, _voters(state)) \
                 or not _can_vote(user, state):
@@ -575,7 +619,7 @@ def vote():
         given = len([u for u in running['votes'] if rules.among(u, state['admins']) and _can_vote(u, state)])
         needed = _needed(state)
         if given >= needed:
-            running['from'] = _in_a_day()
+            running['from'] = _in_a_day(doc)
             _tell_all(state, 'asked')
     ownership.record("an administrator approved the owner's request")
     return {'code': 'done', 'votes': given, 'needed': needed, 'reached': given >= needed}

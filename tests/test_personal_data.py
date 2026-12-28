@@ -2121,11 +2121,23 @@ class Windows(OwnerSite):
         self.done(C, administrators.pause, B, 'taken over by somebody')
         logged = []
         with mock.patch.object(fake, 'log_error', lambda title=None, **_: logged.append(title)), self.on_server():
-            for error, lines in ((signin_service.NoAccount('x'), 0), (signin_service.Unavailable('away'), 1)):
-                with mock.patch.object(signin_service, 'suspension', side_effect=error):
+            none, found = signin_service.NoAccount('x'), {'return_value': 5}
+            for error, others, lines in ((none, found, 0), (none, {'side_effect': none}, 1), (signin_service.Unavailable('away'), found, 1)):
+                fake.cache.delete_value('p398:logged:' + B + ':The key of a paused administrator is not known to be locked')
+                logged.clear()
+                with mock.patch.object(signin_service, 'suspension', side_effect=error), mock.patch.object(signin_service, 'person_pk', **others):
                     administrators.finish_lifts()
                     administrators.finish_lifts()
-                self.assertEqual(len(logged), lines, 'once an hour')
+                self.assertEqual(len(logged), lines, 'once an hour; nobody at all is seen there when our account may see nobody')
+
+    def test_a_line_that_was_rolled_back_is_written_again(self):
+        from erpnext_drive_integrations.custom_hr import signin_service
+        logged = []
+        with mock.patch.object(fake, 'log_error', lambda title=None, **_: logged.append(title)), self.on_server():
+            for end in (fake.db.rollback, fake.db.commit, fake.db.commit):
+                signin_service.log_hourly(B, 'a line of the test')
+                end()
+        self.assertEqual(len(logged), 2)
 
     def test_a_person_without_an_account_there_can_be_lifted(self):
         from erpnext_drive_integrations.custom_hr import signin_service

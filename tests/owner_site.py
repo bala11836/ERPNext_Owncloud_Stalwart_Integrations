@@ -357,6 +357,7 @@ class OwnerSite(gates.Site):
                 mock.patch.object(admin_tools, '_send_token_left', return_value=False),
                 mock.patch.object(owner_rules, 'is_common', side_effect=lambda text, names=(): 'password' in text.lower()),
                 mock.patch.object(owner_rules, 'SCRYPT', {'n': 2 ** 4, 'r': 8, 'p': 1}),
+                mock.patch.object(owner_recovery, 'signin_administrator', side_effect=lambda user, ask=True: False if ask else None),
                 mock.patch.object(owner_recovery, '_send', side_effect=lambda *mail: self.mails.append(mail) or True)):
             patch.start()
             self.addCleanup(patch.stop)

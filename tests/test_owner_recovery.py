@@ -403,6 +403,170 @@ class RecoveryMail(Site):
         self.assertEqual(self.refused(owner_api.owner_recover_code_send), 'request_too_old')
 
 
+    def test_a_last_vote_at_the_very_end_still_gives_the_owner_the_whole_time(self):
+        self.phone()
+        self.new(owner_api.owner_recover_vote_ask)
+        began, epoch = NOW[0], base.time.time()
+        self.assertEqual(self.row()['expires_at'], began + timedelta(hours=72))
+
+        def later(**more):
+            NOW[0] = began + timedelta(**more)
+            clock = mock.patch.object(signup.time, 'time', return_value=epoch + timedelta(**more).total_seconds())
+            clock.start()
+            self.addCleanup(clock.stop)
+        for user in ADMINS[:2]:
+            self.as_(user, owner_recovery.vote)
+        self.assertEqual(self.row()['expires_at'], began + timedelta(hours=72), 'nothing counts yet')
+        later(hours=71, minutes=55)
+        self.assertTrue(self.as_(ADMINS[2], owner_recovery.vote)['reached'])
+        later(hours=80)
+        signup.sweep()
+        self.assertEqual((self.row()['state'], self.step()['state']), (rules.FACE_MATCHED, 'waiting'))
+        self.assertTrue(self.as_(ADMINS[0], owner_recovery.pending)['running'], 'it can still be stopped')
+        later(hours=71 + 24 + 20)
+        signup.sweep()
+        self.assertEqual(self.step()['state'], 'face_needed')
+        self.face_again()      # past the time that is written in the request's own ID
+        self.assertEqual(self.step()['state'], 'accepted')
+
+    def test_every_way_waits_a_day_for_the_owner_after_its_24_hours_and_not_longer(self):
+        self.phone()
+        NOW[0] += timedelta(hours=46)
+        self.assertEqual(self.step()['state'], 'face_needed')
+        self.face_again()
+        self.assertEqual(self.new(owner_api.owner_recover_password, PASSWORD)['state'], 'waiting')
+        self.assertEqual(self.row()['expires_at'], NOW[0] + timedelta(hours=48))
+        NOW[0] += timedelta(hours=48, minutes=1)
+        signup.sweep()
+        self.assertEqual(self.row()['state'], rules.EXPIRED)
+        self.assertEqual(self.refused(owner_api.owner_recover_state), 'not_found')
+
+    def test_a_vote_for_a_request_that_has_ended_starts_nothing(self):
+        self.phone()
+        self.new(owner_api.owner_recover_vote_ask)
+        for user in ADMINS[:2]:
+            self.as_(user, owner_recovery.vote)
+        NOW[0] += timedelta(hours=72, minutes=1)
+        self.assertEqual(self.as_refused(ADMINS[2], owner_recovery.vote), 'not_found', 'before the sweep')
+        signup.sweep()
+        self.assertEqual(self.as_refused(ADMINS[2], owner_recovery.vote), 'not_found', 'and after it')
+        self.assertEqual(self.notices('asked'), [OWNER])
+
+    def test_nobody_elses_request_outlives_the_time_in_its_id(self):
+        self.phone()
+        self.row()['expires_at'] = NOW[0] + timedelta(hours=200)
+        with mock.patch.object(owner_recovery, 'handles', return_value=False), \
+                mock.patch.object(signup.time, 'time', return_value=base.time.time() + 73 * 3600):
+            self.assertEqual(code_of(lambda: self.cue(self.answer))[0], 'not_found')
+
+    def test_who_administers_the_sign_in_service_hears_it_at_the_first_step_of_every_way(self):
+        self.phone()
+        SERVICE[0].users[OWNER]['is_superuser'] = True
+        for call, more in ((owner_api.owner_recover_password, [PASSWORD]), (owner_api.owner_recover_code_send, []),
+                           (owner_api.owner_recover_vote_ask, [])):
+            self.assertEqual(self.refused(call, *more), 'signin_admin_account', call.__name__)
+        self.assertEqual(self.as_refused(OWNER, owner_recovery.by_old_phone), 'signin_admin_account')
+        self.assertEqual((self.mails, self.notices('asked'), self.notices('vote')), ([], [], []))
+        self.assertIsNone(ownership.current()['recovery'])
+        SERVICE[0].users[OWNER]['is_superuser'] = False
+        self.assertEqual(self.new(owner_api.owner_recover_password, PASSWORD)['state'], 'waiting')
+
+    def test_a_sign_in_service_that_is_away_delays_no_first_step(self):
+        self.phone()
+        from erpnext_drive_integrations.custom_hr import signin_service
+        with mock.patch.object(signin_service, 'client', side_effect=signup.authentik.SigninServiceError('away')):
+            self.assertIsNone(signup.signin_administrator(OWNER))
+            self.assertEqual(self.new(owner_api.owner_recover_password, PASSWORD)['state'], 'waiting')
+
+    def test_the_owners_page_can_warn_long_before(self):
+        for full in (True, False):
+            SERVICE[0].users[OWNER]['is_superuser'] = full
+            fake.cache.delete_value('p398:signin_administrator:' + OWNER)
+            self.assertIs(owner_recovery.signin_administrator(OWNER), full)
+        SERVICE[0].users[OWNER]['is_superuser'] = True
+        self.assertIs(owner_recovery.signin_administrator(OWNER), False, 'kept for ten minutes')
+        fake.cache.delete_value('p398:signin_administrator:' + OWNER)
+        self.assertIsNone(owner_recovery.signin_administrator(OWNER, ask=False), 'nothing is asked while the record is held')
+        self.assertIs(self.as_(OWNER, owner_api.owner_state)['signin_administrator'], True)
+        self.assertNotIn('signin_administrator', self.as_(ADMINS[0], owner_api.owner_state), 'nobody else hears of it')
+
+    def test_the_mail_of_the_first_step_names_nobody_who_confirms(self):
+        sent = []
+        with mock.patch.object(fake, 'sendmail', side_effect=lambda **more: sent.append(more), create=True):
+            self.phone()
+            with mock.patch.object(owner_recovery, 'handles', return_value=False):
+                signup.tell_person(signup.lock(self.name), 'rekey_asked')
+        self.assertEqual(len(sent), 2)
+        self.assertNotIn('project manager', sent[0]['message'])
+        self.assertIn('It needs a live check of your face. If this was not you, tell HR at once.', sent[0]['message'])
+        self.assertIn('project manager', sent[1]['message'], 'everybody else reads what they read before')
+
+
+class NothingSecretInALog(Site):
+    """What Frappe keeps of a request is `frappe.local.form_dict`: its Recorder stores it as it is, its logs hide some fields by their name. The same is
+    asked on a real site by tools/new_site/secrets_in_logs.py."""
+
+    def test_the_fields_are_gone_before_a_call_does_anything(self):
+        seen = []
+
+        def look(*_, **__):
+            seen.append(dict(fake.local.form_dict))
+            raise ZeroDivisionError('unexpected')
+        for call, field, value, inside in (
+                (lambda: owner_api.owner_confirm(PASSWORD, 'r' * 20), 'master_password', PASSWORD, (request_log, 'once')),
+                (lambda: owner_api.owner_password_set(PASSWORD, 'r' * 20), 'master_password', PASSWORD, (request_log, 'once')),
+                (lambda: owner_api.owner_mail_set(MAIL, 'r' * 20), 'address', MAIL, (request_log, 'once')),
+                (lambda: owner_api.owner_mail_confirm('12345678', 'r' * 20), 'code', '12345678', (request_log, 'once')),
+                (lambda: owner_api.owner_recover_password('s', 'i', PASSWORD), 'master_password', PASSWORD, (owner_recovery, '_request')),
+                (lambda: owner_api.owner_recover_code('s', 'i', '12345678'), 'code', '12345678', (owner_recovery, '_request'))):
+            fake.local.form_dict = {field: value, 'request_id': 'r' * 20}
+            with mock.patch.object(*inside, side_effect=look), self.assertRaises(ZeroDivisionError):
+                call()
+            self.assertEqual(seen.pop(), {field: '********', 'request_id': 'r' * 20})
+
+    def test_a_request_refused_before_its_call_keeps_none_either(self):
+        path = types.SimpleNamespace(path='/api/method/erpnext_drive_integrations.custom_hr.owner_api.owner_confirm')
+        self.assertIn('erpnext_drive_integrations.custom_hr.ownership.hide_secrets', owner_hooks.after_request)
+        fake.local.form_dict = {'master_password': PASSWORD, 'code': '1', 'address': MAIL, 'user': 'x'}
+        ownership.hide_secrets(response=None, request=path)
+        self.assertEqual(fake.local.form_dict, {'master_password': '********', 'code': '********', 'address': '********', 'user': 'x'})
+        fake.local.form_dict = {'master_password': PASSWORD, 'code': '1', 'address': 'Street 1'}
+        ownership.hide_secrets(response=None, request=types.SimpleNamespace(path='/api/method/other'))
+        self.assertEqual(fake.local.form_dict, {'master_password': '********', 'code': '1', 'address': 'Street 1'}, 'other calls keep theirs')
+
+    def test_the_recorders_copy_of_the_signature_goes_too(self):
+        def after(path, **form):
+            fake.local._recorder = types.SimpleNamespace(headers={'X-Signed-Decision': 'body.signature', 'Accept': 'x'})
+            fake.local.form_dict = form
+            try:
+                ownership.hide_secrets(response=None, request=types.SimpleNamespace(path=path))
+                return fake.local._recorder.headers
+            finally:
+                del fake.local._recorder
+        for path, form in ((ownership.CALLS + 'owner_password_set', {}), ('/api/method/other', {'master_password': PASSWORD})):
+            self.assertEqual(after(path, **form), {'X-Signed-Decision': '********', 'Accept': 'x'})
+        self.assertEqual(after('/api/method/other')['X-Signed-Decision'], 'body.signature')
+
+    def test_a_check_that_breaks_says_neither_the_password_nor_where_it_was(self):
+        import traceback
+
+        def breaks(value, *_):
+            raise ValueError(f'cannot read {value}')
+        self.phone()
+        for call, which in ((lambda: self.new(owner_api.owner_recover_password, PASSWORD), 'password_matches'),
+                            (lambda: self.as_(OWNER, owner_recovery.set_password, PASSWORD), 'password_problem'),
+                            (lambda: self.as_(OWNER, owner_recovery.set_password, PASSWORD), 'password_hash')):
+            with mock.patch.object(owner_rules, which, breaks):
+                try:
+                    call()
+                    self.fail(which)
+                except RuntimeError:
+                    text = traceback.format_exc()
+            self.assertNotIn(PASSWORD, text)
+            self.assertIn('The password could not be checked (ValueError)', text)
+            ownership.forget()
+
+
 class TheTimeZone(Site):
     """An administrator can change the site's time zone; that shortens nothing the owner has, and lengthens nothing."""
 

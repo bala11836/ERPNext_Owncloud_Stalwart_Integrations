@@ -3481,9 +3481,9 @@ not away). The owner's own calls do not hang on them, so nobody can lock the own
 
 | Screen | Call | Takes | Answers |
 |---|---|---|---|
-| Profile: what am I | `owner_state` (GET) | | `owner`, `administrator`, `named` (asked to become the owner), `has_owner`, `owner_name`; for the owner also `to_confirm`, `master_password` (true once made), `recovery_mail`, `face_ready`; `named_user`, `named_name` for who may take a naming back; `list_to_confirm` (27 December 2026). For the person who may confirm, before the first owner confirmed (27 December 2026): `roles_to_go` (a list of `user`, `full_name`, `roles`: which administrators lose which roles by it; `line`: the agreed sentence for this row, to be shown as it is) and `no_hr_head_then` (true: nobody is HR Head after it) with `no_hr_head_line` (its agreed sentence, null when it is false). Show the lines before `owner_confirm` |
+| Profile: what am I | `owner_state` (GET) | | `owner`, `administrator`, `named` (asked to become the owner), `has_owner`, `owner_name`; for the owner also `to_confirm`, `master_password` (true once made), `master_password_at` (28 December 2026: when it was last set, the site's own time without a zone; null: none, or set before this field came), `recovery_mail`, `face_ready`; `named_user`, `named_name` for who may take a naming back; `list_to_confirm` (27 December 2026). For the owner and the person named: `signin_administrator` (28 December 2026; true: this person also administers the sign-in service, so no way of "Getting ownership back" can give them a new phone; false; null: not known at the moment). For the person who may confirm, whenever there is no confirmed owner now (27 December 2026; since 28 December also when there was one before and the record was rebuilt or the ownership taken back on the server), also when it is empty: `roles_to_go` (a list of `user`, `full_name`, `roles`: which administrators lose which roles by it; `line`: the agreed sentence for this row, to be shown as it is) and `no_hr_head_then` (true: nobody is HR Head after it) with `no_hr_head_line` (its agreed sentence, null when it is false). Show the lines before `owner_confirm` |
 | An administrator names the owner (only while there is none) | `owner_name` (approval) | `user` | `code`, `user`; ends by itself after 7 days |
-| Take the naming back (an administrator, the owner, or the person named) | `owner_name_withdraw` | | `code` |
+| Take the naming back (an administrator, the owner, or the person named) | `owner_name_withdraw` | `user` (28 December 2026: the person whose naming is taken back; `named_user`, or oneself) | `code`; `request_too_old` when somebody else is named by now, or `user` is missing |
 | "Make your master password" (text `make_password`), for the person named, and for the owner of the site config (`to_confirm`) | `owner_confirm` | `master_password` | `code` and the fields of `owner_state` |
 | The owner passes it on; the next one confirms with `owner_confirm` | `owner_pass_on` | `user` | `code`, `user` |
 | The owner: a new master password | `owner_password_set` | `master_password` | `code` |
@@ -3511,13 +3511,15 @@ not away). The owner's own calls do not hang on them, so nobody can lock the own
    (`master_password`): then 24 hours (`waiting`, with `text`; since 26 December 2026, at once before; `request_running`
    while another way runs); five wrong ones close it for an hour. `owner_recover_code_send`, then
    `owner_recover_code` (`code`, 8 digits, 15 minutes, five tries, five mails a day): then 24 hours.
-   `owner_recover_vote_ask`: the administrators are asked; enough votes start the 24 hours. After a lost answer the app
+   `owner_recover_vote_ask`: the administrators are asked; enough votes start the 24 hours. From the start of the 24 hours the request
+   lives until a day after their end (`accepted_from`), also when that is later than the `expires_at` of `rekey_request` or `status`: go by `owner_recover_state`. An
+   owner who also administers the sign-in service is refused at the first step of every way: `signin_admin_account` (28 December 2026). After a lost answer the app
    asks `owner_recover_state` first and never sends a password or a code again by itself.
 4. **An administrator, or the owner's old phone:** `owner_recovery_pending` (GET): `running`, `state`, `text`,
    `accepted_from`, `votes`, `needed`, `may_vote`, `may_stop`, and always `stops`, the last ten stops, newest first
    (`by`, `by_name`, `at`): show them, so nobody stops the owner unseen. For an administrator `running` is also false
    while a phone waits that the old phone accepted. `owner_recovery_vote` (approval): `votes`, `needed`,
-   `reached`. `owner_recovery_stop`: `code` `stopped`, `text`; also between the acceptance and the new phone's key. An
+   `reached`; `not_found` when nothing waits for a vote, or the request has ended. `owner_recovery_stop`: `code` `stopped`, `text`; also between the acceptance and the new phone's key. An
    administrator stops only a request with 24 hours; one the old phone accepted at once answers `nothing_to_stop` to everybody but the
    owner. No administrator, project manager or HR refuses or undoes the owner's re-key (`actions` is empty).
    Nothing here names the way, nor that there is a master password.

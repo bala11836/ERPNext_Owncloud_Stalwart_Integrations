@@ -99,7 +99,8 @@ Desk and every application behind it (the business system, Drive, the DMS, mail,
   other `/login` still waits for the person to choose sign-in.
 - At every sign-in through the sign-in service, the business system keeps the person's sign-in username on their
   linked sign-in account; the app reads it in its start answer as `signin_user` and compares it with its phone key's
-  user name (P284).
+  user name (P284). The business system finds a person at the sign-in service by their mail address, and only where no account has that
+  name, by this kept one, if its subject and mail address are theirs too (`signin_service.account`, 28 December 2026).
 
 **Signing out:**
 - Sign out from the Desk's person button, which ends every application's session and the sign-in service's session

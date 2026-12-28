@@ -84,7 +84,8 @@ c.cloudNote({ sessionState: '1' }); c.cloudNote({}); c.cloudNote(null); assert.e
 c.cloudNote({ sessionState: '2' }); c.cloudNote({ sessionState: '2' }); await new Promise((r) => setTimeout(r, 5));
 assert.deepEqual([c.reads, told, c.polls], [1, 1, 1]);
 assert.deepEqual(c.cloudBoxes()[1], { id: 'a', address: 'accounts@example.org', name: 'Accounts', own: false, group: true, readOnly: true });
-c.cloudLooking = false; await c.cloudLook(); assert.deepEqual([c.reads, told], [2, 1]);   // the same accounts: nothing is told
+c.session = { state: '1' }; c.cloudLooking = false; c.cloudNote({ sessionState: '2' }); assert.equal(c.reads, 1);   // a state is followed once only
+await c.cloudLook(); assert.deepEqual([c.reads, told], [2, 1]);   // the same accounts: nothing is told
 c.cloudLooking = false; c.fail = true; await c.cloudLook(); assert.equal(told, 1); process.exit(0);
 ''')
 

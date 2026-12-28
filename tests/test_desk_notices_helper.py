@@ -49,7 +49,7 @@ class InABrowser(shared.Browser):
         self.assertEqual(page.evaluate('OPENED_VIEWS').count('HR-1'), 3, 'and only once')
         self.mine = dict(self.mine, state='allowed')
         page.evaluate("COVERS.length=0;VIEW({type:'state',state:'allowed',helper:'Ravi'})")
-        self.assertEqual(self.covers(page, want=self.WHOLE), self.WHOLE, 'the next attempt is covered as the first')
+        self.assertEqual(self.covers(page, want=self.WHOLE + [[0, 44, 1280, 34]]), self.WHOLE + [[0, 44, 1280, 34]], 'the next attempt is covered as the first')
         page.evaluate("VIEW({type:'ended',reason:'time_limit'})")     # a real end is one
         self.run_on(page, 1000)
         self.assertEqual((self.notice(page), page.evaluate('OPENED_VIEWS').count('close')), (ENDED, 2))
@@ -170,7 +170,7 @@ class InABrowser(shared.Browser):
         self.assertEqual(page.evaluate('POSTED'), [{'source': 'desk', 'type': 'support-open', 'view': 'HR-1'}])
         page.evaluate("postMessage({source:'thinclient',type:'support-state',state:'allowed',helper:'Ravi'},location.origin)")
         self.run_on(page, 2000)
-        self.assertEqual([(d['type'], len(d.get('boxes', []))) for d in page.evaluate('POSTED')][1:], [('cover', 1)])
+        self.assertEqual([(d['type'], len(d.get('boxes', []))) for d in page.evaluate('POSTED')][1:], [('cover', 2)], 'Home and its row of tabs')
         page.evaluate("postMessage({source:'thinclient',type:'support-ended',reason:'ended_person'},location.origin)")
         self.run_on(page, 1000)
         self.assertEqual(self.notice(page), ENDED)

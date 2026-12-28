@@ -21,7 +21,7 @@ ERP = 'erp.example.com'
 SITES = {'drive.example.com': 'drive', 'mail.example.com': 'mail', 'dms.example.com': 'dms'}
 # Our own pages that are applications (or tabs of one) on the business system's address.
 PAGES = {'/admin-board': 'admin', '/admin-alerts': 'admin', '/private-network': 'admin', '/thin-clients': 'admin',
-         '/cameras': 'cameras', '/thin-client-web-sites': 'thin-client-web-sites'}
+         '/cameras': 'cameras', '/thin-client-web-sites': 'admin'}
 OWN = re.compile(r'/(desk/|insights(/|$))')
 
 

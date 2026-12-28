@@ -77,12 +77,12 @@ class Settings(unittest.TestCase):
     def test_the_name_on_the_screen_is_on_until_it_is_switched_off(self):
         # nothing stored (a new site, or one whose page is older than the setting) and a value that is not allowed: on, middle
         for stored in ({}, {'handover_max_mb': '50'}, {'name_on_screen': None}, {'name_on_screen': 7}):
-            self.assertEqual(load_web_app(stored)[0].name_for_desk('Asha Rao')['strength'], 2, stored)
+            self.assertEqual(load_web_app(stored)[0].name_for_desk('Asha Rao')['strength'], 1, stored)
         for stored in ({'name_on_screen': 0}, {'name_on_screen': '0', 'name_on_screen_strength': 3}):
             self.assertIsNone(load_web_app(stored)[0].name_for_desk('Asha Rao'), stored)
         fields = {f['fieldname']: f.get('default') for f in json.loads((SETTINGS_DIR / 'desk_web_settings.json').read_text(encoding='utf-8'))['fields']}
-        self.assertEqual((fields['name_on_screen'], fields['name_on_screen_strength']), ('1', '2'))
-        for stored, strength in (({'name_on_screen': 1}, 2), ({'name_on_screen': '1', 'name_on_screen_strength': 3}, 3), ({'name_on_screen': 1, 'name_on_screen_strength': 9}, 2)):
+        self.assertEqual((fields['name_on_screen'], fields['name_on_screen_strength']), ('1', '1'))
+        for stored, strength in (({'name_on_screen': 1}, 1), ({'name_on_screen': '1', 'name_on_screen_strength': 3}, 3), ({'name_on_screen': 1, 'name_on_screen_strength': 9}, 1)):
             web_app, _ = load_web_app(stored)
             out = web_app.name_for_desk('A' * 100)
             self.assertEqual((out['name'], out['strength']), ('A' * 60, strength))
@@ -126,6 +126,26 @@ class Settings(unittest.TestCase):
             sso.newest_signin_name = {'asha@x': 'asha'}.get
             self.assertEqual([web_app.person_on_screen(u, 'Ravi Kumar', here=False) for u in ('asha@x', 'ravi@x')], ['Ravi Kumar (asha)', 'Ravi Kumar (ravi@x)'])
         self.assertIn('web_app.name_for_desk(web_app.person_on_screen(frappe.session.user, fullname))', CODE)
+
+    def test_a_strength_nobody_chose_becomes_faint_and_a_chosen_one_stays(self):
+        path = ROOT / 'erpnext_drive_integrations/portal/patches/name_strength.py'
+        changed = lambda field: json.dumps({'changed': [[field, '3', '2']]})
+        # as settings_fill._record writes it
+        update = lambda more='': json.dumps({'changed': [['name_on_screen_strength', '', '2']], 'updater_reference': {'label': 'by an update' + more}})
+        for stored, versions, wanted in (('2', [update()], 1), ('2', [update(' (not the default, because something else applied: Commands)')], 1),
+                                         ('2', [update(), changed('name_on_screen_strength')], None), ('2', [], 1), ('2', [changed('handover_max_mb'), None], 1), ('2', [changed('name_on_screen_strength')], None),
+                                         ('2', ['not json'], None), ('3', [], None), ('1', [], None), (None, [], None)):
+            kept = []
+            frappe = types.ModuleType('frappe')
+            frappe.db = types.SimpleNamespace(get_singles_dict=lambda _d: {} if stored is None else {'name_on_screen_strength': stored},
+                                              set_single_value=lambda *a: kept.append(a))
+            frappe.get_all = lambda doctype, **_k: versions
+            spec = importlib.util.spec_from_file_location('name_strength', path)
+            module = importlib.util.module_from_spec(spec)
+            with mock.patch.dict(sys.modules, {'frappe': frappe}):
+                spec.loader.exec_module(module)
+                module.execute()
+            self.assertEqual(kept, [('Desk Web Settings', 'name_on_screen_strength', 1)] if wanted else [], (stored, versions))
 
     def test_only_people_allowed_the_web_app_get_it(self):
         web_app, frappe = load_web_app()
@@ -186,8 +206,8 @@ class Settings(unittest.TestCase):
         self.assertEqual(thrown, ['web_setting_out_of_range'])
         # the name on the screen: the owner alone, compared with what the database holds
         doc.handover_max_mb = 50
-        for held, sent, changes in (({}, (0, 2), True), ({}, (1, 3), True), ({}, (1, 2), False), ({'name_on_screen': '0'}, (1, 2), True),
-                                    ({'name_on_screen': '0'}, (0, 2), False), ({'name_on_screen_strength': '3'}, (1, 2), True),
+        for held, sent, changes in (({}, (0, 1), True), ({}, (1, 3), True), ({}, (1, 1), False), ({'name_on_screen': '0'}, (1, 1), True),
+                                    ({'name_on_screen': '0'}, (0, 1), False), ({'name_on_screen_strength': '3'}, (1, 2), True),
                                     ({'name_on_screen_strength': '3'}, (1, 3), False), ({'name_on_screen_strength': '3'}, (1, None), True)):
             stored.clear()
             stored.update(held)
@@ -269,7 +289,7 @@ PROBE_STUBS = r"""
 const calls=[],listeners={},observers=[],pops=[{hidden:true}],dialogs=[];let dpr=1.25,bottom=45;
 const window={get devicePixelRatio(){return dpr;}};
 const $=id=>({getBoundingClientRect:()=>({bottom})});
-const document={querySelectorAll:()=>pops,querySelector:q=>dialogs.find(d=>d.open)||null,body:{}};
+const document={querySelectorAll:()=>[...pops,...dialogs.filter(d=>d.open)],body:{}};
 const attrs={};const button={setAttribute:(k,v)=>{attrs[k]=v;},removeAttribute:k=>{delete attrs[k];},
  addEventListener:(type,fn,capture)=>{listeners['button-'+type+(capture?'-capture':'')]=fn;}};
 const strip={querySelectorAll:()=>[]};const markStatus=()=>{};const closePops=()=>{pops[0].hidden=true;};
@@ -277,7 +297,7 @@ const post=(path,data)=>{calls.push(data===undefined?[path]:[path,data]);return 
 const say=()=>{};const state={open:false};const appShown=[];
 class MutationObserver{constructor(fn){observers.push(fn);}observe(){}}
 const addEventListener=(type,fn)=>{listeners[type]=fn;};
-let current=false,sent=false,openedAt=0,firstLook=true;const helpCover={on:()=>false};
+let current=false,sent=false,openedAt=0,firstLook=true;const helpCover={on:()=>false};const wcWeb=null,thinClient=false,appSwitchModel=()=>({});
 """
 
 PROBE_RUN = r"""
@@ -321,7 +341,7 @@ class WebBelowTheDeskBar(unittest.TestCase):
         self.assertIn("const barTop=()=>Math.ceil(Math.max(1,$('ph-top').getBoundingClientRect().bottom)*(window.devicePixelRatio||1));", BLOCK)
 
     def test_desk_menus_and_dialogs_are_never_under_the_web_window(self):
-        self.assertIn("const covered=()=>[...document.querySelectorAll('.ph-pop,.ph-test-refresh')].some(e=>!e.hidden)||!!document.querySelector('dialog[open]');", BLOCK)
+        self.assertIn("const openNow=()=>[...document.querySelectorAll('.ph-pop,.ph-test-refresh,#ph-switcher,#ph-tabswitch,dialog[open]')].filter(e=>!e.hidden),covered=()=>openNow().length>0;", BLOCK)
         self.assertIn("new MutationObserver(()=>place()).observe(document.body,{subtree:true,attributes:true,attributeFilter:['hidden','open']});", BLOCK)
 
     def test_the_web_window_ending_by_itself_brings_back_the_app_it_covered(self):

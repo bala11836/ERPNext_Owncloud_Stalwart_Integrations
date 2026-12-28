@@ -59,6 +59,9 @@
    its own window" (greyed while the file is saving), and the same on a right-click of the tab; a badge on a tab is
    its number. A tab of our own pages that did not open says so in the tab's place, with "Try again". */
 .ph-ftab-own{flex:none;width:24px;padding:0!important;display:grid;place-items:center;border-radius:4px}.ph-ftab-own:hover{background:var(--ph-line)}.ph-ftab-own svg{width:14px;height:14px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}.ph-ftab-own[aria-disabled=true]{opacity:.4;cursor:default}.ph-ftab-own[aria-disabled=true]:hover{background:transparent}
+/* What waits (approvals and tasks together) stands on the logo; its page has them as tabs. */
+#ph-top #ph-home{position:relative}#ph-home>b{position:absolute;top:-2px;right:-6px;z-index:1;min-width:16px;padding:0 4px;border-radius:8px;background:#c92a2a;color:#fff;font:600 10px/16px system-ui,sans-serif;text-align:center}#ph-home>b[hidden]{display:none}#ph-home>b.ph-quiet,.ph-ftab-badge.ph-quiet{background:#475569}
+.ph-filetabs-on #ph-homeview{top:calc(var(--ph-bar) + var(--ph-tabs))}#ph-homeview:focus{outline:none}
 .ph-ftab-badge{display:inline-block;min-width:16px;margin-left:6px;padding:0 4px;border-radius:8px;background:#c92a2a;color:#fff;font:600 10px/16px system-ui,sans-serif;text-align:center;vertical-align:1px}
 #ph-apps a{position:relative}#ph-apps a>b{position:absolute;top:2px;right:2px;min-width:16px;padding:0 4px;border-radius:8px;background:#c92a2a;color:#fff;font:600 10px/16px system-ui,sans-serif;text-align:center}#ph-apps a>b[hidden]{display:none}
 #ph-tab-menu{width:auto;min-width:200px;right:auto}#ph-tab-menu .ph-row[aria-disabled=true]{opacity:.5;cursor:default}
@@ -68,15 +71,26 @@
 .ph-test-refresh{position:fixed!important;top:calc(var(--ph-bar) + 4px)!important;left:auto!important;right:8px;z-index:75!important;max-width:min(420px,calc(100vw - 16px))!important;padding:12px;border:1px solid var(--ph-line);border-radius:10px;background:var(--ph-card);box-shadow:0 12px 36px #10264030}
 dialog.ph-dialog{max-width:min(460px,calc(100vw - 32px));max-height:calc(100dvh - 32px);padding:22px;border:1px solid var(--ph-line);border-radius:14px;color:var(--ph-fg);background:var(--ph-card);box-shadow:0 18px 60px #10264040}
 dialog.ph-dialog::backdrop{background:#10264055}dialog.ph-dialog h2{margin:0 0 10px;font-size:18px;font-weight:500}dialog.ph-dialog p{margin:0;line-height:1.6}
-#ph-leave form,#ph-off form,#ph-say form{display:flex;justify-content:flex-end;gap:10px;margin-top:20px}#ph-leave button,#ph-off button,#ph-say button,#ph-about-close{padding:8px 16px;border:1px solid var(--ph-accent);border-radius:8px;background:transparent;color:var(--ph-accent)}#ph-leave button[value=stay],#ph-off button[value=stay],#ph-say button{background:var(--ph-accent);color:#fff}
-#ph-about{width:min(460px,calc(100vw - 32px));overflow:auto}#ph-about header{display:flex;align-items:center;gap:14px;margin-bottom:14px}#ph-about header svg{width:52px;height:52px;flex:none}
-#ph-about header strong{display:block;font-size:16px;font-weight:600;overflow-wrap:anywhere}#ph-about header span{color:var(--ph-muted)}
-#ph-about .ph-repo{display:inline-flex;align-items:center;gap:6px;margin-top:4px;color:var(--ph-accent);text-decoration:none}#ph-about .ph-repo svg{width:16px;height:16px;fill:currentColor}
-#ph-about h3{margin:16px 0 6px;font-size:11px;font-weight:600;letter-spacing:.06em;text-transform:uppercase;color:var(--ph-muted)}
+#ph-leave form,#ph-off form,#ph-say form{display:flex;justify-content:flex-end;gap:10px;margin-top:20px}#ph-leave button,#ph-off button,#ph-say button{padding:8px 16px;border:1px solid var(--ph-accent);border-radius:8px;background:transparent;color:var(--ph-accent)}#ph-leave button[value=stay],#ph-off button[value=stay],#ph-say button{background:var(--ph-accent);color:#fff}
+/* About and Shortcuts have no Close button: a click anywhere closes them (owner, 28 December 2026). "More" opens a second column to the
+   right, as high as the first; it never makes the box higher. */
+#ph-about,#ph-shortcuts{overflow:auto}#ph-about.ph-dialog{max-width:calc(100vw - 32px)}#ph-about .ph-cols{display:flex;width:max-content}#ph-about .ph-col{width:min(400px,calc(100vw - 80px));flex:none}
+#ph-about-rest{position:relative;flex:none;width:min(360px,calc(100vw - 80px));margin-left:20px;border-left:1px solid var(--ph-line)}#ph-about-rest ul{position:absolute;inset:0;padding-left:20px!important;overflow:auto}
+#ph-about h3,#ph-shortcuts h3{margin:16px 0 6px;font-size:11px;font-weight:600;letter-spacing:.06em;text-transform:uppercase;color:var(--ph-muted)}
 #ph-about ul{margin:0;padding:0;list-style:none}#ph-about li{display:flex;justify-content:space-between;gap:12px;padding:5px 0;border-bottom:1px solid var(--ph-line)}#ph-about li span:last-child{color:var(--ph-muted);text-align:right;white-space:nowrap}
-#ph-about footer{display:flex;justify-content:space-between;align-items:center;gap:12px;margin-top:16px;color:var(--ph-muted);font-size:12px}
-/* P277 (owner, 20 December 2026): the strip of the applications (Ctrl + the key above Tab), in the middle of the screen (thin clients only). */
-#ph-switcher{position:fixed;left:50%;top:50%;transform:translate(-50%,-50%);z-index:2147483002;display:flex;flex-wrap:wrap;justify-content:center;gap:8px;max-width:min(92vw,960px);padding:14px;border:1px solid var(--ph-line);border-radius:14px;background:var(--ph-card);color:var(--ph-fg);box-shadow:0 18px 60px #10264055;outline:none}
+#ph-about-more{margin-top:10px;padding:6px 14px;border:1px solid var(--ph-accent);border-radius:8px;background:transparent;color:var(--ph-accent)}#ph-about-more[aria-expanded=true]{background:var(--ph-hover)}
+#ph-about footer{display:flex;align-items:center;gap:12px;margin-top:16px;color:var(--ph-muted);font-size:12px;overflow-wrap:anywhere}#ph-about footer>svg{width:36px;height:36px;flex:none}#ph-about footer strong{font-weight:600}
+#ph-about .ph-repo{display:inline-flex;align-items:center;gap:6px;margin:3px 0;color:var(--ph-accent);text-decoration:none}#ph-about .ph-repo svg{width:14px;height:14px;fill:currentColor}
+#ph-shortcuts.ph-dialog{width:min(820px,calc(100vw - 32px));max-width:none}#ph-shortcut-list{columns:340px 2;column-gap:32px}#ph-shortcut-list section{break-inside:avoid;margin-bottom:16px}#ph-shortcut-list h3{margin-top:0}
+#ph-shortcut-list p{display:flex;justify-content:space-between;align-items:center;gap:12px;margin:0;padding:5px 0;border-bottom:1px solid var(--ph-line)}#ph-shortcut-list p>span:last-child{flex:none}
+#ph-shortcut-list kbd{display:inline-block;min-width:22px;margin-left:3px;padding:1px 6px;border:1px solid var(--ph-line);border-bottom-width:2px;border-radius:5px;background:var(--ph-hover);font:12px system-ui,sans-serif;text-align:center}
+/* The two popups of the keys: the applications (Ctrl + the key above Tab) above the middle of the screen, the tabs of the one in
+   front (Ctrl+Tab) below it (owner, 28 December 2026). Never both. */
+#ph-switcher,#ph-tabswitch{position:fixed;left:50%;transform:translateX(-50%);z-index:2147483002;display:flex;gap:8px;max-height:44dvh;padding:14px;overflow:auto;border:1px solid var(--ph-line);border-radius:14px;background:var(--ph-card);color:var(--ph-fg);box-shadow:0 18px 60px #10264055;outline:none}
+#ph-switcher{bottom:52%;flex-wrap:wrap;justify-content:center;width:max-content;max-width:min(92vw,960px)}#ph-tabswitch{top:52%;flex-direction:column;gap:4px;width:max-content;min-width:240px;max-width:min(92vw,520px)}
+#ph-tabswitch button{flex:none;padding:8px 12px;border:2px solid transparent;border-radius:8px;background:transparent;color:inherit;text-align:left}#ph-tabswitch button[aria-selected=true]{border-color:var(--ph-accent);background:var(--ph-hover)}#ph-tabswitch span{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+/* The Desk's page above an outside website (the Windows client, "over-web"): only the bar and the open box are drawn. */
+:root:has(>.ph-over){background:transparent!important}.ph-over{background:transparent!important}.ph-over>:not(#ph-top,#ph-keys,#ph-switcher,#ph-tabswitch,#ph-commands,#ph-user-menu,#ph-about,#ph-shortcuts),.ph-over~#ph-name{visibility:hidden!important}
 #ph-switcher button{display:flex;flex-direction:column;align-items:center;gap:6px;width:96px;padding:10px 6px;border:2px solid transparent;border-radius:10px;background:transparent;color:inherit}
 #ph-switcher button[aria-selected=true]{border-color:var(--ph-accent);background:var(--ph-hover)}
 #ph-switcher svg,#ph-switcher img,#ph-switcher i{width:32px;height:32px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round;object-fit:contain;filter:none}
@@ -131,7 +145,7 @@ dialog#ph-calc{position:fixed;inset:calc(var(--ph-bar) + 8px) 8px auto auto;marg
 .ph-arch{display:flex;align-items:center;gap:8px;white-space:nowrap}.ph-arch button{padding:4px 10px;border:1px solid var(--ph-accent);border-radius:6px;background:transparent;color:var(--ph-accent)}#ph-web-pick-list .ph-row[aria-disabled=true]{cursor:default}
 /* A page, a menu or a name that the helper may not have seen yet is not painted before the cover is there (section 17). The person's
    keyboard stays where it is: nothing is taken away, it is only not painted for that moment. */
-.ph-view-hold #ph-frames,.ph-view-hold #ph-homeview,.ph-view-hold #ph-filetabs,.ph-view-hold #ph-notice,.ph-view-hold .ph-pop,.ph-view-hold dialog,.ph-view-hold #ph-switcher,.ph-view-hold #ph-help-view,.ph-view-hold #ph-tc-note{opacity:0!important}
+.ph-view-hold #ph-frames,.ph-view-hold #ph-homeview,.ph-view-hold #ph-filetabs,.ph-view-hold #ph-notice,.ph-view-hold .ph-pop,.ph-view-hold dialog,.ph-view-hold #ph-switcher,.ph-view-hold #ph-tabswitch,.ph-view-hold #ph-help-view,.ph-view-hold #ph-tc-note{opacity:0!important}
 /* The page with the other person's screen. */
 #ph-help-view{position:fixed;inset:var(--ph-bar) 0 0 0;z-index:56;display:flex;flex-direction:column;background:var(--ph-bg);color:var(--ph-fg)}#ph-help-bar{display:flex;flex:none;align-items:center;justify-content:space-between;gap:12px;padding:6px 12px;border-bottom:1px solid var(--ph-line)}#ph-help-bar button{flex:none;padding:6px 14px;border:1px solid var(--ph-accent);border-radius:8px;background:var(--ph-accent);color:#fff}#ph-help-screen{position:relative;flex:1 1 auto;min-height:0;overflow:hidden}#ph-help-picture{position:absolute;inset:0}#ph-help-covered{position:absolute;left:50%;bottom:24px;transform:translateX(-50%);max-width:calc(100% - 32px);margin:0;padding:8px 14px;border-radius:8px;background:#475569;color:#fff;pointer-events:none}#ph-help-covered[data-all]{top:50%;bottom:auto;transform:translate(-50%,-50%)}
 /* The colour themes (owner, 27 December 2026, the agreed picture): six colours, each in light and dark. The values come from
@@ -140,7 +154,7 @@ html:root{background:var(--ph-bg)}#ph-frames{background:var(--ph-card)}.ph-loadi
 #ph-top{--ph-bg:var(--ph-barbg);--ph-fg:#fff;--ph-hover:var(--ph-barhover);--ph-line:var(--ph-barhover);--ph-muted:#fff;--ph-accent:#fff;border-bottom:0}
 #ph-top :focus-visible{outline-color:#fff}#ph-top #ph-home{border-radius:8px;background:#fff}
 #ph-top #ph-apps img{filter:grayscale(1) brightness(1.7)}#ph-top #ph-user{background:var(--ph-barhover)}
-#ph-top #ph-status b,#ph-top #ph-apps a>b{box-shadow:0 0 0 1.5px #fff}
+#ph-top #ph-home>b,#ph-top #ph-status b,#ph-top #ph-apps a>b{box-shadow:0 0 0 1.5px #fff}
 #ph-top #ph-apps a[aria-current=page],#ph-top #ph-status button[aria-current=page],#ph-top #ph-web[aria-current=page]{align-self:flex-end;height:40px;border-radius:10px 10px 0 0;background:var(--ph-canvas);color:var(--ph-ink);box-shadow:none}
 #ph-top #ph-apps a[aria-current=page] img{filter:none}
 #ph-top #ph-notice{--ph-fg:var(--ph-ink);--ph-hover:var(--ph-hover2);--ph-line:var(--ph-line2);--ph-muted:var(--ph-ink);--ph-accent:var(--ph-link);border-radius:8px;color:var(--ph-ink);background:var(--ph-card)}
@@ -174,7 +188,7 @@ paint(n,dark){const c=deskColours(n,dark),vars={bg:c.canvas,canvas:c.canvas,fg:c
 if(now===shown)return;shown=now;deskPaint(':root:root:root{'+Object.keys(vars).map(k=>'--ph-'+k+':'+vars[k]).join(';')+'}');}};
 let mode='auto';try{mode=JSON.parse(localStorage.getItem('cloud-desk-look')||'{}').theme;}catch(_){}
 window.cloudColour.paint(root.dataset.colour,mode==='dark'||(mode!=='light'&&matchMedia('(prefers-color-scheme:dark)').matches));})();
-{% endraw %}</script></head><body><header id="ph-top" role="toolbar" aria-label="Workspace"><a href="/place_holder" id="ph-home" title="Home" aria-label="Home"><img src="{{ entity_logo | e }}" alt=""></a><div id="ph-status" role="group" aria-label="Waiting for you"><button type="button" data-status="mail" title="Mail" aria-label="Mail"><svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="5" width="18" height="14" rx="2"/><path d="m3 7 9 6 9-6"/></svg><b hidden></b></button><button type="button" data-status="chat" title="Chat" aria-label="Chat"><svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15a2 2 0 0 1-2 2H8l-5 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg><b hidden></b></button><button type="button" data-status="approvals" title="Approvals" aria-label="Approvals"><svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="m8 12 3 3 5-6"/></svg><b hidden></b></button><button type="button" data-status="tasks" title="Tasks" aria-label="Tasks"><svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M10 6h10M10 12h10M10 18h10"/><path d="m3 6 1 1 2-2M3 12l1 1 2-2M3 18l1 1 2-2"/></svg><b hidden></b></button></div><div id="ph-notice" hidden><button type="button" id="ph-notice-open" aria-haspopup="dialog" aria-expanded="false" aria-controls="ph-notices"><span id="ph-notice-text" role="status"></span><b id="ph-notice-more" hidden></b></button><span id="ph-notice-acts"></span></div><span id="ph-divider" aria-hidden="true"></span><button id="ph-strip-prev" class="ph-strip-arrow" type="button" title="Earlier applications" aria-label="Earlier applications" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m15 6-6 6 6 6"/></svg></button><nav id="ph-apps" aria-label="Applications">{% for app in portal_apps if app.id not in ('mail', 'chat') %}<a href="{{ app.url | e }}" {% if app.external %}data-external target="_blank" rel="noopener noreferrer"{% else %}data-app-id="{{ app.id | e }}"{% endif %} title="{{ app.name | e }}" aria-label="{{ app.name | e }}">{% if app.logo %}<img src="{{ app.logo | e }}" alt="">{% else %}<span aria-hidden="true">{{ app.name[0] | e }}</span>{% endif %}</a>{% endfor %}{% if web_app %}<button id="ph-web" type="button" title="Web (press again for its sites and Add a file from Drive)" aria-label="Web: government sites" aria-haspopup="menu" aria-expanded="false" aria-controls="ph-web-menu" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3a14 14 0 0 1 0 18M12 3a14 14 0 0 0 0 18"/></svg></button>{% endif %}</nav><button id="ph-strip-next" class="ph-strip-arrow" type="button" title="More applications" aria-label="More applications" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m9 6 6 6-6 6"/></svg></button><div id="ph-desk-tools" role="group" aria-label="Desk controls" hidden></div>{% if test_refresh_enabled %}<button id="ph-refresh-toggle" type="button" title="Test site refresh" aria-label="Test site refresh" aria-expanded="false" aria-controls="ph-test-refresh"><svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 12a9 9 0 0 1 9-9 9 9 0 0 1 6.7 3"/><path d="M21 3v5h-5"/><path d="M21 12a9 9 0 0 1-9 9 9 9 0 0 1-6.7-3"/><path d="M3 21v-5h5"/></svg></button>{% endif %}<div id="ph-tray" hidden><button id="ph-calc-open" type="button" title="Calculator" aria-label="Calculator" aria-pressed="false"></button><button id="ph-vol" type="button" title="Volume" aria-label="Volume" aria-haspopup="true" aria-expanded="false" aria-controls="ph-vol-menu" hidden></button><button id="ph-clock" type="button" aria-haspopup="dialog" aria-expanded="false" aria-controls="ph-cal"><span id="ph-clock-time"></span><span id="ph-clock-date"></span></button></div><button id="ph-user" type="button" title="{{ user_name | e }}" aria-label="{{ user_name | e }}: account menu" aria-haspopup="menu" aria-expanded="false" aria-controls="ph-user-menu">{{ user_short[:1] | e }}</button></header><div id="ph-notices" class="ph-pop" role="dialog" aria-label="Messages" hidden></div><div id="ph-vol-menu" class="ph-pop" hidden><input id="ph-vol-range" type="range" min="0" max="100" step="1" aria-label="Volume"><output id="ph-vol-n" for="ph-vol-range"></output></div><div id="ph-cal" class="ph-pop" role="dialog" aria-labelledby="ph-cal-month" tabindex="-1" hidden><p id="ph-cal-title"><button id="ph-cal-prev" type="button">‹</button><span id="ph-cal-month"></span><button id="ph-cal-next" type="button">›</button></p><table id="ph-cal-grid"></table></div><dialog id="ph-calc" aria-label="Calculator" tabindex="-1"><div id="ph-calc-head"><button id="ph-calc-close" type="button" aria-label="Close">×</button></div><div id="ph-calc-show"><button id="ph-calc-copy" type="button" aria-label="Copy" title="Copy"></button><div id="ph-calc-expr"></div><button id="ph-calc-value" type="button" tabindex="-1" aria-live="polite">0</button></div><div id="ph-calc-keys"></div></dialog><div id="ph-user-menu" class="ph-pop" role="menu" hidden><p class="ph-tc" id="ph-tc-line" hidden></p><p class="ph-who">{{ user_name | e }}</p><button class="ph-row" id="ph-help-open" type="button" role="menuitem" hidden>Get help</button><button class="ph-row" id="ph-about-open" type="button" role="menuitem">About</button><div class="ph-set"><span id="ph-font-label">Font size</span><div role="group" aria-labelledby="ph-font-label"><button type="button" data-font="0.9" aria-label="Smaller text">A−</button><button type="button" data-font="1" aria-label="Normal text">A</button><button type="button" data-font="1.15" aria-label="Larger text">A+</button></div></div><div class="ph-set"><span id="ph-theme-label">Mode</span><div role="group" aria-labelledby="ph-theme-label"><button type="button" data-theme-choice="light">Light</button><button type="button" data-theme-choice="dark">Dark</button><button type="button" data-theme-choice="auto">Auto</button></div></div><div id="ph-colour" role="group" aria-label="Colour"><span>Colour: <b id="ph-colour-name"></b></span><div>{% for id, name in desk_colours.items() %}<button type="button" data-colour-choice="{{ id | e }}" title="{{ name | e }}" aria-label="{{ name | e }}" aria-pressed="false"><i></i></button>{% endfor %}</div></div><button class="ph-row" id="ph-commands-open" type="button" role="menuitem">Commands</button><button class="ph-row" id="ph-lock" type="button" role="menuitem" hidden>Lock</button><button class="ph-row" id="ph-signout" type="button" role="menuitem">Sign out</button><button class="ph-row" id="ph-switch-off" type="button" role="menuitem" hidden>Switch off</button></div><dialog id="ph-about" class="ph-dialog" aria-labelledby="ph-about-name"><header>{# The Unformat mark is written here and not read from the assets folder: it stays whatever branding a deployment sets (P111). #}<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" role="img" aria-label="Unformat"><rect width="64" height="64" rx="14" fill="#1F3A5F"/><g fill="#FFFFFF" transform="translate(8 9) scale(.098360656 .101051402) translate(-42 -42)"><g transform="translate(0 42) scale(1 .8) translate(0 -42)"><path d="M42 42h76v282c0 49 25 76 70 76s70-27 70-76V42h76v282c0 93-57 146-146 146S42 417 42 324Z" transform="translate(42 0) scale(0.773972602740 1) translate(-42 0)"/><path d="M372 470V42h78l142 285V42h74v428h-78L446 185v285Z" transform="translate(306 0) scale(0.761904761905 1) translate(-372 0)"/></g></g><rect x="8" y="48" width="48" height="6" rx="3" fill="#E8731A"/></svg><div><strong id="ph-about-name">{{ app_name | e }}</strong><span id="ph-about-version">{{ app_version | e }}</span><br><a class="ph-repo" id="ph-about-repo" href="{{ app_repository | e }}" target="_blank" rel="noopener noreferrer"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 .5a11.5 11.5 0 0 0-3.64 22.41c.58.1.79-.25.79-.56v-2c-3.2.7-3.88-1.36-3.88-1.36-.52-1.33-1.28-1.69-1.28-1.69-1.05-.71.08-.7.08-.7 1.16.08 1.77 1.19 1.77 1.19 1.03 1.76 2.7 1.25 3.36.96.1-.75.4-1.25.73-1.54-2.55-.29-5.24-1.28-5.24-5.68 0-1.26.45-2.28 1.19-3.09-.12-.29-.52-1.46.11-3.05 0 0 .97-.31 3.18 1.18a11 11 0 0 1 5.78 0c2.2-1.49 3.17-1.18 3.17-1.18.63 1.59.23 2.76.12 3.05.74.81 1.18 1.83 1.18 3.09 0 4.41-2.69 5.38-5.25 5.67.41.36.78 1.06.78 2.13v3.16c0 .31.21.67.8.56A11.5 11.5 0 0 0 12 .5Z"/></svg>Source on GitHub</a></div></header><h3>Frappe applications</h3><ul id="ph-about-frappe"><li><span>Loading…</span><span></span></li></ul><h3>Other applications</h3><ul id="ph-about-others"></ul><footer><span>Open-source software; made with AI assistance.</span><button id="ph-about-close" type="button">Close</button></footer></dialog><dialog id="ph-leave" class="ph-dialog" aria-labelledby="ph-leave-title"><h2 id="ph-leave-title">Unsaved work</h2><p id="ph-leave-text"></p><form method="dialog"><button value="stay" autofocus>Stay signed in</button><button value="leave">Sign out anyway</button></form></dialog><dialog id="ph-off" class="ph-dialog" aria-labelledby="ph-off-text"><p id="ph-off-text"></p><form method="dialog"><button value="stay" autofocus>Keep working</button><button value="leave">Switch off anyway</button></form></dialog><dialog id="ph-say" class="ph-dialog" aria-labelledby="ph-say-text"><p id="ph-say-text"></p><form method="dialog"><button autofocus>OK</button></form></dialog><dialog id="ph-commands" class="ph-dialog" aria-label="Commands"><input id="ph-cmd-find" type="text" role="combobox" aria-expanded="true" aria-autocomplete="list" aria-controls="ph-cmd-list" placeholder="Type a command" aria-label="Type a command" autocomplete="off" autocapitalize="off" spellcheck="false" autofocus><div id="ph-cmd-list" role="listbox" aria-label="Commands"></div><p id="ph-cmd-none" role="status"></p></dialog>{% if web_app %}<div id="ph-web-menu" class="ph-pop" role="menu" aria-label="Web" hidden><div id="ph-web-sites" role="group" aria-label="Sites"></div><hr><button class="ph-row" id="ph-web-add" type="button" role="menuitem"><i aria-hidden="true">+</i><span>Add a file from Drive…<small>To upload it on a site</small></span></button><p class="ph-empty" id="ph-web-state" role="status"></p></div><dialog id="ph-web-pick" class="ph-dialog" aria-labelledby="ph-web-pick-title"><h2 id="ph-web-pick-title">Add a file from Drive</h2><p id="ph-web-pick-where"></p><div id="ph-web-pick-list" role="list"></div><p id="ph-web-pick-note" role="status"></p><div class="ph-actions"><button type="button" id="ph-web-pick-close">Close</button></div></dialog>{% endif %}<dialog id="ph-web-ask" class="ph-dialog" aria-labelledby="ph-web-ask-text"><form method="dialog"><p id="ph-web-ask-text">This site is not on our list. Why do you need it?</p><textarea id="ph-web-ask-why" rows="3" maxlength="300" aria-labelledby="ph-web-ask-text" autofocus></textarea><div class="ph-actions"><button type="button" id="ph-web-ask-cancel">Cancel</button><button value="ask" id="ph-web-ask-go" class="ph-main" disabled>Ask</button></div></form></dialog><dialog id="ph-help" class="ph-dialog" aria-labelledby="ph-help-text"><p id="ph-help-text">What do you need help with?</p><div class="ph-actions"><button type="button" data-help="work" autofocus>Help with my work</button><button type="button" data-help="computer">Problem with the computer</button><button type="button" id="ph-help-cancel">Cancel</button></div></dialog><dialog id="ph-web-leave" class="ph-dialog" aria-labelledby="ph-web-leave-title"><h2 id="ph-web-leave-title">Your downloads are not saved yet</h2><p id="ph-web-leave-text"></p><ul id="ph-web-leave-files"></ul><div class="ph-actions" id="ph-web-leave-ask"><button type="button" data-choice="stay">Stay signed in</button><button type="button" data-choice="delete" class="ph-danger">Delete them</button><button type="button" data-choice="save" class="ph-main" autofocus>Save to my Drive → Downloads</button></div><div class="ph-actions" id="ph-web-leave-confirm" hidden><button type="button" data-choice="back">Back</button><button type="button" data-choice="delete-confirmed" class="ph-danger ph-main">Yes, delete them</button></div></dialog>{% if test_refresh_enabled %}<section id="ph-test-refresh" class="ph-test-refresh" aria-label="Test site refresh" hidden>{% if test_refresh_can_request %}<div class="ph-refresh-item"><button type="button" data-kind="data">Refresh data</button><time data-last-refresh>Checking…</time></div>{% else %}<div class="ph-refresh-item"><span>Data</span><time data-last-refresh>Checking…</time></div>{% endif %}<p data-progress role="status" hidden>Checking refresh status…</p></section>{% endif %}<div id="ph-filetabs" role="tablist" aria-label="Open files" hidden></div><main id="ph-frames" aria-label="Application"></main><section id="ph-help-view" hidden><div id="ph-help-bar"><span id="ph-help-who"></span><button type="button" id="ph-help-end">End</button></div><div id="ph-help-screen"><div id="ph-help-picture"></div><p id="ph-help-covered" hidden>You don't have access to this page, so it is covered.</p></div></section><div id="ph-switcher" role="listbox" aria-label="Applications" hidden></div><section id="ph-homeview" aria-label="Home">{% if entity_name %}<span>{{ entity_name | e }}</span>{% endif %}</section><span id="ph-status" role="status" class="sr-only"></span><script id="ph-app-data" type="application/json">{{ portal_apps | tojson }}</script><script id="ph-name-data" type="application/json">{{ (screen_name or {}) | tojson }}</script><script id="ph-web-data" type="application/json">{{ (web_app or {}) | tojson }}</script><dialog id="ph-ls-send" class="ph-dialog" aria-labelledby="ph-ls-title"><h2 id="ph-ls-title">Send to…</h2><input id="ph-ls-find" type="search" placeholder="Type a name" aria-label="Type a name" autocomplete="off" spellcheck="false"><div id="ph-ls-list" role="listbox" aria-label="Type a name"></div><p id="ph-ls-note" role="status"></p><div class="ph-actions"><button type="button" id="ph-ls-cancel">Cancel</button><button type="button" id="ph-ls-retry" class="ph-main" hidden>Try again</button></div></dialog><script id="ph-filetab-data" type="application/json">{{ (file_tabs or {}) | tojson }}</script><script id="ph-command-data" type="application/json">{{ (desk_commands or []) | tojson }}</script><script id="ph-tc-data" type="application/json">{{ (thinclient_sessions or {}) | tojson }}</script><script id="ph-locale-data" type="application/json">{{ (locale or {}) | tojson }}</script><script>{% raw %}
+{% endraw %}</script></head><body><header id="ph-top" role="toolbar" aria-label="Workspace"><a href="/place_holder" id="ph-home" title="Home" aria-label="Home"><img src="{{ entity_logo | e }}" alt=""><b hidden></b></a><div id="ph-status" role="group" aria-label="Waiting for you"><button type="button" data-status="mail" title="Mail" aria-label="Mail"><svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="5" width="18" height="14" rx="2"/><path d="m3 7 9 6 9-6"/></svg><b hidden></b></button><button type="button" data-status="chat" title="Chat" aria-label="Chat"><svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15a2 2 0 0 1-2 2H8l-5 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg><b hidden></b></button></div><div id="ph-notice" hidden><button type="button" id="ph-notice-open" aria-haspopup="dialog" aria-expanded="false" aria-controls="ph-notices"><span id="ph-notice-text" role="status"></span><b id="ph-notice-more" hidden></b></button><span id="ph-notice-acts"></span></div><span id="ph-divider" aria-hidden="true"></span><button id="ph-strip-prev" class="ph-strip-arrow" type="button" title="Earlier applications" aria-label="Earlier applications" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m15 6-6 6 6 6"/></svg></button><nav id="ph-apps" aria-label="Applications">{% for app in portal_apps if app.id not in ('mail', 'chat') %}<a href="{{ app.url | e }}" {% if app.external %}data-external target="_blank" rel="noopener noreferrer"{% else %}data-app-id="{{ app.id | e }}"{% endif %} title="{{ app.name | e }}" aria-label="{{ app.name | e }}">{% if app.logo %}<img src="{{ app.logo | e }}" alt="">{% else %}<span aria-hidden="true">{{ app.name[0] | e }}</span>{% endif %}</a>{% endfor %}{% if web_app %}<button id="ph-web" type="button" title="Browser (press again for its sites and Add a file from Drive)" aria-label="Browser" aria-haspopup="menu" aria-expanded="false" aria-controls="ph-web-menu" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3a14 14 0 0 1 0 18M12 3a14 14 0 0 0 0 18"/></svg></button>{% endif %}</nav><button id="ph-strip-next" class="ph-strip-arrow" type="button" title="More applications" aria-label="More applications" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m9 6 6 6-6 6"/></svg></button><div id="ph-desk-tools" role="group" aria-label="Desk controls" hidden></div>{% if test_refresh_enabled %}<button id="ph-refresh-toggle" type="button" title="Test site refresh" aria-label="Test site refresh" aria-expanded="false" aria-controls="ph-test-refresh"><svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 12a9 9 0 0 1 9-9 9 9 0 0 1 6.7 3"/><path d="M21 3v5h-5"/><path d="M21 12a9 9 0 0 1-9 9 9 9 0 0 1-6.7-3"/><path d="M3 21v-5h5"/></svg></button>{% endif %}<div id="ph-tray" hidden><button id="ph-calc-open" type="button" title="Calculator" aria-label="Calculator" aria-pressed="false"></button><button id="ph-vol" type="button" title="Volume" aria-label="Volume" aria-haspopup="true" aria-expanded="false" aria-controls="ph-vol-menu" hidden></button><button id="ph-clock" type="button" aria-haspopup="dialog" aria-expanded="false" aria-controls="ph-cal"><span id="ph-clock-time"></span><span id="ph-clock-date"></span></button></div><button id="ph-user" type="button" title="{{ user_name | e }}" aria-label="{{ user_name | e }}: account menu" aria-haspopup="menu" aria-expanded="false" aria-controls="ph-user-menu">{{ user_short[:1] | e }}</button></header><div id="ph-notices" class="ph-pop" role="dialog" aria-label="Messages" hidden></div><div id="ph-vol-menu" class="ph-pop" hidden><input id="ph-vol-range" type="range" min="0" max="100" step="1" aria-label="Volume"><output id="ph-vol-n" for="ph-vol-range"></output></div><div id="ph-cal" class="ph-pop" role="dialog" aria-labelledby="ph-cal-month" tabindex="-1" hidden><p id="ph-cal-title"><button id="ph-cal-prev" type="button">‹</button><span id="ph-cal-month"></span><button id="ph-cal-next" type="button">›</button></p><table id="ph-cal-grid"></table></div><dialog id="ph-calc" aria-label="Calculator" tabindex="-1"><div id="ph-calc-head"><button id="ph-calc-close" type="button" aria-label="Close">×</button></div><div id="ph-calc-show"><button id="ph-calc-copy" type="button" aria-label="Copy" title="Copy"></button><div id="ph-calc-expr"></div><button id="ph-calc-value" type="button" tabindex="-1" aria-live="polite">0</button></div><div id="ph-calc-keys"></div></dialog><div id="ph-user-menu" class="ph-pop" role="menu" hidden><p class="ph-tc" id="ph-tc-line" hidden></p><p class="ph-who">{{ user_name | e }}</p><button class="ph-row" id="ph-help-open" type="button" role="menuitem" hidden>Get help</button><button class="ph-row" id="ph-about-open" type="button" role="menuitem">About</button><div class="ph-set"><span id="ph-font-label">Font size</span><div role="group" aria-labelledby="ph-font-label"><button type="button" data-font="0.9" aria-label="Smaller text">A−</button><button type="button" data-font="1" aria-label="Normal text">A</button><button type="button" data-font="1.15" aria-label="Larger text">A+</button></div></div><div class="ph-set"><span id="ph-theme-label">Mode</span><div role="group" aria-labelledby="ph-theme-label"><button type="button" data-theme-choice="light">Light</button><button type="button" data-theme-choice="dark">Dark</button><button type="button" data-theme-choice="auto">Auto</button></div></div><div id="ph-colour" role="group" aria-label="Colour"><span>Colour: <b id="ph-colour-name"></b></span><div>{% for id, name in desk_colours.items() %}<button type="button" data-colour-choice="{{ id | e }}" title="{{ name | e }}" aria-label="{{ name | e }}" aria-pressed="false"><i></i></button>{% endfor %}</div></div><button class="ph-row" id="ph-shortcuts-open" type="button" role="menuitem">Shortcuts</button><button class="ph-row" id="ph-put-away" type="button" role="menuitem" hidden>Minimise</button><button class="ph-row" id="ph-lock" type="button" role="menuitem" hidden>Lock</button><button class="ph-row" id="ph-signout" type="button" role="menuitem">Sign out</button><button class="ph-row" id="ph-switch-off" type="button" role="menuitem" hidden>Switch off</button></div><dialog id="ph-about" class="ph-dialog" aria-label="About"><div class="ph-cols"><div class="ph-col"><ul id="ph-about-main"></ul><h3>Frappe applications</h3><ul id="ph-about-frappe"><li><span>Loading…</span><span></span></li></ul><h3>Other applications</h3><ul id="ph-about-others"></ul><button id="ph-about-more" type="button" aria-expanded="false" aria-controls="ph-about-rest" hidden>More</button><footer>{# The Unformat mark is written here and not read from the assets folder: it stays whatever branding a deployment sets (P111). #}<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" role="img" aria-label="Unformat"><rect width="64" height="64" rx="14" fill="#1F3A5F"/><g fill="#FFFFFF" transform="translate(8 9) scale(.098360656 .101051402) translate(-42 -42)"><g transform="translate(0 42) scale(1 .8) translate(0 -42)"><path d="M42 42h76v282c0 49 25 76 70 76s70-27 70-76V42h76v282c0 93-57 146-146 146S42 417 42 324Z" transform="translate(42 0) scale(0.773972602740 1) translate(-42 0)"/><path d="M372 470V42h78l142 285V42h74v428h-78L446 185v285Z" transform="translate(306 0) scale(0.761904761905 1) translate(-372 0)"/></g></g><rect x="8" y="48" width="48" height="6" rx="3" fill="#E8731A"/></svg><div><strong id="ph-about-name">{{ app_name | e }}</strong> <span id="ph-about-version">{{ app_version | e }}</span><br><a class="ph-repo" id="ph-about-repo" href="{{ app_repository | e }}" target="_blank" rel="noopener noreferrer"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 .5a11.5 11.5 0 0 0-3.64 22.41c.58.1.79-.25.79-.56v-2c-3.2.7-3.88-1.36-3.88-1.36-.52-1.33-1.28-1.69-1.28-1.69-1.05-.71.08-.7.08-.7 1.16.08 1.77 1.19 1.77 1.19 1.03 1.76 2.7 1.25 3.36.96.1-.75.4-1.25.73-1.54-2.55-.29-5.24-1.28-5.24-5.68 0-1.26.45-2.28 1.19-3.09-.12-.29-.52-1.46.11-3.05 0 0 .97-.31 3.18 1.18a11 11 0 0 1 5.78 0c2.2-1.49 3.17-1.18 3.17-1.18.63 1.59.23 2.76.12 3.05.74.81 1.18 1.83 1.18 3.09 0 4.41-2.69 5.38-5.25 5.67.41.36.78 1.06.78 2.13v3.16c0 .31.21.67.8.56A11.5 11.5 0 0 0 12 .5Z"/></svg>Source on GitHub</a><br><span>Open-source software; made with AI assistance.</span></div></footer></div><div id="ph-about-rest" hidden><ul></ul></div></div></dialog><dialog id="ph-shortcuts" class="ph-dialog" aria-labelledby="ph-shortcuts-title"><h2 id="ph-shortcuts-title">Shortcuts</h2><div id="ph-shortcut-list"></div></dialog><dialog id="ph-leave" class="ph-dialog" aria-labelledby="ph-leave-title"><h2 id="ph-leave-title">Unsaved work</h2><p id="ph-leave-text"></p><form method="dialog"><button value="stay" autofocus>Stay signed in</button><button value="leave">Sign out anyway</button></form></dialog><dialog id="ph-off" class="ph-dialog" aria-labelledby="ph-off-text"><p id="ph-off-text"></p><form method="dialog"><button value="stay" autofocus>Keep working</button><button value="leave">Switch off anyway</button></form></dialog><dialog id="ph-say" class="ph-dialog" aria-labelledby="ph-say-text"><p id="ph-say-text"></p><form method="dialog"><button autofocus>OK</button></form></dialog><dialog id="ph-commands" class="ph-dialog" aria-label="Commands"><input id="ph-cmd-find" type="text" role="combobox" aria-expanded="true" aria-autocomplete="list" aria-controls="ph-cmd-list" placeholder="Type a command" aria-label="Type a command" autocomplete="off" autocapitalize="off" spellcheck="false" autofocus><div id="ph-cmd-list" role="listbox" aria-label="Commands"></div><p id="ph-cmd-none" role="status"></p></dialog>{% if web_app %}<div id="ph-web-menu" class="ph-pop" role="menu" aria-label="Browser" hidden><div id="ph-web-sites" role="group" aria-label="Sites"></div><hr><button class="ph-row" id="ph-web-add" type="button" role="menuitem"><i aria-hidden="true">+</i><span>Add a file from Drive…<small>To upload it on a site</small></span></button><p class="ph-empty" id="ph-web-state" role="status"></p></div><dialog id="ph-web-pick" class="ph-dialog" aria-labelledby="ph-web-pick-title"><h2 id="ph-web-pick-title">Add a file from Drive</h2><p id="ph-web-pick-where"></p><div id="ph-web-pick-list" role="list"></div><p id="ph-web-pick-note" role="status"></p><div class="ph-actions"><button type="button" id="ph-web-pick-close">Close</button></div></dialog>{% endif %}<dialog id="ph-web-ask" class="ph-dialog" aria-labelledby="ph-web-ask-text"><form method="dialog"><p id="ph-web-ask-text">This site is not on our list. Why do you need it?</p><textarea id="ph-web-ask-why" rows="3" maxlength="300" aria-labelledby="ph-web-ask-text" autofocus></textarea><div class="ph-actions"><button type="button" id="ph-web-ask-cancel">Cancel</button><button value="ask" id="ph-web-ask-go" class="ph-main" disabled>Ask</button></div></form></dialog><dialog id="ph-help" class="ph-dialog" aria-labelledby="ph-help-text"><p id="ph-help-text">What do you need help with?</p><div class="ph-actions"><button type="button" data-help="work" autofocus>Help with my work</button><button type="button" data-help="computer">Problem with the computer</button><button type="button" id="ph-help-cancel">Cancel</button></div></dialog><dialog id="ph-web-leave" class="ph-dialog" aria-labelledby="ph-web-leave-title"><h2 id="ph-web-leave-title">Your downloads are not saved yet</h2><p id="ph-web-leave-text"></p><ul id="ph-web-leave-files"></ul><div class="ph-actions" id="ph-web-leave-ask"><button type="button" data-choice="stay">Stay signed in</button><button type="button" data-choice="delete" class="ph-danger">Delete them</button><button type="button" data-choice="save" class="ph-main" autofocus>Save to my Drive → Downloads</button></div><div class="ph-actions" id="ph-web-leave-confirm" hidden><button type="button" data-choice="back">Back</button><button type="button" data-choice="delete-confirmed" class="ph-danger ph-main">Yes, delete them</button></div></dialog>{% if test_refresh_enabled %}<section id="ph-test-refresh" class="ph-test-refresh" aria-label="Test site refresh" hidden>{% if test_refresh_can_request %}<div class="ph-refresh-item"><button type="button" data-kind="data">Refresh data</button><time data-last-refresh>Checking…</time></div>{% else %}<div class="ph-refresh-item"><span>Data</span><time data-last-refresh>Checking…</time></div>{% endif %}<p data-progress role="status" hidden>Checking refresh status…</p></section>{% endif %}<div id="ph-filetabs" role="tablist" aria-label="Open files" hidden></div><main id="ph-frames" aria-label="Application"></main><section id="ph-help-view" hidden><div id="ph-help-bar"><span id="ph-help-who"></span><button type="button" id="ph-help-end">End</button></div><div id="ph-help-screen"><div id="ph-help-picture"></div><p id="ph-help-covered" hidden>You don't have access to this page, so it is covered.</p></div></section><div id="ph-keys" tabindex="-1"></div><div id="ph-switcher" role="listbox" aria-label="Applications" hidden></div><div id="ph-tabswitch" role="listbox" aria-label="Tabs" hidden></div><section id="ph-homeview" aria-label="Home">{% if entity_name %}<span>{{ entity_name | e }}</span>{% endif %}</section><span id="ph-status" role="status" class="sr-only"></span><script id="ph-app-data" type="application/json">{{ portal_apps | tojson }}</script><script id="ph-name-data" type="application/json">{{ (screen_name or {}) | tojson }}</script><script id="ph-shortcut-data" type="application/json">{{ (shortcuts or []) | tojson }}</script><script id="ph-web-data" type="application/json">{{ (web_app or {}) | tojson }}</script><dialog id="ph-ls-send" class="ph-dialog" aria-labelledby="ph-ls-title"><h2 id="ph-ls-title">Send to…</h2><input id="ph-ls-find" type="search" placeholder="Type a name" aria-label="Type a name" autocomplete="off" spellcheck="false"><div id="ph-ls-list" role="listbox" aria-label="Type a name"></div><p id="ph-ls-note" role="status"></p><div class="ph-actions"><button type="button" id="ph-ls-cancel">Cancel</button><button type="button" id="ph-ls-retry" class="ph-main" hidden>Try again</button></div></dialog><script id="ph-filetab-data" type="application/json">{{ (file_tabs or {}) | tojson }}</script><script id="ph-command-data" type="application/json">{{ (desk_commands or []) | tojson }}</script><script id="ph-tc-data" type="application/json">{{ (thinclient_sessions or {}) | tojson }}</script><script id="ph-locale-data" type="application/json">{{ (locale or {}) | tojson }}</script><script>{% raw %}
 (()=>{'use strict';
 const $=id=>document.getElementById(id),root=document.documentElement,body=document.body;
 /* P369 step 1: this page opened as a file's own window (PCs; see "Open in its own window" below). */
@@ -199,7 +213,7 @@ const keyClient=thinClient||!!window.desktopClient;window.__cloudDeskKeys=keyCli
 function deskKey(e){const c=e.ctrlKey,a=e.altKey,s=e.shiftKey,k=e.key||'',code=e.code||'',l=k.length===1&&k<'\u0080'?k.toLowerCase():code.replace(/^Key/,'').toLowerCase();if(e.metaKey)return'';
 if(k==='F5'||k==='BrowserRefresh')return a?'':'none';
 if(c&&!a){if(code==='Backquote')return s?'app-previous':'app-next';if(k==='Tab')return s?'tab-previous':'tab-next';if(l==='r'||(l==='n'&&!s))return'none';}
-if(a&&!c&&!s){if(code==='Space')return deskBoxAsked(e);if(k==='Home')return'home';if(k==='F4')return'none';}
+if(a&&!c&&!s){if(code==='Space')return deskBoxAsked(e);if(code==='Backquote'||k==='Home')return'home';if(k==='F4')return'none';}
 return deskTyped(e);}
 /* After Alt+Space the box opens a moment later, once the Desk has heard of it. What is typed until it has the keyboard goes to
    the box ('type:' and the letter), never into this page, and any other key does nothing here: an Enter would confirm something. */
@@ -256,7 +270,9 @@ function deskLink(d,apps,origin){if(!d||typeof d.path!=='string'||d.path.length>
  if(!site){try{u=new URL(path,origin);}catch(_){return null;}if(u.origin!==origin)return null;
   /* the Desk's own address with a place in it */
   if(u.pathname==='/'||u.pathname==='/place_holder'){const h=u.hash.slice(1),i=h.indexOf(':'),open=u.searchParams.get('open');let id=i>0?h.slice(0,i):h;try{id=decodeURIComponent(id);}catch(_){}
-   if(id==='open'&&i>0)path=h.slice(i+1);else if(open)path=open;else if(byId(id)){if(i<0||h.slice(i+1)==='/')return{id,path:'',href:''};site=id;path=h.slice(i+1);}else return null;}}
+   if(id==='open'&&i>0)path=h.slice(i+1);else if(open)path=open;else if(byId(id)){if(i<0||h.slice(i+1)==='/')return{id,path:'',href:''};site=id;path=h.slice(i+1);}
+   /* a tab by its own name, also one that was an application before (#thin-client-web-sites) */
+   else{const a=apps.find(x=>(x.tabs||[]).some(t=>t.id===id));if(!a)return null;site=a.id;path=i<0||h.slice(i+1)==='/'?a.tabs.find(t=>t.id===id).url:h.slice(i+1);}}}
  if(!site){path=linkRule(path);if(!path)return null;const top=/^\/insights(?=[\/?#]|$)/.test(path),a=(top&&apps.find(x=>x.url.split('?')[0]==='/insights'))||byId('erpnext')||apps.find(x=>x.url.startsWith('/desk/'));return a?{id:a.id,path,href:path}:null;}
  const app=byId(site);if(!app||!/^\/(?!\/)[^\s\\]*$/.test(path))return null;try{const base=new URL(app.url,origin);u=new URL(path,base);if(u.origin!==base.origin)return null;}catch(_){return null;}
  if(u.origin===origin){const p=linkRule(path);if(p)return{id:site,path:p,href:p};if(![app.url,...(app.tabs||[]).map(t=>t.url)].some(x=>String(x).split('?')[0]===u.pathname))return null;}
@@ -273,7 +289,8 @@ const appShown=[];
 function show(id,push=true){const app=manifest.get(id);if(!app){body.classList.remove('ph-active');for(const f of frames.values())f.hidden=true;showCovers();document.title='Cloud';}else{if(!(deskTabs&&deskTabs.holds(id)))frameFor(id);for(const [key,f]of frames)f.hidden=key!==id;body.classList.add('ph-active');showCovers();document.title=app.name+' · Cloud';}closePops();if($('ph-commands')?.open)$('ph-commands').close();for(const link of strip.querySelectorAll('a')){const current=app?link.dataset.appId===id:link.id==='ph-home';if(current){link.setAttribute('aria-current','page');link.scrollIntoView({block:'nearest',inline:'nearest'});}else link.removeAttribute('aria-current');}wake(id);markStatus(id);activeTool=manifest.get(id)?id:null;renderTools();if(push)history.pushState({app:id},'',location.pathname+(id?'#'+encodeURIComponent(id):''));if(deskTabs)deskTabs.shown(id);for(const h of appShown)try{h(id);}catch(_){}}
 const plain=e=>e.button===0&&!e.ctrlKey&&!e.metaKey&&!e.shiftKey&&!e.altKey;
 for(const link of strip.querySelectorAll('[data-app-id]'))link.addEventListener('click',e=>{if(!plain(e))return;e.preventDefault();show(link.dataset.appId);});
-$('ph-home').addEventListener('click',e=>{if(!plain(e))return;e.preventDefault();show('');});
+/* The logo comes back to the tab that was left; with that page in front already it opens Home (owner, 28 December 2026). */
+$('ph-home').addEventListener('click',e=>{if(!plain(e))return;e.preventDefault();const there=!body.classList.contains('ph-active')&&!webForSwitch.front?.()&&!calcForSwitch.front?.();if(there&&homeTabs)homeTabs.open('home');else show('');});
 /* The strip scrolls sideways with an ordinary mouse wheel too. */
 strip.addEventListener('wheel',e=>{if(strip.scrollWidth>strip.clientWidth&&Math.abs(e.deltaY)>Math.abs(e.deltaX)){strip.scrollLeft+=e.deltaY;e.preventDefault();}},{passive:false});
 /* Owner, 29 November 2026: on a narrow computer window the last applications were out of reach (the strip's scroll
@@ -342,13 +359,13 @@ const helpCover={on:()=>false,changed(){},covered:()=>Promise.resolve()};
       here, so Alt+Space, Ctrl + the key above Tab and the others work while a page is still loading.
    2. While a question, the command box, a menu or the applications' strip is open, a page that takes the keyboard (its own
       focus() or autofocus as it finishes loading) loses it again at once: what is typed never lands in the page behind.
-      Under an open menu the pages take no mouse either: a click beside the menu closes it, and nothing else.
+         Under an open menu or popup the pages take no mouse either: a click beside it closes it, and nothing else.
    3. When the last of them closes (the calculator too), the page that had the keyboard before has it again: the browser leaves
       it with the Desk. Not when the person went to a field of the Desk, or on to another page. */
-const canHear=new WeakSet();let focusDue=null,heldLast=null,heldWatch=0,stripOpen=()=>false;
+const canHear=new WeakSet();let focusDue=null,heldLast=null,heldWatch=0,stripOpen=()=>null;
 const inFrame=()=>document.activeElement?.tagName==='IFRAME',menuNow=()=>[...pops.map(p=>$(p[1])),$('ph-tab-menu')].find(p=>p&&!p.hidden);
-function heldBox(){return[...document.querySelectorAll('dialog[open]')].filter(d=>d.matches(':modal')).pop()||(stripOpen()?$('ph-switcher'):null)||menuNow()||null;}
-function giveFocus(f){focusDue=null;if(!f)return;if(canHear.has(f)){f.focus();return;}focusDue=f;if(inFrame())document.activeElement.blur();}
+function heldBox(){return[...document.querySelectorAll('dialog[open]')].filter(d=>d.matches(':modal')).pop()||stripOpen()||menuNow()||null;}
+function giveFocus(f){focusDue=null;if(!f)return;if(stripOpen()){focusDue=f;return;}if(canHear.has(f)){container.inert=!!menuNow();f.focus();return;}focusDue=f;if(inFrame())document.activeElement.blur();}
 function payFocus(){const f=focusDue;if(!f||!canHear.has(f)||heldBox())return;focusDue=null;if(f.isConnected&&!f.hidden&&(!document.activeElement||document.activeElement===body))f.focus();}
 function hears(f){if(!f||canHear.has(f))return;canHear.add(f);payFocus();}
 container.addEventListener('load',e=>{const f=e.target;if(f.tagName!=='IFRAME')return;if(originOf(f)===location.origin)hears(f);else setTimeout(()=>hears(f),1500);},true);
@@ -365,10 +382,13 @@ function giveBack(){const f=hadIt,a=document.activeElement;if(!f||focusDue||held
 /* After the event, not in it: the browser finishes moving the keyboard after "blur", over a focus() called here. */
 addEventListener('blur',()=>setTimeout(keepFocus,0));
 /* The watch is for a page that takes the keyboard while the Desk's window is not in front: no event tells of that. */
-const heldChanged=()=>{container.inert=!!menuNow();const b=heldBox();if(b&&!heldWatch)heldWatch=setInterval(keepFocus,200);else if(!b&&heldWatch){clearInterval(heldWatch);heldWatch=0;}const calc=!!$('ph-calc')?.open;if(!b){heldLast=null;setTimeout(payFocus,0);if(wasHeld||(wasCalc&&!calc))setTimeout(giveBack,0);}wasHeld=!!b;wasCalc=calc;};
+const heldChanged=()=>{const s=stripOpen();container.inert=!!((s&&s.id!=='ph-keys')||menuNow());const b=heldBox();if(b&&!heldWatch)heldWatch=setInterval(keepFocus,200);else if(!b&&heldWatch){clearInterval(heldWatch);heldWatch=0;}const calc=!!$('ph-calc')?.open;if(!b){heldLast=null;setTimeout(payFocus,0);if(wasHeld||(wasCalc&&!calc))setTimeout(giveBack,0);}wasHeld=!!b;wasCalc=calc;};
 new MutationObserver(heldChanged).observe(body,{subtree:true,attributes:true,attributeFilter:['open','hidden']});
 /* DESK-FOCUS-END */
 document.addEventListener('keydown',e=>{if(e.key==='Escape')closePops();});
+/* Esc twice puts the Windows client away; the client counts, the Desk says of each Esc it sees whether something here used it (a box, a
+   menu, a popup, a field). In doubt it did. */
+addEventListener('keydown',e=>{if(e.key!=='Escape')return;const used=e.repeat||!!heldBox()||!!document.querySelector('dialog[open],.ph-test-refresh:not([hidden])')||!!document.fullscreenElement||!$('ph-help-view').hidden||!!e.target.closest?.('input,textarea,select,[contenteditable]');setTimeout(()=>wcCall('escaped',used||e.defaultPrevented),0);},true);
 /* Messages between the Desk and the applications it shows. Only the known addresses, and only our own frames. */
 let asking=null,leaving=null;const finish=()=>{if(window.__cloudSigningOut)return;window.__cloudSigningOut=true;setTimeout(()=>{window.__cloudSigningOut=false;},20000);location.assign('/api/method/erpnext_drive_integrations.portal.sso.finish_logout');};const trusted=new Set(['https://erp.example.com','https://drive.example.com','https://mail.example.com','https://dms.example.com']);for(const a of apps)if(a.id==='chat'){try{trusted.add(new URL(a.url).origin);}catch(_){}}
 const idOf=w=>{for(const[id,f]of frames)if(f.contentWindow===w)return id;return'';};
@@ -421,7 +441,22 @@ for(const b of document.querySelectorAll('[data-font]'))b.addEventListener('clic
 /* About: versions are read when it opens. Names and versions are written as text, never as markup. */
 const call=async(method,params)=>{const r=await fetch('/api/method/'+method+(params?'?'+new URLSearchParams(params):''),{credentials:'same-origin',headers:{Accept:'application/json'}});if(!r.ok)throw new Error(String(r.status));return(await r.json()).message;};
 const line=(list,name,version)=>{const li=document.createElement('li'),a=document.createElement('span'),b=document.createElement('span');a.textContent=name;b.textContent=version;li.append(a,b);list.append(li);};
-const about=$('ph-about');$('ph-about-open').addEventListener('click',async()=>{closePops();about.showModal();try{const d=await call('erpnext_drive_integrations.portal.desk.about'),f=$('ph-about-frappe'),o=$('ph-about-others');f.replaceChildren();o.replaceChildren();if(d.ours){$('ph-about-name').textContent=d.ours.name;$('ph-about-version').textContent=d.ours.version;}for(const a of d.frappe_apps||[])line(f,a.title||a.name,a.version);for(const c of d.components||[])line(o,c.name,c.version);}catch(_){$('ph-about-frappe').replaceChildren();line($('ph-about-frappe'),'The versions could not be read.','');}});$('ph-about-close').addEventListener('click',()=>about.close());
+/* Three parts (owner, 28 December 2026): ERPNext and the Windows client; the Frappe applications; six of the others, and the rest behind
+   "More". Our own line with the source, which the licences ask for, stands below them. */
+const about=$('ph-about'),aboutMore=$('ph-about-more'),rest=$('ph-about-rest'),MAIN_APPS=['ownCloud Infinite Scale','ONLYOFFICE Docs','Stalwart','Paperless-ngx','Synapse','authentik'];
+function moreAbout(on){aboutMore.setAttribute('aria-expanded',String(on));const left=about.getBoundingClientRect().left;rest.hidden=!on;about.style.marginLeft='';if(on){about.style.marginLeft=Math.max(16,Math.min(left,innerWidth-about.offsetWidth-16))+'px';rest.scrollIntoView({block:'nearest',inline:'end'});}}
+aboutMore.addEventListener('click',()=>moreAbout(rest.hidden));
+for(const b of[about,$('ph-shortcuts')])b.addEventListener('click',e=>{if(!e.target.closest('a,button'))b.close();});
+$('ph-about-open').addEventListener('click',async()=>{closePops();moreAbout(false);about.showModal();const main=$('ph-about-main'),client=window.desktopClient?.version,f=$('ph-about-frappe'),o=$('ph-about-others'),r=rest.firstElementChild,ours=()=>{if(typeof client==='string'&&client)line(main,'Windows client',client.slice(0,40));};
+try{const d=await call('erpnext_drive_integrations.portal.desk.about'),all=d.frappe_apps||[],parts=d.components||[],erp=all.find(a=>a.name==='erpnext');for(const l of[main,f,o,r])l.replaceChildren();if(erp)line(main,'ERPNext',erp.version);ours();if(d.ours){$('ph-about-name').textContent=d.ours.name;$('ph-about-version').textContent=d.ours.version;}
+for(const a of all)if(a!==erp)line(f,a.title||a.name,a.version);for(const n of MAIN_APPS){const c=parts.find(c=>c.name===n);if(c)line(o,c.name,c.version);}for(const c of parts)if(!MAIN_APPS.includes(c.name))line(r,c.name,c.version);aboutMore.hidden=!r.children.length;}
+catch(_){main.replaceChildren();ours();f.replaceChildren();line(f,'The versions could not be read.','');}});
+/* P198-SHORTCUTS-BEGIN */
+/* Shortcuts: portal/shortcuts.json, the one list of the keys; only those that work on this computer. */
+const shortcutsHere=(apps,host,can)=>(Array.isArray(apps)?apps:[]).map(a=>({name:a.name,keys:a.keys.filter(k=>k.on.includes(host)&&(!k.needs||can(k.needs)))})).filter(a=>a.keys.length);
+/* P198-SHORTCUTS-END */
+$('ph-shortcuts-open').addEventListener('click',()=>{closePops();let all=[];try{all=JSON.parse($('ph-shortcut-data').textContent);}catch(_){}const el=(tag,text)=>{const n=document.createElement(tag);if(text)n.textContent=text;return n;};
+$('ph-shortcut-list').replaceChildren(...shortcutsHere(all,window.desktopClient?'windows':thinClient?'thin':'browser',hostCan).map(a=>{const s=el('section');s.append(el('h3',a.name),...a.keys.map(k=>{const p=el('p'),caps=el('span');for(const c of k.keys)caps.append(el('kbd',c));p.append(el('span',k.does),caps);return p;}));return s;}));$('ph-shortcuts').showModal();});
 /* Opening something an application found: show the application and hand it the path. */
 /* The Inbox on the home page (P121) asks the Desk to open what a line points to. */
 document.addEventListener('ph:open',e=>{const d=e.detail||{};if(typeof d.path!=='string')return;e.preventDefault();openIn(d.app==='erp'?erpId():String(d.app||''),d.path);});
@@ -474,7 +509,8 @@ const APP_GLYPHS={
  cameras:[['rect',{x:'3',y:'7',width:'12',height:'10',rx:'2'}],['path',{d:'m15 11 6-3v8l-6-3'}]]};
 for(const link of strip.querySelectorAll('[data-app-id]')){const shapes=APP_GLYPHS[link.dataset.appId],picture=link.querySelector('img');if(!shapes||!picture)continue;const NS='http://www.w3.org/2000/svg',svg=document.createElementNS(NS,'svg');svg.setAttribute('viewBox','0 0 24 24');svg.setAttribute('aria-hidden','true');for(const[tag,attrs]of shapes){const el=document.createElementNS(NS,tag);for(const[k,v]of Object.entries(attrs))el.setAttribute(k,v);svg.append(el);}picture.replaceWith(svg);}
 /* P180 (owner, 4 December 2026: "4 similar looking icons to notify the user about mails, chat, approvals & tasks.
-   he can see them whatever app he's on"). Approvals and tasks come from the business system. Mail and Chat count in
+   he can see them whatever app he's on"). Approvals and tasks come from the business system; from 28 December 2026 they are
+   tabs of the page under the logo, which shows how many wait (homeTabs, below). Mail and Chat count in
    their own pages with the person's own session: on a computer the Desk loads them hidden a few seconds after it
    opens. Nothing signs in for a hidden page (a sign-in a hidden Mail asks for waits until the person opens Mail), so a page that
    cannot restore its session shows no number until the person opens it, and is then loaded afresh. */
@@ -485,9 +521,17 @@ function paint(key,n,calm){const b=statusButton(key),mark=b.querySelector('b'),n
 function appReady(id,signedIn){if(!id)return;if(id==='mail'){mailIn.value=signedIn===true;if(!mailIn.value)paint('mail',null);}if(id==='mail'||id==='chat'){const f=frames.get(id);for(const ms of[2000,8000])setTimeout(()=>tell(f,'notifications?'),ms);}}
 function appCount(id,data){if(id==='chat'&&Number.isInteger(data.unread)){quietly.delete('chat');paint('chat',data.unread);}if(id==='mail'&&mailIn.value){const first=Array.isArray(data.items)&&data.items[0],found=first&&/^(\d+) unread/.exec(String(first.title));quietly.delete('mail');paint('mail',found?Number(found[1]):0);}}
 function wake(id){if(id==='mail'&&mailAsked){const asked=mailAsked;mailAsked=null;quietly.delete(id);setTimeout(()=>signInMail(asked),0);return;}if(!quietly.delete(id))return;const f=frames.get(id),app=manifest.get(id);if(f&&app&&counted[id]==null&&!(pendingOpen&&pendingOpen.id===id))f.src=app.url;}
-async function ownCounts(){try{const d=await call('erpnext_drive_integrations.portal.desk.counts');paint('approvals',d.approvals);paint('tasks',d.overdue||d.tasks,!d.overdue);if(d.overdue){const b=statusButton('tasks');b.title='Tasks: '+d.overdue+' overdue of '+d.tasks+' open';b.setAttribute('aria-label',b.title);}}catch(_){paint('approvals',null);paint('tasks',null);}}
-const toInbox=part=>{show('');setTimeout(()=>document.querySelector('.ph-ib-section[data-part="'+part+'"]')?.scrollIntoView({behavior:'smooth',block:'start'}),150);};
-for(const[key,go]of[['mail',()=>show('mail')],['chat',()=>show('chat')],['approvals',()=>toInbox('decide')],['tasks',()=>toInbox('work')]])statusButton(key).addEventListener('click',go);
+/* Without an answer in 15 seconds nobody knows the number: it goes, it does not stay as it was. An answer that comes after a
+   newer one counts for nothing. */
+let countAsked=0,countShown=0,countAt=0,countLater=0;
+async function ownCounts(){const turn=++countAsked;countAt=Date.now();let d=null,timer=0;try{d=await Promise.race([call('erpnext_drive_integrations.portal.desk.counts'),new Promise(done=>{timer=setTimeout(()=>done(null),15000);})]);}catch(_){}clearTimeout(timer);if(turn>countShown){countShown=turn;homeTabs?.counts(d);}}
+/* Read again after a decision: Frappe says "form-refresh" once a document was saved, submitted or moved on in its workflow (and when
+   one opens), in a page of the business system inside the Desk; at most every 5 seconds. */
+function countsSoon(){if(countLater)return;countLater=setTimeout(()=>{countLater=0;void ownCounts();},Math.max(1000,5000-(Date.now()-countAt)));}
+if(!ownWindow){container.addEventListener('load',e=>{try{const w=e.target.contentWindow;w.jQuery(w.document).on('form-refresh',countsSoon);}catch(_){}},true);
+ /* and with the list of the page under the logo: when it comes to the front, and when the list was read again there */
+ appShown.push(id=>{if(!manifest.has(id)&&Date.now()-countAt>1000)void ownCounts();});document.addEventListener('ph:inbox-read',countsSoon);}
+for(const[key,go]of[['mail',()=>show('mail')],['chat',()=>show('chat')]])statusButton(key).addEventListener('click',go);
 if(!ownWindow){setInterval(()=>{if(!document.hidden)void ownCounts();},60000);void ownCounts();}
 if(!ownWindow&&matchMedia('(min-width:768px)').matches)setTimeout(()=>{for(const id of['mail','chat'])if(manifest.has(id)&&!frames.has(id)){frameFor(id);quietly.add(id);}},4000);
 /* P369 step 1 (owner, 22 and 23 December 2026: "editor tabbed view we built for TC / pl make it default on pc too";
@@ -502,11 +546,11 @@ if(!ownWindow&&matchMedia('(min-width:768px)').matches)setTimeout(()=>{for(const
    (this page again with ?own_window=1 and the file after the #), and its tab leaves the row; while the file is saving
    it is greyed. A browser that blocks the new window leaves the file here and the row says so. No "Copy link" and no
    other browser (answer 1, 22 December 2026: "it shouldn't work. passkey limited").
-   Ctrl+Tab / Ctrl+Shift+Tab move between the tabs of the application in front, round the end (thin client and Windows
+   Ctrl+Tab / Ctrl+Shift+Tab move between the tabs of the application in front, the most recently used first (thin client and Windows
    client; P198, 25 December 2026, replaces Ctrl+PageUp / Ctrl+PageDown, which are the editor's own again), wherever the
    focus is: see "The Desk's keys" below. */
 var deskTabs=null;
-{const row=$('ph-filetabs'),owners=new Map(),NS='http://www.w3.org/2000/svg';
+{const row=$('ph-filetabs'),owners=new Map(),used=new Map(),NS='http://www.w3.org/2000/svg';
 let front=body.classList.contains('ph-active')?fromHash().id:'';
 const OWN='Open in its own window. The file reloads there.',OWN_WAIT='Wait until it\'s saved, then open it in its own window.',OWN_LABEL='Open in its own window';
 const el=(tag,cls,text)=>{const n=document.createElement(tag);if(cls)n.className=cls;if(text!=null)n.textContent=text;return n;};
@@ -522,8 +566,8 @@ function openMenu(t,x,y){if(!menu){menu=el('div','ph-pop');menu.id='ph-tab-menu'
    close(), own()) and its note. */
 function draw(o,focus){row.replaceChildren();row.setAttribute('aria-label',o.label);
  for(const t of o.tabs()){const tab=el('div','ph-ftab'+(t.closable?'':' ph-ftab-drive')),name=el('button','ph-ftab-name',t.label);name.type='button';name.setAttribute('role','tab');name.setAttribute('aria-selected',String(!!t.current));if(t.current)tab.dataset.current='';if(t.closing)tab.dataset.closing='';
-  if(Number.isInteger(t.badge)&&t.badge>0)name.append(el('b','ph-ftab-badge',t.badge>99?'99+':String(t.badge)));
-  name.addEventListener('click',()=>t.select());tab.append(name);
+  if(Number.isInteger(t.badge)&&t.badge>0)name.append(el('b','ph-ftab-badge'+(t.calm?' ph-quiet':''),t.badge>99?'99+':String(t.badge)));
+  if(t.title)name.title=t.title;name.addEventListener('click',()=>t.select());tab.append(name);
   if(t.closable&&t.own&&!thinClient&&!window.desktopClient){const w=el('button','ph-ftab-own');w.type='button';w.title=t.saving?OWN_WAIT:OWN;w.setAttribute('aria-label',w.title);if(t.saving)w.setAttribute('aria-disabled','true');w.append(ownIcon());
    w.addEventListener('click',e=>{e.stopPropagation();if(!t.saving)t.own();});tab.append(w);
    tab.addEventListener('contextmenu',e=>{e.preventDefault();openMenu(t,e.clientX,e.clientY);});}
@@ -531,20 +575,38 @@ function draw(o,focus){row.replaceChildren();row.setAttribute('aria-label',o.lab
   row.append(tab);}
  const note=el('span','ph-ftab-note',o.note()||'');note.setAttribute('role','status');row.append(note);
  const cur=row.querySelector('[data-current]');if(cur)cur.scrollIntoView({block:'nearest',inline:'nearest'});}
-function paint(focus){const o=owners.get(front),on=!!o&&body.classList.contains('ph-active');row.hidden=!on;body.classList.toggle('ph-filetabs-on',on);
- for(const[id,x]of owners)if(!on||id!==front)x.away();if(on){draw(o);o.present(!!focus);}else closeMenu();showCovers();}
+function paint(focus){const o=owners.get(front),on=!!o&&body.classList.contains('ph-active')===!!front;row.hidden=!on;body.classList.toggle('ph-filetabs-on',on);
+ for(const[id,x]of owners)if(!on||id!==front)x.away();if(on){draw(o);o.present(!!focus);lately(o);}else closeMenu();showCovers();}
+/* Ctrl+Tab's order: each application's tabs, the most recently used first (the rule of the applications, appSwitchModel). */
+function lately(o){if(!used.has(o))used.set(o,appSwitchModel());const tabs=o.tabs(),pick=used.get(o);pick.known(tabs.map(t=>t.key));pick.used((tabs.find(t=>t.current)||{}).key);return{tabs,pick};}
 deskTabs={add(id,o){owners.set(id,o);paint(false);},holds:id=>!!owners.get(id)?.holds(),shown:id=>{front=manifest.has(id)?id:'';closeMenu();paint(false);},paint,
  front:()=>front,frames:()=>[...owners.values()].flatMap(o=>o.frames()),openIn:(id,path)=>{const o=owners.get(id);return(o&&o.openIn&&o.openIn(path))||false;},
  room:id=>{const o=owners.get(id);return!!(o&&(!o.room||o.room()));},
  /* Every application's tabs, for the command box. */
  all:()=>[...owners].flatMap(([id,o])=>o.tabs().map(t=>({id,label:t.label,select:t.select}))),
- /* Ctrl+Shift+Tab (-1) / Ctrl+Tab (1) for the application in front: true when it has tabs to move between. */
- step:dir=>{const o=owners.get(front);return!!(o&&body.classList.contains('ph-active')&&o.step(dir));}};}
+ /* The tabs of what is in front, for Ctrl+Tab: {tabs, pick}; null with fewer than two. */
+ now:()=>{const o=owners.get(front);if(!o||row.hidden)return null;const l=lately(o);return l.tabs.length>1?l:null;}};}
 /* Deep links. "/?open=/desk/…" and "#open:/desk/…" open a page of the business system inside the Desk;
    "#drive:/files/…" opens a path of another application (P112: applications are not opened on their own). */
 {const place=!!new URLSearchParams(location.search).get('open')||/^#open:/.test(location.hash),first=fromHash(),link=deskLink({path:'/'+location.search+location.hash},apps,location.origin);if(link){first.id=link.id;if(fileLink(link.path))setTimeout(()=>archiveOpen(link.path),0);else if(link.href)pendingOpen={id:link.id,path:link.href};}else if(first.id==='open')first.id='';
 if(first.id&&manifest.has(first.id))history.replaceState({app:first.id},'',location.pathname+'#'+encodeURIComponent(first.id));show(manifest.has(first.id)?first.id:'',false);
 if(!ownWindow&&!link&&((first.id&&!manifest.has(first.id))||place))setTimeout(()=>sayIt(NO_APP),0);}
+/* The page under the logo (owner, 28 December 2026: "approvals & tasks will go under cockpit (logo) as tabs"): Home as it was,
+   then Approvals (its part "Needs my decision") and Tasks ("My work"). It is one page: a tab only hides the other parts
+   (team_tasks/inbox.css, by data-tab), so all three show the same answer. The logo shows how many wait, approvals and open
+   tasks together, red as soon as a task is overdue; the tabs carry the numbers their icons had. As an application with tabs,
+   whose name is '' in deskTabs. */
+var homeTabs=null;
+if(!ownWindow&&deskTabs&&$('ph-homeview')){const page=$('ph-homeview'),logo=$('ph-home'),mark=logo.querySelector('b'),LIST=[['home','Home'],['approvals','Approvals'],['tasks','Tasks']],tops=new Map();let view='home',waits=null;
+const choose=id=>{tops.set(view,page.scrollTop);view=id;page.dataset.tab=id;deskTabs.paint(true);page.scrollTop=tops.get(id)||0;};
+const number=id=>!waits||id==='home'?{}:id==='approvals'?{badge:waits.approvals}:waits.overdue?{badge:waits.overdue,title:'Tasks: '+waits.overdue+' overdue of '+waits.tasks+' open'}:{badge:waits.tasks,calm:true};
+page.tabIndex=-1;page.dataset.tab=view;
+deskTabs.add('',{label:'Home',holds:()=>false,frames:()=>[],note:()=>'',away(){},present(focus){if(focus)page.focus({preventScroll:true});},
+ tabs:()=>LIST.map(([id,name])=>({key:id,label:name,current:id===view,closable:false,...number(id),select:()=>choose(id)}))});
+homeTabs={open(id){show('');choose(id);},
+ counts(d){const known=!!d&&['approvals','tasks','overdue'].every(k=>Number.isInteger(d[k])&&d[k]>=0),was=JSON.stringify(waits);waits=known?{approvals:d.approvals,tasks:d.tasks,overdue:d.overdue}:null;const n=known?d.approvals+d.tasks:0;
+  mark.hidden=!n;mark.textContent=n>99?'99+':n?String(n):'';mark.classList.toggle('ph-quiet',!(known&&d.overdue));logo.title=known?'Home: '+n:'Home';logo.setAttribute('aria-label',logo.title);
+  if(known&&window.desktopClient){wcCount('approvals',d.approvals);wcCount('tasks',d.overdue,!d.overdue);}if(JSON.stringify(waits)!==was&&deskTabs.front()==='')deskTabs.paint(false);}};}
 /* P277 (owner, 16 December 2026, agreed table): tabs for the files open at once, on thin clients only (corrected by
    the owner, 18 December 2026: "tabbed editor i asked only in thinstation. looks like miscommunication. on OS browser
    dont need it"; replaces "the same on PC and thin client"). On a PC each file opens in a new browser tab instead: see
@@ -614,9 +676,7 @@ return{fileOf,linkOf,max:MAX,
    const was=view===f.key;drop(f,'browser');return[{do:'remove',ref},...(was&&d.at?[{do:'browse',path:d.at}]:[]),{do:'show'}];}
   return[];},
  close(key){const f=byKey(key);if(!f)return[];if(f.saving){f.closing=true;return[{do:'save',ref:f.ref},{do:'show'}];}drop(f);return[{do:'remove',ref:f.ref},{do:'show'}];},
- select(key){if(key==='browser'||byKey(key)){view=key;full=false;return[{do:'show',focus:true}];}return[];},
- /* Ctrl+Shift+Tab / Ctrl+Tab: Drive, then the files, round the end. */
- step(dir){const keys=['browser',...shown().map(f=>f.key)];if(keys.length<2)return[];const i=keys.indexOf(view);const n=i<0?0:(i+dir+keys.length)%keys.length;view=keys[n];full=false;return[{do:'show',focus:true}];}};}
+ select(key){if(key==='browser'||byKey(key)){view=key;full=false;return[{do:'show',focus:true}];}return[];},};}
 /* P277-MODEL-END */
 var fileTabs=null;
 function openFileFrames(){return deskTabs?deskTabs.frames():[];}
@@ -646,7 +706,6 @@ const owner={label:'Open files',holds:()=>model.holds(),frames:()=>model.frames(
  note:()=>blocked?BLOCKED:model.full()?'Close a file first: up to '+model.max+' files can be open at once.':model.closing()?NOTE:'',
  present(focus){const v=model.view;let b=browser();if(v==='browser'&&!b)b=frameFor('drive');if(b)b.hidden=v!=='browser';for(const f of model.all())if(f.ref)f.ref.hidden=f.key!==v;if(focus)giveFocus(shownFrame());},
  away(){for(const f of model.all())if(f.ref)f.ref.hidden=true;},
- step(dir){if(!model.list().length)return false;blocked=false;run(model.step(dir));return true;},
  room:()=>model.room(),
  openIn(path){const effects=model.open(path);if(!effects)return false;run(effects);return model.full()?'full':true;}};
 function run(effects){let again=false,focus=false;for(const x of effects||[]){
@@ -675,7 +734,8 @@ addEventListener('message',e=>{if(e.origin!==DRIVE_AT||e.data?.source!=='cloud-s
 addEventListener('beforeunload',e=>{if(window.__cloudSigningOut)return;if(model.all().some(f=>f.saving)){e.preventDefault();e.returnValue='';}});
 }}
 /* P369 step 1 (the agreed screens, table C): Admin with tabs, in this order: Admin (the board), Alerts, Devices, Thin
-   clients (sections Thin clients, Sessions, LocalSend transfers). The server lists only the tabs this person may open
+   clients (sections Thin clients, Sessions, LocalSend transfers), and from 28 December 2026 Websites, until then an
+   application of its own. The server lists only the tabs this person may open
    (admin_board/desk.py); Admin opens on the first one. Each tab is one of our own pages, made the first time it is
    chosen and then kept. A tab whose page did not open (no answer in 20 seconds, the server's error page, or a page
    that is not there) says so in its place, with "Try again"; a page that refuses the person shows its own refusal.
@@ -690,25 +750,28 @@ const deskKeys={press(){},up(){},listen(w){if(!keyClient||w.__cloudSessionGuard|
 {const app=manifest.get('admin'),list=(app&&Array.isArray(app.tabs)?app.tabs:[]).filter(t=>t&&typeof t.id==='string'&&typeof t.name==='string'&&typeof t.url==='string'&&/^\/(?!\/)[^\s\\]*$/.test(t.url));
 if(!ownWindow&&app&&list.length&&deskTabs){
 const FAIL='This page did not open. Nothing was changed.',AGAIN='Try again',made=new Map(),failed=new Set(),timers=new Map(),badges={alerts:null,waiting:null};let view=list[0].id;
-const stray=frames.get('admin');if(stray){stray.remove();frames.delete('admin');uncover('admin');}
+const stray=frames.get('admin'),asked=stray?String(stray.src):'';if(stray){stray.remove();frames.delete('admin');uncover('admin');}
 const panel=document.createElement('div'),again=document.createElement('button'),say=document.createElement('p');panel.className='ph-tab-fail';panel.hidden=true;panel.setAttribute('role','status');say.textContent=FAIL;again.type='button';again.textContent=AGAIN;panel.append(say,again);container.append(panel);
 again.addEventListener('click',()=>{const f=made.get(view);if(f){tabFrames.delete(f);f.remove();made.delete(view);}failed.delete(view);deskTabs.paint(true);});
 const tabOf=id=>list.find(t=>t.id===id);
 /* Keys in our own page (same address as the Desk, so read here). */
 const keys=w=>deskKeys.listen(w);
 function loaded(id,frame){clearTimeout(timers.get(id));let ok=true;try{const d=frame.contentDocument,nav=frame.contentWindow.performance.getEntriesByType('navigation')[0],code=nav&&nav.responseStatus;if(!d||d.URL==='about:blank'||code===404||code>=500)ok=false;else keys(frame.contentWindow);}catch(_){ok=false;}
- if(ok)failed.delete(id);else failed.add(id);sendLook(frame);if(id==='alerts')void counts();if(deskTabs.front()==='admin')deskTabs.paint(false);}
-function make(t){const frame=document.createElement('iframe');frame.className='ph-frame';frame.title=t.name;frame.name='place-holder-admin-'+t.id;frame.hidden=true;frame.src=t.url;frame.setAttribute('allow','fullscreen; clipboard-read; clipboard-write');frame.setAttribute('sandbox',SANDBOX);
+ if(ok)failed.delete(id);else failed.add(id);sendLook(frame);links(id,frame);if(id==='alerts')void counts();if(deskTabs.front()==='admin')deskTabs.paint(false);}
+/* A link in one of these pages to another of them (an alert's "Open the list") opens that tab. */
+function links(id,frame){try{frame.contentDocument.addEventListener('click',e=>{const a=e.target.closest?.('a[href]');if(!a||a.target||e.defaultPrevented||!plain(e))return;const u=new URL(a.href),t=list.find(x=>x.url===u.pathname);
+ if(u.origin===location.origin&&t&&t.id!==id){e.preventDefault();openIn('admin',u.pathname+u.hash);}});}catch(_){}}
+function make(t,hash){const frame=document.createElement('iframe');frame.className='ph-frame';frame.title=t.name;frame.name='place-holder-admin-'+t.id;frame.hidden=true;frame.src=t.url+(hash||'');frame.setAttribute('allow','fullscreen; clipboard-read; clipboard-write');frame.setAttribute('sandbox',SANDBOX);
  frame.addEventListener('load',()=>loaded(t.id,frame));timers.set(t.id,setTimeout(()=>{failed.add(t.id);if(deskTabs.front()==='admin')deskTabs.paint(false);},20000));container.append(frame);made.set(t.id,frame);tabFrames.add(frame);return frame;}
 const choose=id=>{view=id;deskTabs.paint(true);};
 const owner={label:app.name,holds:()=>true,frames:()=>[...made.values()],note:()=>'',
  tabs:()=>list.map(t=>({key:t.id,label:t.name,current:t.id===view,closable:false,badge:t.id==='alerts'?badges.alerts:t.id==='thin-clients'?badges.waiting:null,select:()=>choose(t.id)})),
  present(focus){if(!made.has(view))make(tabOf(view));for(const[id,f]of made)f.hidden=id!==view||failed.has(id);panel.hidden=!failed.has(view);if(focus){if(failed.has(view))again.focus();else giveFocus(made.get(view));}},
  away(){for(const f of made.values())f.hidden=true;panel.hidden=true;},
- step(dir){if(list.length<2)return false;const i=Math.max(0,list.findIndex(t=>t.id===view));choose(list[(i+dir+list.length)%list.length].id);return true;},
- /* A link to one of these pages opens its tab. */
- openIn(path){let p='';try{p=new URL(path,location.href).pathname;}catch(_){return false;}const t=list.find(x=>x.url===p);if(!t)return false;view=t.id;return true;}};
-deskTabs.add('admin',owner);
+ /* A link to one of these pages opens its tab, at the place it names. */
+ openIn(path){let u;try{u=new URL(path,location.href);}catch(_){return false;}const t=list.find(x=>x.url===u.pathname);if(!t)return false;view=t.id;
+  if(u.hash){const f=made.get(t.id);if(!f)make(t,u.hash);else try{f.contentWindow.location.hash=u.hash;}catch(_){}}return true;}};
+if(asked)owner.openIn(asked);deskTabs.add('admin',owner);
 const icon=strip.querySelector('[data-app-id="admin"]');
 function paintIcon(){if(!icon)return;let b=icon.querySelector(':scope>b');if(!b){b=document.createElement('b');icon.append(b);}const n=badges.alerts;b.hidden=!(Number.isInteger(n)&&n>0);b.textContent=Number.isInteger(n)?(n>99?'99+':String(n)):'';}
 async function counts(){try{const d=await call('erpnext_drive_integrations.admin_board.api.badges');badges.alerts=Number.isInteger(d.alerts)&&d.alerts>=0?d.alerts:null;badges.waiting=Number.isInteger(d.waiting)&&d.waiting>=0?d.waiting:null;}catch(_){badges.alerts=badges.waiting=null;}
@@ -724,8 +787,8 @@ const calcForSwitch={};
 /* The Desk's applications in rotation, most recently used first (owner, 20 December 2026). From 25 December 2026 (P198,
    third build) with Ctrl + the key above Tab, by its place on the keyboard, the same on the thin client and in the Windows
    client; it replaces Ctrl+Tab, which now moves between the tabs of the application in front. Holding Ctrl, each press
-   steps to the next one, with Shift to the one before, round the end; a strip in the middle of the screen shows the
-   icons and names with the chosen one marked; letting go of Ctrl switches to it. A quick press swaps the two most
+   steps to the next one, with Shift to the one before, round the end; a popup above the middle of the screen shows the
+   icons and names with the chosen one marked, the arrows move in it, Enter or a click opens; letting go of Ctrl opens the marked one. A quick press swaps the two most
    recent. Escape (Ctrl still held) closes the strip without switching. The person's menu, "User", is one of the stops,
    after the applications. A plain browser and the computer keep their own keys. The Web browser is a window of its own:
    it is in the list while it is open (see webForSwitch). */
@@ -773,49 +836,93 @@ webForSwitch.shown=()=>switcher.used('web');webForSwitch.refocus=()=>focusFront(
    {source:'cloud-desk-keys',type:'key',key}) or in the Windows client itself (its event "key"). A question that waits
    for an answer keeps the keys. "none": F5 and the other reload keys, Ctrl+N and Alt+F4 do nothing. */
 const gate=keyGate(()=>Date.now()),asks=()=>[...document.querySelectorAll('dialog[open]')].some(d=>d.id!=='ph-calc'&&d.id!=='ph-commands');
-let upAt=0;
-function focusFront(){if(!current)return;if(deskTabs&&deskTabs.holds(current))deskTabs.paint(true);else giveFocus(frames.get(current));}
-deskKeys.focus=focusFront;stripOpen=()=>!!switcher.open;
-deskKeys.press=(name,from)=>{if(name==='none'||name.startsWith('type:')||!gate(name,from)||asks())return;
- if(name==='app-next'||name==='app-previous'){if($('ph-commands').open)$('ph-commands').close();stepSwitch(name==='app-previous',from);return;}
- if(switcher.open){if(name==='tab-next'||name==='tab-previous')finishSwitch();else cancelSwitch();}
- if(name==='commands'){deskKeys.commands();return;}
+let upAt=0,told=false,kind='',tabs=[],tabPick=null;
+/* One popup at a time (owner, 28 December 2026): kind says which is open, 'app' or 'tab'. */
+const tabBox=$('ph-tabswitch'),boxNow=()=>kind==='tab'?tabBox:kind==='app'?box:null,pickNow=()=>kind==='tab'?tabPick:switcher;
+function focusFront(){if(!current||webFront())return;if(deskTabs&&deskTabs.holds(current))deskTabs.paint(true);else giveFocus(frames.get(current));}
+/* The Desk holds the keyboard from the press on, in #ph-keys, before a popup is drawn: an arrow or Enter never lands in the page behind.
+   Enter and Escape in a popup act at the press; the key's own repeats end here, and the page gets the keyboard when the key is let go
+   (hold). Told by the program, the key's release may never be seen here: "ctrl-up" ends it too, and in any case 1.2 seconds without a repeat. */
+const keeper=$('ph-keys');let hold='',holdTold=false,holdEnd=0,afterHold=null,cameFrom=null;
+stripOpen=()=>{const b=boxNow();return b&&!b.hidden?b:kind||hold?keeper:null;};
+function takeKeys(){const a=document.activeElement;cameFrom=a&&a!==body&&a!==keeper&&a.tagName!=='IFRAME'?a:null;keeper.focus({preventScroll:true});heldChanged();}
+function giveKeys(){if(hold||kind)return;if(document.activeElement===keeper)keeper.blur();heldChanged();const a=document.activeElement;if(cameFrom&&!focusDue&&cameFrom.isConnected&&(!a||a===body))cameFrom.focus({preventScroll:true});cameFrom=null;}
+function holdOn(key,byHost){if(key){hold=key;holdTold=!!byHost;}clearTimeout(holdEnd);holdEnd=setTimeout(endHold,1200);}
+function endHold(){if(!hold)return;clearTimeout(holdEnd);hold='';const f=afterHold;afterHold=null;if(f)f();giveKeys();}
+deskKeys.focus=focusFront;deskKeys.cancel=()=>{if(kind)cancelSwitch();};
+/* true when the key did something here */
+deskKeys.press=(name,from)=>{if(name==='none'||name.startsWith('type:')||!gate(name,from)||asks())return false;
+ const want=name.startsWith('app-')?'app':name.startsWith('tab-')?'tab':'',back=name.endsWith('-previous');
+ if(kind&&kind!==want){if(want)finishSwitch();else cancelSwitch();}
+ if(name==='commands'){deskKeys.commands();return true;}
  if($('ph-commands').open)$('ph-commands').close();
- if(name==='home'){if(calcForSwitch.hide)calcForSwitch.hide();show('');$('ph-home').focus();}
- else if(deskTabs&&deskTabs.step(name==='tab-previous'?-1:1))closePops();};
-deskKeys.up=()=>{upAt=Date.now();if(switcher.open)finishSwitch();};
-wcCall('on','key',k=>{const name=typeof k==='string'?k:k&&k.key;if(['app-next','app-previous','tab-next','tab-previous','commands','home'].includes(name))deskKeys.press(name,'app');});
-const nameOf=id=>id==='web'?'Web':id==='calc'?'Calculator':id==='user'?'User':(manifest.get(id)?.name||id);
+ if(want==='app')stepSwitch(back,from);else if(want==='tab')stepTabs(back,from);
+ else if(name==='home'){if(calcForSwitch.hide)calcForSwitch.hide();if(homeTabs)homeTabs.open('home');else show('');$('ph-home').focus();}return true;};
+deskKeys.up=()=>{upAt=Date.now();if(kind)finishSwitch();else if(holdTold)endHold();};
+/* The keys as the program around the Desk tells them, the one door for the Windows client (its event "key") and the thin client.
+   "ctrl-up": Ctrl was let go, whatever page had the keyboard; once a program has told that, no release is guessed by the time.
+   The last six only while a popup is open; "cancel" closes it without switching. */
+const IN_POPUP={left:'ArrowLeft',right:'ArrowRight',up:'ArrowUp',down:'ArrowDown',enter:'Enter',cancel:'Escape'};
+deskKeys.host=k=>{const name=typeof k==='string'?k:k&&k.key;if(name==='ctrl-up'){told=true;deskKeys.up();}else if(['app-next','app-previous','tab-next','tab-previous','commands','home'].includes(name))return deskKeys.press(name,'app');else if(typeof name==='string'&&Object.hasOwn(IN_POPUP,name)&&kind){inPopup(IN_POPUP[name],true);if(kind)idle=setTimeout(finishSwitch,5000);}};
+wcCall('on','key',k=>deskKeys.host(k));
+/* The thin client's words ("keys-1228" in its list and in our hello): the same as the Windows client's. "app-next", "commands" and
+   "home" were pressed in its Browser. At the first it has hidden the Browser already and has counted the press in /web/status ("switched"), read here
+   before or after the word: each "app-next" taken here stands for one count, which then opens nothing. A word whose count has not
+   come by a look three seconds later stands for none. */
+let fromBrowser=false,cameAt=0,early=0,waits=[];
+webForSwitch.count=(rose,asked)=>{const n=Math.min(rose,waits.length);waits=waits.slice(n).filter(t=>asked-t<3000);return rose-n;};
+deskKeys.thin=name=>{let counts=name==='app-next'&&!hostCan('over-1228');
+ /* "over-1228": it hides nothing and counts nothing at "app-next", the Browser is still in front */
+ if(name==='app-next'&&!counts){if(!webFront())webForSwitch.seen?.();}
+ else if(name==='app-next'){if(early&&Date.now()-cameAt<1000){const opened=early<0;early=Math.abs(early)-1;counts=false;if(opened&&kind)return;}fromBrowser=!kind;}
+ else if((name==='commands'||name==='home')&&!webFront())webForSwitch.seen?.();
+ const took=deskKeys.host(name);fromBrowser=false;if(took&&counts)waits.push(Date.now());};
+const nameOf=id=>id==='web'?'Browser':id==='calc'?'Calculator':id==='user'?'User':(manifest.get(id)?.name||id);
 const PERSON=[['circle',{cx:'12',cy:'8',r:'4'}],['path',{d:'M4 21a8 8 0 0 1 16 0'}]];
 const iconOf=id=>{if(id==='user'){const NS='http://www.w3.org/2000/svg',svg=document.createElementNS(NS,'svg');svg.setAttribute('viewBox','0 0 24 24');svg.setAttribute('aria-hidden','true');for(const[tag,attrs]of PERSON){const el=document.createElementNS(NS,tag);for(const[k,v]of Object.entries(attrs))el.setAttribute(k,v);svg.append(el);}return svg;}
  const q=CSS.escape(id),own=id==='web'?$('ph-web')?.querySelector('svg'):id==='calc'?$('ph-calc-open')?.querySelector('svg'):(strip.querySelector('[data-app-id="'+q+'"] svg, [data-app-id="'+q+'"] img')||$('ph-status').querySelector('[data-status="'+q+'"] svg'));if(own)return own.cloneNode(true);const i=document.createElement('i');i.setAttribute('aria-hidden','true');i.textContent=(nameOf(id).trim()[0]||'?').toUpperCase();return i;};
-function paintSwitch(){const st=switcher.open;if(!st){box.hidden=true;box.removeAttribute('aria-activedescendant');box.replaceChildren();return;}box.replaceChildren();
- st.list.forEach((id,i)=>{const b=document.createElement('button'),name=document.createElement('span');b.type='button';b.id='ph-switch-'+i;b.setAttribute('role','option');b.setAttribute('aria-selected',String(i===st.at));b.tabIndex=-1;name.textContent=nameOf(id);b.append(iconOf(id),name);
-  b.addEventListener('pointerdown',e=>{e.preventDefault();switcher.pick(i);finishSwitch();});box.append(b);});
- box.setAttribute('aria-activedescendant','ph-switch-'+st.at);box.hidden=false;box.focus({preventScroll:true});}
-/* A key that reaches this page while the Web window was in front: the thin client switched away from it. */
-function fromWeb(){if(!webFront())return false;if(webForSwitch.leave)webForSwitch.leave();switcher.used('web');afterWeb=true;return true;}
-function stepSwitch(back,from){const came=fromWeb(),at=came?'web':front();known();const opening=!switcher.open;if(!switcher.step(back,at))return;clearTimeout(later);clearTimeout(idle);
- /* a quick press swaps without the strip flashing up */
- if(opening){closePops();box.tabIndex=-1;box.focus({preventScroll:true});later=setTimeout(paintSwitch,150);}else paintSwitch();
- /* The Windows client tells the press after the page may already have seen Ctrl let go: a quick press then switches at once.
-    Should the release never be seen, the strip switches by itself after 5 seconds. */
- if(from==='app'){if(opening&&Date.now()-upAt<250)finishSwitch();else idle=setTimeout(finishSwitch,5000);}}
-function finishSwitch(){clearTimeout(later);clearTimeout(idle);const id=switcher.done();paintSwitch();if(!id){afterWeb=false;return;}
+function paintSwitch(){const b=boxNow(),st=b&&pickNow().open;for(const x of[box,tabBox])if(x!==b||!st){x.hidden=true;x.removeAttribute('aria-activedescendant');x.replaceChildren();}if(!st)return;
+ b.replaceChildren(...st.list.map((id,i)=>{const el=document.createElement('button'),name=document.createElement('span');el.type='button';el.id='ph-switch-'+i;el.setAttribute('role','option');el.setAttribute('aria-selected',String(i===st.at));el.tabIndex=-1;
+  if(kind==='tab')name.textContent=(tabs.find(t=>t.key===id)||{}).label||'';else{name.textContent=nameOf(id);el.append(iconOf(id));}el.append(name);
+  el.addEventListener('pointerdown',e=>{e.preventDefault();pickNow().pick(i);finishSwitch();});return el;}));
+ b.setAttribute('aria-activedescendant','ph-switch-'+st.at);b.tabIndex=-1;b.hidden=false;b.focus({preventScroll:true});b.children[st.at].scrollIntoView({block:'nearest'});}
+/* The arrows, with Ctrl still held: one on or back; up and down move by a row where the applications stand in rows. */
+function moveSwitch(key){const st=pickNow().open,n=st.list.length,d=key==='ArrowLeft'||key==='ArrowUp'?-1:1,all=[...boxNow().children].map(x=>x.getBoundingClientRect()),rows=[...new Set(all.map(r=>r.top))];let to=(st.at+d+n)%n;clearTimeout(later);
+ if(kind==='app'&&rows.length>1&&(key==='ArrowUp'||key==='ArrowDown')){const me=all[st.at],top=rows[(rows.indexOf(me.top)+d+rows.length)%rows.length],far=i=>Math.abs(all[i].left-me.left);to=all.map((_,i)=>i).filter(i=>all[i].top===top).sort((a,b)=>far(a)-far(b))[0];}
+ pickNow().pick(to);paintSwitch();}
+function inPopup(key,byHost){if(!kind)return;clearTimeout(idle);if(key==='Escape'){holdOn(key,byHost);cancelSwitch();focusFront();}else if(key==='Enter'){holdOn(key,byHost);finishSwitch();}else moveSwitch(key);}
+/* A key that reaches this page while the browser was in front: the thin client switched away from it. Where the Desk can lie over the
+   website (lays), it stays in front until something else is chosen. */
+function fromWeb(){if(!webFront())return false;if(webForSwitch.lays&&webForSwitch.lays()){switcher.used('web');return true;}if(webForSwitch.leave)webForSwitch.leave();switcher.used('web');afterWeb=true;return true;}
+function stepSwitch(back,from){let came=fromWeb();if(!came&&fromBrowser){came=true;switcher.used('web');afterWeb=true;}const at=came?'web':front();known();const opening=!kind;if(!switcher.step(back,at))return;kind='app';stepped(opening,from);}
+/* Ctrl+Tab: the tabs of the application in front; the browser's come from the Windows client. */
+function stepTabs(back,from){const opening=!kind;if(opening){const l=webFront()?webForSwitch.tabs&&webForSwitch.tabs():deskTabs&&deskTabs.now();if(!l)return;tabs=l.tabs;tabPick=l.pick;}if(!tabPick.step(back,(tabs.find(t=>t.current)||{}).key))return;kind='tab';stepped(opening,from);}
+function stepped(opening,from){clearTimeout(later);clearTimeout(idle);
+ /* a quick press swaps without the popup flashing up */
+ if(opening){endHold();closePops();takeKeys();later=setTimeout(paintSwitch,150);}else paintSwitch();
+ /* A Windows client that does not tell "ctrl-up" tells the press after the page may already have seen Ctrl let go: a quick press then
+    switches at once. Should the release never be seen, the popup switches by itself after 5 seconds. */
+ if(from==='app'){if(opening&&!told&&Date.now()-upAt<250)finishSwitch();else idle=setTimeout(finishSwitch,5000);}}
+function finishSwitch(){clearTimeout(later);clearTimeout(idle);const was=kind,id=was?pickNow().done():'';kind='';paintSwitch();openPicked(was,id);giveKeys();}
+function openPicked(was,id){
+ if(was==='tab'){const t=tabs.find(t=>t.key===id);tabs=[];if(t&&!t.current)t.select();else focusFront();return;}
+ if(!id){afterWeb=false;return;}
  if(id==='user'){afterWeb=false;openUserMenu();return;}
  if(id==='calc'){afterWeb=false;if(calcForSwitch.show)calcForSwitch.show();return;}
- if(id==='web'){afterWeb=false;if(calcForSwitch.hide)calcForSwitch.hide();if(!webFront()&&webForSwitch.show)webForSwitch.show();return;}
+ if(id==='web'){afterWeb=false;if(calcForSwitch.hide)calcForSwitch.hide();const open=()=>{if(!webFront()&&webForSwitch.show)webForSwitch.show();};if(hold)afterHold=open;else open();return;}
  const back=afterWeb;afterWeb=false;if(back||id!==front())show(id);focusFront();}
-function cancelSwitch(){clearTimeout(later);clearTimeout(idle);switcher.cancel();paintSwitch();if(afterWeb){afterWeb=false;if(webForSwitch.show)webForSwitch.show();}}
+function cancelSwitch(){clearTimeout(later);clearTimeout(idle);if(kind)pickNow().cancel();kind='';paintSwitch();if(afterWeb){afterWeb=false;if(webForSwitch.show)webForSwitch.show();}giveKeys();}
 /* The switch key in the Web window, seen in /web/status: the strip opens at once, Web the most recent. If Ctrl was let go
    before the status was read, no key comes: the strip then switches by itself after 3 seconds, or at the first move of
    the mouse without Ctrl. */
-webForSwitch.cameBack=()=>{if(switcher.open)return;switcher.used('web');afterWeb=true;known();if(!switcher.step(false,'web'))return;paintSwitch();idle=setTimeout(finishSwitch,3000);};
-document.addEventListener('pointermove',e=>{if(switcher.open&&!e.ctrlKey&&idle)finishSwitch();},true);
+/* early: so many counts were read before their words; below zero until the first word, whose step the popup has made. */
+webForSwitch.cameBack=n=>{if(kind||asks())return;cameAt=Date.now();early=-n;switcher.used('web');afterWeb=true;known();if(!switcher.step(false,'web'))return;kind='app';paintSwitch();idle=setTimeout(finishSwitch,3000);};
+document.addEventListener('pointermove',e=>{if(kind&&!e.ctrlKey&&idle)finishSwitch();},true);
+document.addEventListener('pointerdown',e=>{if(kind&&!boxNow().contains(e.target)){cancelSwitch();focusFront();}},true);
 document.addEventListener('keydown',e=>{const k=deskKey(e);if(k){e.preventDefault();e.stopPropagation();deskKeys.press(k,'page');return;}
- if(switcher.open&&e.key==='Escape'){e.preventDefault();e.stopPropagation();cancelSwitch();focusFront();return;}
- if(switcher.open)clearTimeout(idle);},true);
-document.addEventListener('keyup',e=>{if(e.key==='Control')upAt=Date.now();if(switcher.open&&(e.key==='Control'||!e.ctrlKey)){e.preventDefault();finishSwitch();}},true);
+ if(hold&&e.key===hold){e.preventDefault();e.stopPropagation();holdOn();return;}
+ if(!kind)return;clearTimeout(idle);if(!Object.values(IN_POPUP).includes(e.key))return;e.preventDefault();e.stopPropagation();inPopup(e.key);},true);
+document.addEventListener('keyup',e=>{if(e.key==='Control')upAt=Date.now();if(hold&&(e.key===hold||(holdTold&&e.key==='Control'))){e.preventDefault();endHold();return;}if(kind&&(e.key==='Control'||!e.ctrlKey)){e.preventDefault();finishSwitch();}},true);
 /* The same keys from a page inside one of the Desk's frames. A page not yet updated still sends Ctrl+Tab in the older
    form ('app-switch' / 'ctrl-tab'): it means the tabs now. */
 addEventListener('message',e=>{const d=e.data;if(d?.source!=='cloud-desk-keys')return;const key=d.type==='app-switch'&&d.key==='ctrl-tab'?'tab-next':(d.type==='app-switch'||d.type==='key')&&typeof d.key==='string'?d.key:'';
@@ -852,11 +959,11 @@ async function switchOff(){closePops();if(hostBusy||leaving||asking)return;hostB
  const dirty=new Set(await askUnsaved());for(const check of offChecks)try{const n=await check();if(n)dirty.add(n);}catch(_){}
  if(dirty.size){const box=$('ph-off');$('ph-off-text').textContent='You have unsaved work in '+[...dirty].join(', ')+'. If you switch off now, it will be lost.';box.returnValue='stay';box.showModal();await new Promise(r=>box.addEventListener('close',r,{once:true}));if(box.returnValue!=='leave')return;}
  const a=await askThinClient('switch-off');if(a.ok)leave();else sayIt({busy:'The thin client is installing something. Try again in a few minutes.','other-desk-signed-in':'Someone else is still signed in on this thin client. It was not switched off.'}[a.error]||'It did not work. The thin client is still on. Try again.');}finally{hostBusy=false;}}
-function paintHost(){$('ph-lock').hidden=!hostCan('lock');$('ph-switch-off').hidden=!hostCan('switch-off');}
-paintHost();addEventListener('thinclient-info',paintHost);$('ph-lock').addEventListener('click',()=>void lockNow());$('ph-switch-off').addEventListener('click',()=>void switchOff());
+function paintHost(){$('ph-put-away').hidden=!hostCan('put-away');$('ph-lock').hidden=!hostCan('lock');$('ph-switch-off').hidden=!hostCan('switch-off');}
+paintHost();addEventListener('thinclient-info',paintHost);$('ph-put-away').addEventListener('click',()=>{closePops();wcCall('putAway');});$('ph-lock').addEventListener('click',()=>void lockNow());$('ph-switch-off').addEventListener('click',()=>void switchOff());
 /* P198-HOST-END */
 /* P198-COMMANDS-BEGIN */
-/* The command box (P198, third build): the menu's "Commands", and Alt+Space on the thin client and in the Windows client.
+/* The command box (P198, third build): Alt+Space on the thin client and in the Windows client.
    It finds commands, not content: every application and tab, the administrators' own (page "Commands"), Lock, Sign out,
    Switch off, light and dark mode. Every typed word must be in the name; names that begin with the words come first. */
 function commandMatches(list,typed){const flat=t=>String(t).normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase(),words=flat(typed).split(/\s+/).filter(Boolean);
@@ -867,8 +974,8 @@ function commandMatches(list,typed){const flat=t=>String(t).normalize('NFD').rep
 let own=[];try{own=JSON.parse($('ph-command-data').textContent||'[]');}catch(_){}if(!Array.isArray(own))own=[];
 const go=id=>{show(id);if(deskKeys.focus)deskKeys.focus();},theme=t=>{look.theme=t;applyLook(true);};
 function commands(){const out=apps.map(a=>({name:a.name,run:()=>go(a.id)}));
- if(deskTabs)for(const t of deskTabs.all()){const app=manifest.get(t.id);if(app&&t.label!==app.name)out.push({name:t.label,detail:app.name,run:()=>{show(t.id);t.select();}});}
- if(webForSwitch.show&&$('ph-web')&&!$('ph-web').hidden)out.push({name:'Web',run:()=>webForSwitch.show()});if(calcForSwitch.listed&&calcForSwitch.listed())out.push({name:'Calculator',run:()=>calcForSwitch.show()});
+ if(deskTabs)for(const t of deskTabs.all()){const app=t.id?manifest.get(t.id):{name:'Home'};if(app&&t.label!==app.name)out.push({name:t.label,detail:app.name,run:()=>{show(t.id);t.select();}});}
+ if(webForSwitch.show&&$('ph-web')&&!$('ph-web').hidden)out.push({name:'Browser',run:()=>webForSwitch.show()});if(calcForSwitch.listed&&calcForSwitch.listed())out.push({name:'Calculator',run:()=>calcForSwitch.show()});
  for(const c of own){if(!c||typeof c.name!=='string'||!c.name.trim())continue;const l=deskLink(c,apps,location.origin);if(l)out.push({name:c.name.slice(0,140),run:()=>void openLink(c)});}
  if(hostCan('lock'))out.push({name:'Lock',run:()=>void lockNow()});out.push({name:'Sign out',run:()=>$('ph-signout').click()});if(hostCan('switch-off'))out.push({name:'Switch off',run:()=>void switchOff()});
  out.push({name:'Light mode',run:()=>theme('light')},{name:'Dark mode',run:()=>theme('dark')});return out;}
@@ -878,7 +985,7 @@ function run(i){const c=hits[i];if(!c)return;box.close();c.run();}
 function paint(){hits=commandMatches(all,find.value);at=0;listBox.replaceChildren(...hits.map((c,i)=>{const el=document.createElement('div'),name=document.createElement('span');el.id='ph-cmd-'+i;el.className='ph-row';el.setAttribute('role','option');name.textContent=c.name;el.append(name);if(c.detail){const s=document.createElement('small');s.textContent=c.detail;el.append(s);}
   el.addEventListener('pointerdown',e=>e.preventDefault());el.addEventListener('click',()=>run(i));return el;}));none.textContent=hits.length?'':'No command found.';find.setAttribute('aria-expanded',String(!!hits.length));mark();}
 function open(){if(ownWindow)return;if(box.open){box.close();return;}closePops();all=commands();find.value='';paint();box.showModal();find.focus();}
-deskKeys.commands=open;$('ph-commands-open').addEventListener('click',open);find.addEventListener('input',paint);
+deskKeys.commands=open;find.addEventListener('input',paint);
 find.addEventListener('keydown',e=>{if(e.isComposing||e.ctrlKey||e.altKey||e.metaKey)return;const n=hits.length;if(e.key==='Enter'){e.preventDefault();run(at);}else if(n&&(e.key==='ArrowDown'||e.key==='ArrowUp')){e.preventDefault();at=(at+(e.key==='ArrowDown'?1:-1)+n)%n;mark();}});
 box.addEventListener('pointerdown',e=>{if(e.target===box){const r=box.getBoundingClientRect();if(e.clientX<r.left||e.clientX>r.right||e.clientY<r.top||e.clientY>r.bottom)box.close();}});}
 /* Links to our own pages open here, in the running Desk (CONTRACT.md, section 10): the Windows client's event
@@ -887,8 +994,8 @@ box.addEventListener('pointerdown',e=>{if(e.target===box){const r=box.getBoundin
 wcCall('on','open-link',d=>{if(!openLink(d))sayIt(NO_APP);});
 /* The thin client closed a window whose page is not allowed (its message "blocked", without an address);
    the Desk says so (text agreed 25 December 2026). */
-if(thinClient&&!ownWindow){const hello=()=>window.postMessage({source:'desk',type:'hello',can:['open-link','blocked','upload-off','download-off','uploaded','download']},location.origin);
- addEventListener('message',e=>{const d=e.data;if(e.source!==window||e.origin!==location.origin||d?.source!=='thinclient')return;if(d.type==='hello')hello();else if(['blocked','upload-off','download-off','download','uploaded'].includes(d.type)){if(webForSwitch.event)webForSwitch.event(d);else if(d.type==='blocked')sayIt('That page is not allowed on this thin client.');}else if(d.type==='open-link'){
+if(thinClient&&!ownWindow){const hello=()=>window.postMessage({source:'desk',type:'hello',can:['open-link','blocked','upload-off','download-off','uploaded','download','keys-1228','over-1228']},location.origin);
+ addEventListener('message',e=>{const d=e.data;if(e.source!==window||e.origin!==location.origin||d?.source!=='thinclient')return;if(d.type==='hello')hello();else if(d.type==='key'){if(hostCan('keys-1228'))deskKeys.thin?.(d.key);}else if(['blocked','upload-off','download-off','download','uploaded'].includes(d.type)){if(webForSwitch.event)webForSwitch.event(d);else if(d.type==='blocked')sayIt('That page is not allowed on this thin client.');}else if(d.type==='open-link'){
   /* answered at once, before anything is opened or waits: without an answer in 2 seconds the thin client loads the Desk again */
   const ok=!!deskLink(d,apps,location.origin)||deskOwn(d,location.origin);window.postMessage({source:'desk',type:'open-link',ok},location.origin);if(ok)openLink(d);else sayIt(NO_APP);}});hello();}
 /* P236 (owner, 13 December 2026): Work and Personal on a thin client, and the session log. The thin client's start
@@ -1021,7 +1128,7 @@ try{await post('/web/downloads/'+encodeURIComponent(f.id)+'/saved');}catch(_){re
 stored.delete(f.id);fails.delete(f.id);later.delete(f.id);say('Saved to Drive → Downloads: '+name.slice(0,120),false,'save:'+f.id);return true;})().finally(()=>jobs.delete(f.id));jobs.set(f.id,job);return job;}
 /* The look: the window's state and its sites, then every download not saved yet. Run on a timer, and again whenever
    the Desk comes back to the front, because a browser may slow the timers of a page that is behind another window. */
-async function look(){let s;try{s=await (await helper('/web/status')).json();}catch(_){state.available=false;button.hidden=true;return false;}
+async function look(){const asked=Date.now();let s;try{s=await (await helper('/web/status')).json();}catch(_){state.available=false;button.hidden=true;return false;}
 state.available=s?.available===true;state.open=s?.open===true;
 /* P231: the web browser ended by itself (its last window closed): the app it covered is in front again. A Desk page
    loaded while the web window shows (a reload) takes it as the app in front, at its first look only (later, an
@@ -1029,7 +1136,7 @@ state.available=s?.available===true;state.open=s?.open===true;
 const first=firstLook;firstLook=false;
 /* P277 (20 December 2026): Alt+Tab in the Web window. The thin client hid it and counts it ("switched" only goes up):
    the Web window is no longer the app in front, and the Desk's switcher opens with Web as the most recent. */
-if(Number.isInteger(s?.switched)){if(switched!==null&&s.switched>switched){const was=current;current=false;sent=false;mark(false);if(was||state.open)if(typeof webForSwitch==='object')webForSwitch.cameBack?.();}switched=s.switched;}
+if(Number.isInteger(s?.switched)){const rose=switched===null?0:Math.max(0,s.switched-switched),left=webForSwitch.count?webForSwitch.count(rose,asked):rose;if(left){const was=current;current=false;sent=false;mark(false);if(was||state.open)webForSwitch.cameBack?.(left);}switched=s.switched;}
 if(current&&!state.open&&Date.now()-openedAt>5000){current=false;sent=false;mark(false);show(fromHash().id,false);}
 else if(first&&!current&&state.open&&s?.shown===true&&!covered()){current=true;sent=true;mark(true);}
 state.sites=(Array.isArray(s?.sites)?s.sites:[]).filter(x=>x&&typeof x.id==='string'&&typeof x.name==='string').slice(0,100);
@@ -1061,23 +1168,90 @@ t.textContent=s.name.slice(0,80);try{small.textContent=new URL(s.url).hostname;}
    shown again when it closes. The thin client places it under the bar's height in the screen's pixels, measured
    here (CSS pixels times devicePixelRatio). A click on the Desk bar goes to the Desk. */
 const barTop=()=>Math.ceil(Math.max(1,$('ph-top').getBoundingClientRect().bottom)*(window.devicePixelRatio||1));
-let hiding=0;const covered=()=>[...document.querySelectorAll('.ph-pop,.ph-test-refresh')].some(e=>!e.hidden)||!!document.querySelector('dialog[open]');
+let hiding=0;const openNow=()=>[...document.querySelectorAll('.ph-pop,.ph-test-refresh,#ph-switcher,#ph-tabswitch,dialog[open]')].filter(e=>!e.hidden),covered=()=>openNow().length>0;
+/* Over the website (owner, 28 December 2026: "the change of screen is a bit surprising"): the Windows client that can ("over-web") lays
+   this page, with a transparent ground, above the website while one of these boxes is open; the website stays as it is. Any other box, a
+   client that cannot or says no: the website goes away meanwhile, as before. */
+const LAID=new Set(['ph-commands','ph-switcher','ph-tabswitch','ph-user-menu','ph-about','ph-shortcuts']);let laid=false,layTurn=0,layNo=false;
+const canLay=()=>!helpCover.on()&&(thinClient?hostCan('over-1228'):!!wcWeb&&hostCan('over-web')&&typeof wcWeb.over==='function');
+/* On a thin client one box at a time, and only these four */
+const canStay=open=>open.every(e=>LAID.has(e.id))&&(!thinClient||(open.length===1&&!['ph-about','ph-shortcuts'].includes(open[0].id)));
+const within=answer=>Promise.race([answer,new Promise(r=>setTimeout(r,1500))]);
+async function lay(on){if(thinClient)return layThin(on);if(on===laid)return;laid=on;const my=++layTurn;
+if(on){body.classList.add('ph-over');let ok=false;try{const a=await within(wcWeb.over(true));ok=!!a&&a.ok===true;}catch(_){}if(ok||my!==layTurn)return;layNo=true;void lay(false);place();return;}
+try{await within(wcWeb.over(false));}catch(_){}if(my===layTurn)body.classList.remove('ph-over');}
+/* The thin client ("over-1228"): its Browser is a window of its own, so the open box is drawn again in one small window, which the thin
+   client puts above the Browser, at the place asked for, and gives the keyboard. It holds a picture of the box and no script: what is
+   pressed or clicked there is done to the box in this page, and the picture follows the box. Anything else than a yes within
+   1.5 seconds: the Browser goes away meanwhile, as before. The thin client closes the window when something else is chosen: cancel. */
+let small=null,smallNo=0;
+function askOver(id,on,box){return new Promise(done=>{const end=ok=>{clearTimeout(timer);removeEventListener('message',hear);done(ok);},timer=setTimeout(()=>end(false),1500),
+ hear=e=>{const d=e.data;if(e.source===window&&e.origin===location.origin&&d?.type==='thinclient-over'&&d.id===id)end(d.ok===true);};
+ if(on)addEventListener('message',hear);else end(true);window.postMessage(Object.assign({type:'thinclient-over-ask',id,on},on?{box}:{}),location.origin);});}
+function smallEnd(byThem){const s=small;if(!s)return;small=null;clearInterval(s.watch);s.follow?.disconnect();document.removeEventListener('focusin',s.draw);removeEventListener('pagehide',s.gone);
+ if(!byThem){try{s.win?.close();}catch(_){}void askOver(s.id,false);}}
+async function layThin(on){const el=on?openNow()[0]:null;if(on?small?.el===el:!small)return;smallEnd();laid=on;if(!on)return;
+ const r=el.getBoundingClientRect(),box={x:Math.round(r.left),y:Math.round(r.top),width:Math.ceil(r.width),height:Math.ceil(r.height)},s=small={id:'o'+(++smallNo),el};
+ const ok=await askOver(s.id,true,box);if(small!==s)return;
+ if(ok)try{s.win=window.open('','ph-over-'+s.id,'popup,width='+box.width+',height='+box.height);}catch(_){}
+ if(!s.win){smallNot();return;}
+ try{smallDraw(s);}catch(_){smallNot();}}
+/* No small window, or one without the keyboard: the Browser goes away meanwhile and the box stands in the page. */
+function smallNot(){smallEnd();laid=false;layNo=true;place();}
+/* The page's own rules, as they hold for this page's width and not for the small window's. */
+function smallRules(rules){let out='';for(const r of rules)out+=r instanceof CSSMediaRule?matchMedia(r.conditionText).matches?smallRules(r.cssRules):'':r.cssText+'\n';return out;}
+function smallDraw(s){const w=s.win,d=w.document,el=s.el,style=d.createElement('style'),shell=d.importNode(el,false);let field=null,from=[],to=[];try{w.opener=null;}catch(_){}
+ style.textContent=smallRules(document.querySelector('style').sheet.cssRules)+'html,body{margin:0!important;height:100%;overflow:hidden;background:var(--ph-card)!important}#'+el.id+'{position:static!important;box-sizing:border-box!important;transform:none!important;margin:0!important;width:100%!important;max-width:none!important;height:100%!important;max-height:none!important;border-radius:0!important;box-shadow:none!important}'
+  +'#ph-commands{display:flex;flex-direction:column}#ph-cmd-find{flex:none;box-sizing:border-box}#ph-cmd-list{flex:0 1 auto;min-height:0;max-height:none!important}.ph-at{outline:2px solid var(--ph-accent);outline-offset:-2px}';
+ d.head.replaceChildren(style);d.body.replaceChildren(shell);
+ const same=(a,b)=>{for(const n of[...b.attributes])if(!a.hasAttribute(n.name))b.removeAttribute(n.name);for(const n of a.attributes)if(!/^on/i.test(n.name))b.setAttribute(n.name,n.value);};
+ /* names stay text; a picture only from here */
+ const clean=n=>{for(const x of n.querySelectorAll('script,iframe,object,link'))x.remove();for(const x of[n,...n.querySelectorAll('*')]){for(const a of[...x.attributes])if(/^on|^(href|srcset|formaction)$/i.test(a.name))x.removeAttribute(a.name);if(x.tagName==='IMG'){const u=x.src;if(u&&!u.startsWith(location.origin+'/')&&!u.startsWith('data:image/'))x.remove();}}return n;};
+ s.draw=()=>{if(small!==s||w.closed)return;same(root,d.documentElement);d.body.className=body.className;same(el,shell);const at=document.activeElement;from=[el];to=[shell];
+  for(const n of[...shell.childNodes])if(n!==field)n.remove();
+  for(const n of el.childNodes){if(n.nodeType===1&&n.id==='ph-cmd-find'){if(!field){field=d.importNode(n,false);shell.append(field);}else same(n,field);if(field.value!==n.value)field.value=n.value;from.push(n);to.push(field);continue;}
+   const c=d.importNode(n,true);if(n.nodeType===1){from.push(n,...n.querySelectorAll('*'));to.push(c,...c.querySelectorAll('*'));if(at&&at!==n&&!n.contains(at));else to[from.indexOf(at)]?.classList.add('ph-at');clean(c);}shell.append(c);}
+  shell.querySelector('[aria-selected=true],.ph-at')?.scrollIntoView({block:'nearest'});};
+ s.draw();
+ const mine=t=>from[to.indexOf(t.nodeType===1?t:t.parentElement)],again=(e,target)=>{const n=new KeyboardEvent(e.type,{key:e.key,code:e.code,ctrlKey:e.ctrlKey,altKey:e.altKey,shiftKey:e.shiftKey,metaKey:e.metaKey,repeat:e.repeat,bubbles:true,cancelable:true});target.dispatchEvent(n);};
+ const target=()=>{const a=document.activeElement;return a&&el.contains(a)?a:el.id==='ph-commands'?$('ph-cmd-find'):el;};
+ d.addEventListener('keydown',e=>{if(small!==s||e.isComposing)return;const desk=deskKey(e),typing=field&&!desk&&!['Enter','Escape','ArrowUp','ArrowDown','Tab'].includes(e.key);if(typing)return;e.preventDefault();
+  if(e.key==='Escape'&&el.tagName==='DIALOG'){el.close();return;}
+  if(!desk&&el.id==='ph-user-menu'&&(e.key==='Enter'||e.key===' ')){if(!e.repeat&&el.contains(document.activeElement))document.activeElement.click();return;}
+  if(e.key==='Tab'&&!desk){if(el.id==='ph-user-menu')target().dispatchEvent(new KeyboardEvent('keydown',{key:e.shiftKey?'ArrowUp':'ArrowDown',bubbles:true,cancelable:true}));return;}
+  again(e,target());},true);
+ d.addEventListener('keyup',e=>{if(small===s)again(e,target());},true);
+ d.addEventListener('input',()=>{if(small!==s||!field)return;const f=$('ph-cmd-find');f.value=field.value;f.dispatchEvent(new Event('input'));});
+ d.addEventListener('contextmenu',e=>e.preventDefault());d.addEventListener('dragstart',e=>e.preventDefault());
+ d.addEventListener('pointerdown',e=>{if(small!==s||e.button||e.target===field)return;e.preventDefault();const t=mine(e.target);if(t)t.dispatchEvent(new PointerEvent('pointerdown',{bubbles:true,cancelable:true}));},true);
+ d.addEventListener('mousedown',e=>{if(e.target!==field)e.preventDefault();},true);
+ d.addEventListener('click',e=>{if(small!==s||e.target===field)return;e.preventDefault();const t=mine(e.target);if(t&&t!==el)t.dispatchEvent(new MouseEvent('click',{bubbles:true,cancelable:true}));},true);
+ s.follow=new MutationObserver(s.draw);s.follow.observe(el,{subtree:true,childList:true,characterData:true,attributes:true});s.follow.observe(root,{attributes:true});document.addEventListener('focusin',s.draw);
+ /* A window that came too late for the thin client stands behind the Browser: it never has the keyboard. */
+ let had=false;const since=Date.now();s.gone=()=>smallEnd();addEventListener('pagehide',s.gone);
+ s.watch=setInterval(()=>{if(small!==s)return;if(w.closed){smallEnd(true);layEnded();return;}if(helpCover.on()){place();return;}had=had||d.hasFocus();if(!had&&Date.now()-since>=1000)smallNot();},150);
+ (field||w).focus();}
+/* The client ended it by itself: the box closes. */
+function layEnded(){if(!laid)return;laid=false;layTurn++;body.classList.remove('ph-over');deskKeys.cancel?.();closePops();for(const e of openNow())if(LAID.has(e.id)&&e.open)e.close();}
+/* The browser's tabs for Ctrl+Tab: names only, never an address. */
+let webTabs=[];const webPick=appSwitchModel();
+function webTabsAre(list){webTabs=list.filter(t=>t&&(typeof t.id==='string'||Number.isInteger(t.id))&&typeof t.title==='string').slice(0,100).map(t=>({key:String(t.id),label:t.title.slice(0,80),current:t.current===true,select:()=>{try{wcWeb.tab(t.id);}catch(_){}}}));webPick.known(webTabs.map(t=>t.key));webPick.used((webTabs.find(t=>t.current)||{}).key);}
 function mark(on){if(on){button.setAttribute('aria-current','page');for(const a of strip.querySelectorAll('a[aria-current]'))a.removeAttribute('aria-current');markStatus('');}else button.removeAttribute('aria-current');}
 /* The web window did not open. It may still show another site: then "Web" stays in front. If not, the application that shows is marked
    again and has the keyboard. was: it showed before; the answer of the window itself counts more. turn: a newer try decides for itself. */
 let turn=0;async function refused(was,my){let on=was;try{const s=await(await helper('/web/status')).json();if(typeof s?.shown==='boolean')on=s.shown;}catch(_){}
 if(my!==turn||!current)return;if(on){sent=true;return;}current=false;sent=false;mark(false);show(fromHash().id,false);if(typeof webForSwitch==='object')webForSwitch.refocus?.();}
-function place(force){const want=current&&!covered();if(!force&&want===sent)return;const was=sent,my=++turn;sent=want;const go=()=>(want?post('/web/show',{top:barTop()}):post('/web/hide')).catch(e=>{if(!want){sent=true;return;}say(notOpen(e),true);return refused(was,my);});
+function place(force){const open=openNow();if(!open.length)layNo=false;const over=current&&sent&&!layNo&&open.length>0&&canStay(open)&&canLay(),want=current&&(!open.length||over);if(over)void lay(true);if(!force&&want===sent){if(!over)void lay(false);return;}const was=sent,my=++turn;sent=want;const go=()=>(want?post('/web/show',{top:barTop()}):post('/web/hide')).catch(e=>{if(!want){sent=true;return;}say(notOpen(e),true);return refused(was,my);});
 /* While a helper sees this window: covered before the Web window shows, and until it is gone. */
-if(!helpCover.on()){void go();return;}if(want)void helpCover.covered().then(()=>{if(sent)void go();});else{hiding++;void go().then(()=>{hiding--;helpCover.changed();});}}
+if(!helpCover.on()){void go().then(()=>{if(!want)void lay(false);});return;}if(want)void helpCover.covered().then(()=>{if(sent)void go();});else{hiding++;void go().then(()=>{hiding--;void lay(false);helpCover.changed();});}}
 const notOpen=e=>'The web browser did not open'+(e.message?': '+e.message:'.');
 async function openWeb(site){const was=sent,my=++turn;current=true;mark(true);closePops();if(typeof webForSwitch==='object')webForSwitch.shown?.();sent=true;openedAt=Date.now();if(helpCover.on()){await helpCover.covered();/* the person went on meanwhile */if(!current||!sent||covered())return;}try{await post('/web/show',Object.assign(site?{site}:{},{top:barTop()}));state.open=true;}catch(e){say(notOpen(e),true);await refused(was,my);}}
 appShown.push(()=>{if(!current)return;current=false;mark(false);place();});
 /* P277: the Web app in the Desk's Alt+Tab switcher (block P277-SWITCH): it is listed while its window is open; choosing
    it shows the window as the "Web" button does; a key that reaches the Desk while it was in front means the thin
    client already hid it (leave). */
-if(typeof webForSwitch==='object')Object.assign(webForSwitch,{open:()=>state.open,front:()=>current,show:()=>void openWeb(''),leave:()=>{current=false;sent=false;mark(false);}});
-if(typeof webForSwitch==='object')Object.assign(webForSwitch,{hide:()=>{if(!current)return;current=false;mark(false);place();},over:()=>current||sent||hiding>0});
+if(typeof webForSwitch==='object')Object.assign(webForSwitch,{open:()=>state.open,front:()=>current,seen:()=>{current=sent=true;mark(true);},show:()=>void openWeb(''),leave:()=>{if(thinClient&&hostCan('over-1228')){webForSwitch.hide();return;}current=false;sent=false;mark(false);}});
+if(typeof webForSwitch==='object')Object.assign(webForSwitch,{hide:()=>{if(!current)return;current=false;mark(false);place();},over:()=>current||sent||hiding>0,lays:canLay,tabs:()=>typeof wcWeb?.tab==='function'&&webTabs.some(t=>!t.current)?{tabs:webTabs,pick:webPick}:null});
 /* The Windows client does not hide its Web window by itself at a key: the Desk does. */
 if(window.desktopClient)webForSwitch.leave=webForSwitch.hide;
 button.addEventListener('click',e=>{if(!current){e.stopImmediatePropagation();void openWeb('');}},true);
@@ -1202,7 +1376,8 @@ function webEvent(d){if(!d||typeof d!=='object')return;
 if(d.type==='blocked'){/* the ERP first, for a host of a listed site too: it may be one that is never allowed */const told=webHost(d.host),host=told||clickedHost();if(host)void askSite(host,!!told&&current);else notAllowed('');}
 else if(d.type==='ask'){if(wcWeb&&d.id!=null)void askForTab(d);}
 else if(d.type==='upload-off')sayIt(OFF_UP);else if(d.type==='download-off')sayIt(OFF_DOWN);
-else if(d.type==='tabs'&&wc){wcOpen=Array.isArray(d.tabs)&&d.tabs.length>0;if(!wcOpen){wcShown=false;openedAt=0;}void tick(true);}
+else if(d.type==='over'&&d.on===false)layEnded();
+else if(d.type==='tabs'&&wc){webTabsAre(Array.isArray(d.tabs)?d.tabs:[]);wcOpen=Array.isArray(d.tabs)&&d.tabs.length>0;if(!wcOpen){wcShown=false;openedAt=0;}void tick(true);}
 /* it only went into the page's file box: on record, and never told as received by the site */
 else if(d.type==='uploaded')void record(d.site,'up',d.name,d.size);
 else if(d.type==='download'){if(!wc)void record(d.site,'down',d.name,d.size);else if(d.blob instanceof Blob)void fromSite(d);}}
@@ -1847,8 +2022,8 @@ if(window.desktopClient&&!ownWindow){
 /* While the window is put away the bar's own readings stop (above); here they go on, at the same pace: once a minute. */
 setInterval(()=>{if(document.hidden){void refreshNotes();void ownCounts();}},60000);
 void wcSession();setInterval(()=>void wcSession(),60000);
-/* A notification was clicked: that place comes to the front, as its icon on the bar does. */
-wcCall('on','open',kind=>{const key={approval:'approvals',mail:'mail',chat:'chat',task:'tasks'}[kind];if(key)statusButton(key).click();});
+/* A notification was clicked: that place comes to the front, as its icon on the bar or its tab does. */
+wcCall('on','open',kind=>{const tab={approval:'approvals',task:'tasks'}[kind];if(tab)homeTabs?.open(tab);else if(kind==='mail'||kind==='chat')statusButton(kind).click();});
 /* Unsaved work: the same question to the open pages as at sign-out, every 5 seconds (between pages, nothing goes to the
    server), and at once when the window is put away; told only when it changed. A file still saving counts too. */
 let dirty=new Set(),told=new Set(),said=null,asked=0;
@@ -1878,10 +2053,22 @@ wcCall('on','update',()=>notice());}
    menu, a video or a file on the whole screen too; never on paper. A picture without text for the page, so it is not read out, not
    found and not selected; it takes no click and no key. It stands beside the body, where nothing watches for changes. */
 function nameText(name,ms){const d=new Date(ms),two=n=>String(n).padStart(2,'0');return name+' · '+d.getDate()+' '+['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'][d.getMonth()]+' '+d.getFullYear()+' · '+two(d.getHours())+':'+two(d.getMinutes());}
-/* One tile, twice the text, repeated without a seam. Dark letters with a light edge: they show on light and on dark. */
-function nameTile(text,strength,width){const w=Math.ceil(width)+60,h=210,safe=text.replace(/[&<>"']/g,c=>'&#'+c.charCodeAt(0)+';').replace(/\p{Cc}/gu,' ');let out='';
- for(const x of[-w,0,w])for(const y of[-h,0,h])for(const[a,b]of[[w/4,h/4],[w*3/4,h*3/4]])out+='<text x="'+(x+a)+'" y="'+(y+b)+'" transform="rotate(-20 '+(x+a)+' '+(y+b)+')">'+safe+'</text>';
- return'<svg xmlns="http://www.w3.org/2000/svg" width="'+w+'" height="'+h+'"><g opacity="'+({1:.07,2:.13,3:.22}[strength]||.13)+'" font-family="system-ui,sans-serif" font-size="16" font-weight="600" text-anchor="middle" fill="#000" stroke="#fff" stroke-width="2.5" stroke-linejoin="round" paint-order="stroke">'+out+'</g></svg>';}
+/* One tile, twice the text, repeated without a seam; so far apart that a long name never meets its neighbour (owner, 28 December 2026). Dark letters with a light edge: they show on light and on dark. */
+function nameSize(width,two){return[Math.ceil(width)+260,Math.max(360,Math.ceil(width*.342)+170)+(two?20:0)];}
+/* A narrow window: one whole name is always to be read (28 December 2026). one: the width of the whole line,
+   half: of the wider of its two halves (the name; the date and time), at 16 pixels; W, H: the window. Where a whole name stands in the window
+   already, nothing changes. Else the picture is shifted so that a name stands in the middle; does the line not fit so, it stands in two
+   lines; do these not fit, they get smaller. */
+function nameFit(one,half,W,H){const box=(l,two,k)=>{const t=(two?20:14)*k;return[l*.47+t*.342,l*.171+t*.94];},
+ put=(width,two,scale)=>{const[w,h]=nameSize(width,two),[a,b]=box(width,two,scale),sees=(at,step,r,size)=>{for(let x=at;x<=size-r;x+=step)if(x>=r)return true;return false;};
+  if([1,3].some(q=>sees(w*q/4,w,a,W)&&sees(h*q/4,h,b,H)))return{two,scale,width,x:0,y:0};return 2*a<=W&&2*b<=H?{two,scale,width,x:Math.round(W/2-w/4),y:Math.round(H/2-h/4)}:null;};
+ const[a,b]=box(half,true,1),k=Math.max(.3,Math.min(1,W/(2*a),H/(2*b))*.98);
+ return put(one,false,1)||put(half,true,1)||put(half*k,true,k)||{two:true,scale:k,width:half*k,x:0,y:0};}
+const nameHalves=text=>text.replace(/ · (?=\d+ \w{3} \d+ · \d\d:\d\d$)/,'\n');
+/* text: one line, or two with a line break between them */
+function nameTile(text,strength,width,scale=1){const two=text.includes('\n'),[w,h]=nameSize(width,two),px=n=>Math.round(n*scale*100)/100,safe=text.replace(/[&<>"']/g,c=>'&#'+c.charCodeAt(0)+';').split('\n').map(s=>s.replace(/\p{Cc}/gu,' '));let out='';
+ for(const x of[-w,0,w])for(const y of[-h,0,h])for(const[a,b]of[[w/4,h/4],[w*3/4,h*3/4]]){const X=x+a,Y=y+b,turn=' transform="rotate(-20 '+X+' '+Y+')">';out+=two?'<g'+turn+'<text x="'+X+'" y="'+(Y-px(5))+'">'+safe[0]+'</text><text x="'+X+'" y="'+(Y+px(15))+'">'+safe[1]+'</text></g>':'<text x="'+X+'" y="'+Y+'"'+turn+safe[0]+'</text>';}
+ return'<svg xmlns="http://www.w3.org/2000/svg" width="'+w+'" height="'+h+'"><g opacity="'+({1:.07,2:.13,3:.22}[strength]||.07)+'" font-family="system-ui,sans-serif" font-size="'+px(16)+'" font-weight="600" text-anchor="middle" fill="#000" stroke="#fff" stroke-width="'+px(2.5)+'" stroke-linejoin="round" paint-order="stroke">'+out+'</g></svg>';}
 /* NAME-ON-SCREEN-END */
 {let N={};try{N=JSON.parse($('ph-name-data').textContent)||{};}catch(_){}const on=typeof N.name==='string'&&!!N.name;
 /* The outside window lies above the Desk: the Windows client draws the same line over it, from these values and its own count of the time. */
@@ -1889,13 +2076,14 @@ try{const web=window.desktopClient?.web;if(typeof web?.mark==='function')void Pr
 if(on){
 const el=document.createElement('div'),ahead=Number.isFinite(N.now)?N.now*1000-Date.now():0;el.id='ph-name';el.setAttribute('aria-hidden','true');el.inert=true;if(el.showPopover)el.popover='manual';document.documentElement.append(el);
 const pen=document.createElement('canvas').getContext('2d');let shown='',timer=0;
-async function paint(){clearTimeout(timer);const now=Date.now()+ahead,text=nameText(N.name,now);timer=setTimeout(()=>void paint(),60000-now%60000+20);if(text===shown)return;shown=text;
- if(pen)pen.font='600 16px system-ui,sans-serif';const img=new Image();img.src='data:image/svg+xml,'+encodeURIComponent(nameTile(text,N.strength,pen?pen.measureText(text).width:text.length*9));
- /* the one before stays until this one can be drawn */try{await img.decode();}catch(_){}if(text===shown)el.style.backgroundImage='url("'+img.src+'")';}
+async function paint(){clearTimeout(timer);const now=Date.now()+ahead,text=nameText(N.name,now);timer=setTimeout(()=>void paint(),60000-now%60000+20);if(pen)pen.font='600 16px system-ui,sans-serif';
+ const long=t=>pen?pen.measureText(t).width:t.length*9,both=nameHalves(text),fit=nameFit(long(text),Math.max(...both.split('\n').map(long)),innerWidth,innerHeight),key=text+JSON.stringify(fit);if(key===shown)return;shown=key;
+ const img=new Image();img.src='data:image/svg+xml,'+encodeURIComponent(nameTile(fit.two?both:text,N.strength,fit.width,fit.scale));
+ /* the one before stays until this one can be drawn */try{await img.decode();}catch(_){}if(key===shown){el.style.backgroundImage='url("'+img.src+'")';el.style.backgroundPosition=fit.x+'px '+fit.y+'px';}}
 /* What was opened last lies on top: after a box or a whole-screen page this comes on top again, before it is painted. */
 const up=()=>{if(!el.showPopover)return;try{if(el.matches(':popover-open'))el.hidePopover();el.showPopover();}catch(_){}};
 up();void paint();new MutationObserver(up).observe(document.body,{subtree:true,attributes:true,attributeFilter:['open']});document.addEventListener('fullscreenchange',up);
 document.addEventListener('toggle',e=>{if(e.target!==el&&e.target?.popover&&e.newState==='open')up();},true);
-document.addEventListener('visibilitychange',()=>{if(!document.hidden)void paint();});}}
+document.addEventListener('visibilitychange',()=>{if(!document.hidden)void paint();});addEventListener('resize',()=>void paint());}}
 })();{% endraw %}</script><script>(function(){try{if(window.top!==window||!/^test[.-]/.test(location.hostname)||document.getElementById('cloud-test-marker'))return;}catch(e){return;}var add=function(){if(document.getElementById('cloud-test-marker'))return;var s=document.createElement('style');s.textContent='#cloud-test-marker{position:fixed;top:0;left:0;right:0;height:3px;background:repeating-linear-gradient(135deg,#e8590c 0 12px,#f59f00 12px 24px);z-index:2147483647;pointer-events:none}#cloud-test-marker span{position:absolute;top:3px;left:50%;transform:translateX(-50%);background:#e8590c;color:#fff;font:600 10px/14px system-ui,sans-serif;letter-spacing:.08em;padding:0 8px;border-radius:0 0 4px 4px;opacity:.92}';var d=document.createElement('div');d.id='cloud-test-marker';d.setAttribute('aria-hidden','true');d.innerHTML='<span>TEST SITE</span>';document.head.appendChild(s);document.body.appendChild(d);};if(document.body)add();else document.addEventListener('DOMContentLoaded',add);})();</script>{% if portal_clean_root %}<script>/* Site setting: this host serves the portal at its root too (P63), so show the clean address. */if(location.pathname==='/place_holder')history.replaceState(history.state,'','/'+location.search+location.hash);</script>{% endif %}</body></html>
 {% if not own_window %}<script defer src="/assets/erpnext_drive_integrations/team_tasks/inbox.js"></script>{% endif %}

@@ -32,7 +32,7 @@ SETTINGS = {
 # the middle strength (the owner chose it from pictures the same day). A reload of the Desk takes a change.
 NAME_SETTINGS = {
     'name_on_screen': (1, 0, 1, 'The name of the person signed in, the date and the time stand faintly over the whole Desk.'),
-    'name_on_screen_strength': (2, 1, 3, 'How strongly: 1 faint, 2 middle, 3 strong.'),
+    'name_on_screen_strength': (1, 1, 3, 'How strongly: 1 faint, 2 middle, 3 strong.'),
 }
 # Only the owner changes these: they protect the owner's data (owner, 27 December 2026).
 OWNER_ONLY = tuple(NAME_SETTINGS)

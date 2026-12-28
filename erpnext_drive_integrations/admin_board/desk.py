@@ -1,14 +1,15 @@
 """The Admin entry (a gear) in the Desk's application menu (P196), with its tabs (P369 step 1; owner, 22 and
 23 December 2026, the agreed screens, table C).
 
-Admin is one application with tabs, in this order: Admin (the board), Alerts, Devices, Thin clients. Each tab keeps the
+Admin is one application with tabs, in this order: Admin (the board), Alerts, Devices, Thin clients, Websites. Each tab keeps the
 access rule of the page it shows, checked here and again by that page; a person sees only the tabs they may open, and
 the Admin icon shows when they may open at least one. Desk App Access (P189, application "Admin") still applies to the
 icon. "Thin clients" is one tab with up to three sections (Thin clients, Sessions, LocalSend transfers), each with the
 rule of the page it replaces in the Desk; the tab shows when the person may open one of them.
 
 Before P369 Devices, "Thin clients waiting", "Thin client sessions" and "LocalSend transfers" were applications of their
-own in the Desk menu; their pages stay where they are (links and bookmarks still open them)."""
+own in the Desk menu; their pages stay where they are (links and bookmarks still open them). The same for "Websites"
+(P374) from 28 December 2026: the list of outside websites, for a System Manager as before."""
 import frappe
 
 LOGO = '/assets/erpnext_drive_integrations/app-logos/admin.svg'
@@ -39,6 +40,14 @@ def sections():
     except Exception:  # noqa: BLE001 - the doctypes are not installed yet (before migrate)
         pass
     return out
+
+
+def _websites():
+    try:
+        from erpnext_drive_integrations.thinclient_sessions import web_sites_api
+        return web_sites_api.may_manage() is True
+    except Exception:  # noqa: BLE001 - never stops the Desk
+        return False
 
 
 def _weekly_report():
@@ -79,6 +88,8 @@ def tabs():
         out.append({'id': 'devices', 'name': 'Devices', 'url': '/private-network'})
     if sections():
         out.append({'id': 'thin-clients', 'name': 'Thin clients', 'url': '/thin-clients'})
+    if _websites():
+        out.append({'id': 'thin-client-web-sites', 'name': 'Websites', 'url': '/thin-client-web-sites'})
     if _weekly_report():
         out.append({'id': 'weekly-report', 'name': 'Weekly report', 'url': '/admin-report'})
     title = _data_window()

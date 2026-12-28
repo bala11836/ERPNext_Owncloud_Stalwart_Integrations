@@ -1,12 +1,12 @@
 # Full rights in the sign-in service only for a while, against the real authentik release we pin (P198, P28): the account, the signed
 # approval, the passkey, the fixed end of the session (working on, a changed session, a second sign-in, a restart, the clock), the
-# clean-up, the server's command and the move with its way back. Then the outside readers (P409) on the same one. Everything on the runner. Read-only, nothing private.
+# clean-up, the server's command and the move with its way back. Then the outside readers (P409) and the page that asks for the passkey at once, on the same one. Everything on the runner. Read-only, nothing private.
 name: Real authentik
 on:
   workflow_dispatch:      # by hand, when the path filters below skip a commit
   push:
     branches: ['p198/**', main]
-    paths: &paths ['integrations/authentik/full-rights/**', 'integrations/authentik/outside-reader/**', 'integrations/authentik/login-claim/**', 'integrations/authentik/invite-recovery/native_recovery.py', 'deployment/stacks/identity.compose.json', '.github/workflows/full-rights-real.yml']
+    paths: &paths ['integrations/authentik/full-rights/**', 'integrations/authentik/outside-reader/**', 'integrations/authentik/login-claim/**', 'integrations/authentik/signin-page/**', 'integrations/authentik/invite-recovery/native_recovery.py', 'deployment/stacks/identity.compose.json', '.github/workflows/full-rights-real.yml']
   pull_request:
     paths: *paths
 permissions:
@@ -29,10 +29,11 @@ jobs:
           echo "::add-mask::$made_up"
           docker network create ak
           docker run -d --name db --network ak -e POSTGRES_USER=ak -e POSTGRES_DB=ak -e POSTGRES_PASSWORD="$made_up" "$(image postgresql)"
-          docker run -d --name server --network ak -e AUTHENTIK_POSTGRESQL__HOST=db -e AUTHENTIK_POSTGRESQL__USER=ak -e AUTHENTIK_POSTGRESQL__NAME=ak \
+          docker run -d --name server --network ak -p 127.0.0.1:9000:9000 -e SIGNIN_PAGE_THROWAWAY=yes -e AUTHENTIK_POSTGRESQL__HOST=db -e AUTHENTIK_POSTGRESQL__USER=ak -e AUTHENTIK_POSTGRESQL__NAME=ak \
             -e AUTHENTIK_POSTGRESQL__PASSWORD="$made_up" -e AUTHENTIK_SECRET_KEY="$made_up$made_up" \
             -e AUTHENTIK_ERROR_REPORTING__ENABLED=false -e AUTHENTIK_DISABLE_UPDATE_CHECK=true -e FULL_RIGHTS_THROWAWAY=yes -e OUTSIDE_READER_THROWAWAY=yes \
             -v "$PWD/integrations/authentik/outside-reader:/outside-reader:ro" -v "$PWD/integrations/authentik/login-claim:/login-claim:ro" \
+            -v "$PWD/integrations/authentik/signin-page:/signin-page:ro" -v "$PWD/integrations/authentik/configuration.json:/configuration.json:ro" \
             -v "$PWD/integrations/authentik/full-rights:/full-rights:ro" -v "$PWD/integrations/authentik/invite-recovery:/invite-recovery:ro" "$(image server)" server
       - name: Wait until it runs (the first start makes the database)
         run: |
@@ -58,3 +59,22 @@ jobs:
         run: |
           docker exec server ak shell -c "exec(open('/login-claim/test_native.py').read())" > claims.txt 2>&1 || true
           grep -v '^{' claims.txt; grep -q '^NATIVE_OK' claims.txt
+      - name: The passkey at once, the same guards, the way with a name, somebody else's login, the way back (P198)
+        if: ${{ !cancelled() }}
+        run: |
+          docker exec server ak shell -c "exec(open('/signin-page/test_native.py').read())" > page.txt 2>&1 || true
+          grep -v '^{"auth' page.txt | cut -c1-900; grep -q '^NATIVE_OK' page.txt
+      - name: The same page in real browsers
+        if: ${{ !cancelled() }}
+        run: |
+          docker exec server ak shell -c "FOR_BROWSER = True; exec(open('/signin-page/test_native.py').read())" > seed.txt 2>&1 || true
+          grep -q '^NATIVE_OK' seed.txt || { grep -v 'FOR_THE_PAGE' seed.txt | tail -40; exit 1; }
+          python3 -m venv ../page && ../page/bin/pip install -q --require-hashes --only-binary=:all: -r tests/browser-requirements.txt
+          ../page/bin/playwright install --with-deps chromium webkit firefox > install.txt 2>&1 || { tail -20 install.txt; exit 1; }
+          mkdir pictures && ../page/bin/python integrations/authentik/signin-page/test_page.py seed.txt pictures
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: ${{ !cancelled() }}
+        with:
+          name: signin-page
+          path: pictures
+          retention-days: 5

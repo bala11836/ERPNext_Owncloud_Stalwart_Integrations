@@ -246,6 +246,13 @@
       "not_covered": "Test Authentik covers the tool on its own login flow; production's brand and flows are named only in the private profile, so the sign-in page needs a browser check right after it runs there."
     },
     {
+      "name": "The passkey at once on the sign-in page (operator tool, P198)",
+      "paths": ["integrations/authentik/signin-page/**"],
+      "stacks": [],
+      "live": ["in the order of integrations/authentik/signin-page/README.md, 'Installing it': signin-page/signin_page.py in ak shell with the private profile (plan, apply with a receipt), the other sign-in tools again with both flows, check, then switch_on and a browser check; switch_off is the way back at once"],
+      "not_covered": "Run on a throwaway authentik of the pinned version only (.github/workflows/full-rights-real.yml). A real phone and the browser's QR window need a check by hand."
+    },
+    {
       "name": "First administrator (operator tool, P77)",
       "paths": ["integrations/authentik/first-admin/**"],
       "stacks": [],

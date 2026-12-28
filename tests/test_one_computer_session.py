@@ -526,7 +526,7 @@ class TheDeskAndTheThinClient(unittest.TestCase):
                                     ({}, {}, '/place_holder'), ({'cloud_thinclient': '0'}, {}, '/place_holder'),
                                     ({'cloud_thinclient': '1'}, {'thinclient': '0'}, '/place_holder?thinclient=0'), ({}, {'thinclient': '0'}, '/place_holder?thinclient=0')):
             asked = []
-            fake = ns(request=ns(cookies=cookies), form_dict=form, cache=ns(set_value=lambda *a, **k: None))
+            fake = ns(session=ns(user='Guest'), request=ns(cookies=cookies), form_dict=form, cache=ns(set_value=lambda *a, **k: None))
             with mock.patch.object(sso, 'frappe', fake), mock.patch.object(sso, 'redirect', lambda url: None), mock.patch.object(
                     sso, 'get_oauth2_authorize_url', lambda provider, back: asked.append(back) or 'https://sso.example.com/authorize/?state=abc'):
                 sso.start_signin()
@@ -535,9 +535,9 @@ class TheDeskAndTheThinClient(unittest.TestCase):
 
     def test_guest_asks_for_the_passkey_anew(self):
         ns = types.SimpleNamespace
-        for guest, want in ((None, {'max_age': ['600']}), ('1', {'prompt': ['login']}), ('x', {'max_age': ['600']})):
+        for guest, want in ((None, {'max_age': ['600'], 'anybody': ['1']}), ('1', {'prompt': ['login'], 'anybody': ['1']}), ('x', {'max_age': ['600'], 'anybody': ['1']})):
             kept, went = {}, []
-            fake = ns(request=ns(cookies={}), form_dict={}, cache=ns(set_value=lambda key, value, expires_in_sec: kept.__setitem__(key, value)))
+            fake = ns(session=ns(user='Guest'), request=ns(cookies={}), form_dict={}, cache=ns(set_value=lambda key, value, expires_in_sec: kept.__setitem__(key, value)))
             with mock.patch.object(sso, 'frappe', fake), mock.patch.object(sso, 'redirect', went.append), mock.patch.object(
                     sso, 'get_oauth2_authorize_url', lambda provider, back: 'https://sso.example.com/authorize/?state=abc'):
                 sso.start_signin(guest)

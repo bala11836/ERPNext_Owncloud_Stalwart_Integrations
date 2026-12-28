@@ -48,7 +48,8 @@ The profile (private; no secret):
  "desktop_gate_addresses": ["10.0.1.251"]}
 ```
 
-`login_flows` names only the ordinary sign-in flows, never a recovery or enrolment flow. On another instance than
+`login_flows` names only the ordinary sign-in flows, never a recovery or enrolment flow. With the passkey page (`../signin-page/`) that is both,
+`["cloud-passkey-login", "cloud-signin"]`, once that page's `apply` has made the second: a sign-in through a flow that is not named has no claim, and Guest keeps nothing. On another instance than
 `expect_base_url` (authentik's own `AUTHENTIK_WEB__BASE_URL`) it stops.
 
 1. Copy `login_claim.py` and the profile into the server container (`/tmp`, readable by the `authentik` user).

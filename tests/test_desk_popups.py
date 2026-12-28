@@ -162,7 +162,7 @@ class Popups(shared.Browser):
         return [f for f in page.frames if f is not page.main_frame and not f.evaluate(self.LISTEN)]
 
     def got(self, frames):
-        return [k for f in frames for k in f.evaluate('GOT') if 'Control' not in k]
+        return [k for f in frames for k in f.evaluate('GOT') if 'Control' not in k and k != 'Shift']
 
     def test_enter_held_down_never_reaches_the_opened_page(self):
         for told in (False, True):
@@ -188,12 +188,88 @@ class Popups(shared.Browser):
             self.assertEqual(self.got(frames), ['a'], 'then the page has the keyboard')
             self.assertEqual(page.evaluate("document.activeElement.tagName"), 'IFRAME')
 
+    def enter_held(self, own=shared.ERP_PAGE):
+        """The popup has opened Drive with Enter, and Enter and Ctrl are still down."""
+        page = self.desk(own=own, apps=[dict(a, url='/desk/' + a['id']) for a in wc.APPS])
+        frames = self.heard(page)
+        page.keyboard.down('Control')
+        page.keyboard.press('Backquote')
+        self.run_on(page, 300)
+        page.keyboard.down('Enter')
+        self.assertEqual(self.at(page), '#drive')
+        return page, frames
+
+    def test_a_held_enter_without_repeats_for_long_does_not_give_the_page_the_keyboard(self):
+        page, frames = self.enter_held()
+        for step in (lambda: None, lambda: page.keyboard.up('Control'), lambda: page.locator('[data-app-id=erpnext]').click()):
+            step()
+            page.clock.run_for(10000)                   # far longer than any pause between two repeats
+            page.wait_for_timeout(50)
+            page.keyboard.down('Enter')
+            self.assertEqual(self.got(frames), [])
+        page.keyboard.up('Enter')
+        self.run_on(page, 300)
+        page.keyboard.press('a')
+        self.assertEqual((self.at(page), self.got(frames)), ('#erpnext', ['a']))
+
+    def test_a_page_that_takes_the_keyboard_itself_gets_none_of_a_held_enter(self):
+        page, frames = self.enter_held(own=self.GRABS)
+        for f in frames:
+            f.evaluate("window.GRAB=setInterval(()=>{window.focus();document.getElementById('g').focus();},1);0")
+        for _ in range(40):
+            page.keyboard.down('Enter')
+            page.wait_for_timeout(5)
+        self.assertEqual(self.got(frames), [])
+        for f in frames:
+            f.evaluate("clearInterval(GRAB)")
+        page.keyboard.up('Enter')
+        page.keyboard.up('Control')
+        self.run_on(page, 300)
+        page.keyboard.press('a')
+        self.assertEqual(set(self.got(frames)), {'a'})     # this page writes each key down twice
+
+    def test_a_held_key_told_by_the_program_or_let_go_in_another_window(self):
+        page = self.desk(own=shared.ERP_PAGE, apps=[dict(a, url='/desk/' + a['id']) for a in wc.APPS])
+        frames = self.heard(page)
+        self.tell(page, 'app-next')
+        self.run_on(page, 300)
+        page.evaluate("ON.key('enter')")
+        page.keyboard.down('Enter')                     # a program that tells the key and lets the page see it too
+        self.tell(page, 'ctrl-up')
+        page.clock.run_for(10000)
+        page.keyboard.down('Enter')
+        self.assertEqual(self.got(frames), [], 'the release will be seen: only that ends it')
+        page.keyboard.up('Enter')
+        self.run_on(page, 300)
+        page.keyboard.press('a')
+        self.assertEqual(self.got(frames), ['a'])
+        page, frames = self.enter_held()                      # Enter down, off to another window, let go there, back
+        page.evaluate("dispatchEvent(new Event('blur'))")
+        page.clock.run_for(10000)
+        page.evaluate("dispatchEvent(new Event('focus'))")
+        page.keyboard.down('Enter')                     # or it is down all the same
+        page.clock.run_for(10000)
+        page.wait_for_timeout(50)
+        page.keyboard.down('Enter')
+        self.assertEqual(self.got(frames), [])
+        page.evaluate("dispatchEvent(new Event('blur'));dispatchEvent(new Event('focus'))")
+        self.run_on(page, 2000)
+        page.keyboard.press('a')
+        self.assertEqual(self.got(frames)[-1:], ['Ctrl+a'], 'the page has the keyboard again')
+
     def test_an_arrow_before_the_popup_is_drawn_and_the_cursor_afterwards(self):
         page = self.desk(own=shared.ERP_PAGE, apps=[dict(a, url='/desk/' + a['id']) for a in wc.APPS])
         frames = self.heard(page)
         page.keyboard.down('Control')
         page.keyboard.press('Backquote')
-        page.keyboard.press('ArrowLeft')            # at once: the popup is drawn 150 ms after the press
+        # The page tells the Desk of the key by a message; the Desk has the keyboard once it has read it, on a busy computer a few
+        # milliseconds later. Until then a key still goes to the page.
+        for _ in range(200):
+            if page.evaluate("document.activeElement.id") == 'ph-keys':
+                break
+            page.wait_for_timeout(2)
+        self.assertFalse(page.locator(APPS).is_visible())
+        page.keyboard.press('ArrowLeft')            # before the popup is drawn, 150 ms after the press
         self.assertEqual((self.marked(page), self.got(frames)), ('ERP', []))
         page.keyboard.press('Escape')
         page.keyboard.up('Control')
@@ -202,6 +278,55 @@ class Popups(shared.Browser):
         self.assertEqual(self.got(frames), ['b'])
         front = [f for f in frames if f.evaluate("document.hasFocus()")][0]
         self.assertEqual(front.evaluate("document.activeElement.id+document.activeElement.value"), 'fb', 'in the field, where the cursor was')
+
+    def test_an_arrow_at_once_is_for_the_popup(self):
+        page = self.desk(own=shared.ERP_PAGE, apps=[dict(a, url='/desk/' + a['id']) for a in wc.APPS])
+        frames = self.heard(page)
+        page.keyboard.down('Control')
+        page.keyboard.press('Backquote')
+        page.keyboard.press('ArrowLeft')                # at once, whoever has the keyboard by now
+        self.run_on(page, 300)
+        self.assertEqual((self.marked(page), self.got(frames)), ('ERP', []))
+
+    def early(self, page, frames, *keys):
+        """Keys in the application's page while the Desk has not read its message yet; the words that wait for the Desk."""
+        page.evaluate('HOLD=true')
+        for key in keys:
+            {'+': page.keyboard.down, '-': page.keyboard.up}.get(key[0], page.keyboard.press)(key.lstrip('+-'))
+        page.wait_for_timeout(50)
+        self.assertEqual(self.got(frames), [], keys)
+        words = page.evaluate('HELD.map(e=>e.data.key)')
+        page.evaluate('FREE()')
+        return words
+
+    def test_what_is_pressed_before_the_desk_hears_of_the_popup_never_reaches_the_page(self):
+        for keys, words, where in (
+                (('+Control', 'Backquote', 'ArrowLeft', '-Control'), ['app-next', 'left', 'ctrl-up'], '#erpnext'),
+                (('+Control', 'Backquote', 'ArrowRight', 'ArrowLeft', 'Enter', '-Control'), ['app-next', 'right', 'left', 'ctrl-up'], '#drive'),
+                (('+Control', 'Backquote', 'Escape', '-Control'), ['app-next', 'cancel', 'ctrl-up'], '#erpnext'),
+                (('+Control', 'Backquote', '-Control', 'Enter', 'Tab', 'Shift+Tab', 'ArrowDown'), ['app-next', 'ctrl-up', 'down'], '#drive')):
+            page = self.desk(own=shared.ERP_PAGE, first=self.HELD, apps=[dict(a, url='/desk/' + a['id']) for a in wc.APPS])
+            frames = self.heard(page)
+            self.assertEqual(self.early(page, frames, *keys), words)
+            self.run_on(page, 2000)
+            self.assertEqual(self.at(page), where, keys)
+            page.keyboard.press('Enter')
+            page.keyboard.press('ArrowLeft')
+            self.assertEqual(self.got(frames), ['Enter', 'ArrowLeft'], 'the page in front has every key')
+            page.context.close()
+
+    def test_no_key_stays_dead_in_a_page_when_nothing_opens(self):
+        page = self.desk(own=shared.ERP_PAGE, first=self.HELD, apps=[dict(a, url='/desk/' + a['id']) for a in wc.APPS])
+        frames = self.heard(page)
+        self.assertEqual(self.early(page, frames, 'Control+Tab', 'Enter'), ['tab-next', 'ctrl-up'])     # one page, no tabs to choose from
+        page.wait_for_timeout(50)
+        page.keyboard.press('Enter')                    # the Desk said so: at once
+        self.assertEqual(self.got(frames), ['Enter'])
+        page.evaluate('HOLD=true')
+        page.keyboard.press('Control+Tab')              # a Desk that never says anything
+        page.wait_for_timeout(1600)
+        page.keyboard.press('Enter')
+        self.assertEqual(self.got(frames), ['Enter', 'Enter'])
 
     def test_a_field_of_the_desk_keeps_the_cursor_after_a_cancel(self):
         page = self.desk()

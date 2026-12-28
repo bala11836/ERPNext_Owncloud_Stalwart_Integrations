@@ -118,7 +118,11 @@ class Tab:
 
     def step(self, data=None):
         url = f'/api/v3/flows/executor/{self.flow}/?query={quote(self.query)}'
-        answer = self.web.get(url, follow=True) if data is None else self.web.post(url, json.dumps(data), content_type='application/json', follow=True)
+        answer = self.web.get(url) if data is None else self.web.post(url, json.dumps(data), content_type='application/json')
+        for _ in range(12):             # by hand: after each step the same address again, which Django's client takes for a loop
+            if not 300 <= answer.status_code < 400:
+                break
+            answer = self.web.get(answer.headers['Location'])
         self.last = answer.json()
         return self.last
 

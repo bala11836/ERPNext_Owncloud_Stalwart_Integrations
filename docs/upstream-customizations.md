@@ -1725,7 +1725,7 @@ Made against: v16.60.0 (`1b2d7e0`). See also FRAPPE-5, -7, -8.
   Company, `holiday_list`, `from_date`), else `Company.default_holiday_list`; `Holiday` (`holiday_date`, `is_half_day`) and
   `Holiday List.to_date`. Before the first assignment its list counts, as in HRMS's `holiday_list.py`.
 - **Made against:** ERPNext v16.62.0, HRMS v16.60.2.
-- **Upgrade:** **re-check** these names. A renamed field is one line in the Error Log, and holidays count as ordinary days.
+- **Upgrade:** **re-check** these names. A renamed field is one line an hour in the Error Log, and holidays count as ordinary days.
 - **Tests:** `tests/test_thinclient_sessions.py` (`CompanyHolidays`, with stand-ins).
 
 ## India Compliance

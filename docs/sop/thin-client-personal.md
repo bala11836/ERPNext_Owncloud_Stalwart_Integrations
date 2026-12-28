@@ -39,7 +39,8 @@ this SOP must not be used to look for more.
 
 ### 2. Free time, restricted hours and short sessions
 
-1. **Personal without a time limit outside office hours:** add one row for the company, or for one site. Tick **Limit Personal
+1. **Personal without a time limit outside office hours:** add one row for the company, or for one site,
+   chosen from the list (a site must first be in **Devices** or **Sites**). Tick **Limit Personal
    to free time**, set the **Office hours** and the days under **Open all day on**. **Also on company holidays** uses the
    company's holiday list in ERPNext: enter next year's list before the old one ends. The page says when a list is missing
    or has ended; until then holidays count as ordinary days. A site with a row of its own follows only that; its row with

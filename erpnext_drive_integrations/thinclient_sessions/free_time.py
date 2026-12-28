@@ -16,12 +16,22 @@ import frappe
 from erpnext_drive_integrations.thinclient_sessions import rules
 
 ASSIGNMENT = 'Holiday List Assignment'
+UNREAD = 'p236:holidays-unread'
 
 
 def _date(value):
     if isinstance(value, datetime.datetime):
         return value.date()
     return value if isinstance(value, datetime.date) or not value else datetime.date.fromisoformat(str(value)[:10])
+
+
+def _unread():
+    """One row an hour in the Error Log: this is asked at every offer, ticket and beat."""
+    try:
+        if frappe.cache.set(frappe.cache.make_key(UNREAD), 1, nx=True, ex=3600):
+            frappe.log_error(title='P236: the company holidays for Personal could not be read', defer_insert=True)
+    except Exception:  # noqa: BLE001 - the answer matters more than the row
+        pass
 
 
 def only_company():
@@ -64,7 +74,7 @@ def _companies(devices, office):
     """{(level, name): the companies whose holidays that row needs}; '' where no company is known."""
     out, only = {}, None
     for row in office or ():
-        level, value = str(row.get('applies_to') or '').strip(), str(row.get('value') or '').strip()
+        level, value = rules.office_name(row)
         if not value or not rules.ticked(row, 'free_time_only') or not rules.ticked(row, 'holidays'):
             continue
         if level == 'Company':
@@ -90,12 +100,21 @@ def holidays(devices, office, today):
         only = only_company()
         return {**out, '': out[only]} if only in out else out
     except Exception:  # noqa: BLE001
-        frappe.log_error(title='P236: the company holidays for Personal could not be read', defer_insert=True)
+        _unread()
         return {}
 
 
 def notes(devices, office, today):
-    """What the settings page says while holidays are asked for and there are none to read."""
+    """What the settings page says while holidays are asked for and there are none to read. Never keeps the administrator
+    out of the page."""
+    try:
+        return _notes(devices, office, today)
+    except Exception:  # noqa: BLE001
+        _unread()
+        return []
+
+
+def _notes(devices, office, today):
     out = []
     for (_level, value), companies in _companies(devices, office).items():
         for company in sorted(companies):

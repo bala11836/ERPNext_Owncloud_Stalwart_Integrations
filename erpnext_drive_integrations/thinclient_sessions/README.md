@@ -73,7 +73,7 @@ Frappe's version history records who changed what and when.
 | `sites` (table: site, Offer Personal here) | none (every site on) | a site name of 1 to 80 characters, each once; on or off | Turn Personal off at a site (a weak connection, for example). |
 | `devices` (table) | none | a thin client's name (`thinclient-…`, as the Devices page shows it), a site of 1 to 80 characters, a company (optional); each thin client once | Which site and company each thin client is at. A thin client not listed has no site (on) and no company. |
 | `restricted_hours` (table: applies to, value, days, from, to) | none | Company or Site; a name; days empty (every day) or a comma list of Mon..Sun (the day a window starts); from and to both times, not equal; to before from runs overnight; several rows per company or site | During these hours Personal is not offered, except short sessions. A thin client follows its site's rows when its site has any, else its company's (the most specific wins). The thin client's own local time. |
-| `office_hours` (table: applies to, value, `free_time_only`, from, to, `mon` to `sun`, `holidays`) | none (open all day); a new row: limit off, 09:00 to 18:00, Sunday open, holidays on | Company or Site; a name, once per level; both times, not equal; to before from runs overnight | "Limit Personal to free time" (owner, 28 December 2026). While it is on, the office hours are restricted hours on every day that is not ticked under "Open all day on" and is no company holiday. See "Free time" below. |
+| `office_hours` (table: applies to, company or site, `free_time_only`, from, to, `mon` to `sun`, `holidays`) | none (open all day); a new row: limit off, 09:00 to 18:00, Sunday open, holidays on | Company or Site; a company that exists, or a site of `devices` or `sites` (the page offers only these), once each; both times, not equal; to before from runs overnight | "Limit Personal to free time" (owner, 28 December 2026). While it is on, the office hours are restricted hours on every day that is not ticked under "Open all day on" and is no company holiday. See "Free time" below. |
 | `short_sessions` | on | on or off | Short sessions during office hours, and during the older `restricted_hours`. |
 | `short_minutes` | 5 | 1 to 30 | How long a short session lasts; the thin client warns one minute before its end, then wipes it ("short-session"). |
 | `short_per_day` | 3 | 1 to 20 | Short sessions a person may open a day (the thin client's own day, on any thin client). |
@@ -322,7 +322,7 @@ stored with a blocked address. Changes to the list are in the doctype's version 
   the Company's default list. Full days count, weekly days off too; a half day is an ordinary day. A site uses the company
   of each thin client; one without a company uses the only company there is, when there is just one.
 - No list, or one that ended: ordinary days, and the settings page says so (`holiday_notes`, shown by the page's script).
-  What cannot be read never stops an answer: one line in the Error Log, ordinary days.
+  What cannot be read never stops an answer or the settings page: one line an hour in the Error Log, ordinary days.
 - The page's words are in `rules.TEXTS`, the labels in the doctype Thin Client Office Hours.
 
 ## Tests

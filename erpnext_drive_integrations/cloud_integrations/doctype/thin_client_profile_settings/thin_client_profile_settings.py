@@ -15,7 +15,7 @@ class ThinClientProfileSettings(Document):
         sites = [{'site': r.site, 'personal': r.personal} for r in self.get('sites') or []]
         restricted = [{'applies_to': r.applies_to, 'value': r.value, 'days': r.days, 'from_time': r.from_time,
                        'to_time': r.to_time} for r in self.get('restricted_hours') or []]
-        office = [{key: r.get(key) for key in ('applies_to', 'value', 'from_time', 'to_time', *rules.OFFICE_TICKS)}
+        office = [{key: r.get(key) for key in ('applies_to', 'company', 'site', 'from_time', 'to_time', *rules.OFFICE_TICKS)}
                   for r in self.get('office_hours') or []]
         try:
             rules.check(values, devices, sites, restricted, office=office,

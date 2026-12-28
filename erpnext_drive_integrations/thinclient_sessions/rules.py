@@ -180,6 +180,12 @@ def ticked(row, key):
     return OFFICE_TICKS[key] if value is None else value
 
 
+def office_name(row):
+    """(level, name) of an office-hours row: its company or its site, each chosen from what there is."""
+    level = str(row.get('applies_to') or '').strip()
+    return level, str(row.get(level.lower()) or '').strip() if level in LEVELS else ''
+
+
 def office_row(row):
     """An office-hours row as {'on', 'start', 'end', 'open', 'holidays'}. Raises SettingError (tc_bad_time)."""
     if any(row.get(key) in (None, '') for key in ('from_time', 'to_time')):
@@ -291,7 +297,7 @@ def check(values, devices=(), sites=(), restricted=(), role_exists=None, office=
         window(row.get('days'), row.get('from_time'), row.get('to_time'))
     seen = set()
     for row in office or ():
-        level, value = str(row.get('applies_to') or '').strip(), str(row.get('value') or '').strip()
+        level, value = office_name(row)
         if level not in LEVELS or not 1 <= len(value) <= VALUE_MAX:
             raise SettingError(TEXTS['name_missing'], 'tc_bad_level')
         if (level, _key(level, value)) in seen:
@@ -340,7 +346,7 @@ def clean(values, devices=(), sites=(), restricted=(), office=(), holidays=None)
         out['restricted'].setdefault((level, _key(level, value)), []).append(win)
     out['office'], out['holidays'] = {}, dict(holidays or {})
     for row in office or ():
-        level, value = str(row.get('applies_to') or '').strip(), str(row.get('value') or '').strip()
+        level, value = office_name(row)
         if level not in LEVELS or not value:
             continue
         try:

@@ -216,7 +216,7 @@ def hours(level, value, start, end, days=''):
 
 def office(level, value, start='09:00:00', end='18:00:00', **ticks):
     """A row of "For each company or site" as a new one is saved, limited to free time."""
-    return {'applies_to': level, 'value': value, 'from_time': start, 'to_time': end, 'free_time_only': 1, **ticks}
+    return {'applies_to': level, (level or 'Site').lower(): value, 'from_time': start, 'to_time': end, 'free_time_only': 1, **ticks}
 
 
 def unix(text, tz=UTC):
@@ -644,6 +644,34 @@ class FreeTime(unittest.TestCase):
         # written some other way: left out
         self.assertEqual(settings(office=[office('Site', 'X', end='')])['office'], {})
 
+    def test_the_name_belongs_to_what_the_row_applies_to(self):
+        both = {**office('Site', 'X'), 'company': 'Co A'}
+        self.assertEqual(rules.office_name(both), ('Site', 'X'))
+        self.assertEqual(rules.office_name({**both, 'applies_to': 'Company'}), ('Company', 'Co A'))
+        self.assertEqual(rules.office_name({**both, 'applies_to': 'Role'}), ('Role', ''))
+
+    @unittest.skipUnless(shutil.which('node'), 'node is not here')
+    def test_the_pages_script_offers_the_sites_there_are_and_shows_the_notes_as_text(self):
+        script = ROOT / ('erpnext_drive_integrations/cloud_integrations/doctype/thin_client_profile_settings/'
+                         'thin_client_profile_settings.js')
+        out = subprocess.run(['node', '-e', '''
+            const on = {}, said = {};
+            const frappe = {ui: {form: {on: (name, events) => { on[name] = events; }}},
+                            utils: {escape_html: (t) => t.replace(/</g, '&lt;')}};
+            new Function('frappe', require('fs').readFileSync(process.argv[1], 'utf8'))(frappe);
+            const frm = {doc: {devices: [{site: 'Head office'}, {site: 'head office '}, {}], sites: [{site: 'Branch'}],
+                               __onload: {holiday_notes: ['<b>', 'two']}},
+                         set_intro: (text) => { said.intro = text; },
+                         fields_dict: {office_hours: {grid: {update_docfield_property: (...a) => { said.sites = a; }}}}};
+            on['Thin Client Profile Settings'].refresh(frm);
+            frm.doc.devices.push({site: 'Depot'});
+            const before = said.sites;
+            on['Thin Client Device'].site(frm);
+            console.log(JSON.stringify([said.intro, before, said.sites[2]]));''', str(script)],
+            capture_output=True, text=True, check=True).stdout
+        self.assertEqual(json.loads(out), ['&lt;b><br>two', ['site', 'options', ['Branch', 'Head office']],
+                                           ['Branch', 'Depot', 'Head office']])
+
     def test_the_screen_matches_the_defaults(self):
         folder = ROOT / 'erpnext_drive_integrations/cloud_integrations/doctype'
         row = json.loads((folder / 'thin_client_office_hours/thin_client_office_hours.json').read_text())
@@ -684,8 +712,14 @@ class CompanyHolidays(unittest.TestCase):
         db = types.SimpleNamespace(
             exists=lambda doctype, name: self.hr,
             get_value=lambda doctype, name, field: self.companies.get(name) if doctype == 'Company' else self.lists.get(name))
-        self.logged = []
-        patch = mock.patch.multiple(free_time.frappe, get_all=get_all, db=db, log_error=lambda **kw: self.logged.append(kw))
+        self.logged, marks = [], []
+
+        def mark(key, value, nx, ex):
+            marks.append(key)
+            return marks.count(key) == 1 or None
+        patch = mock.patch.multiple(free_time.frappe, create=True, get_all=get_all, db=db,
+                                    log_error=lambda **kw: self.logged.append(kw),
+                                    cache=types.SimpleNamespace(make_key=lambda key: key, set=mark))
         patch.start()
         self.addCleanup(patch.stop)
 
@@ -730,10 +764,16 @@ class CompanyHolidays(unittest.TestCase):
         self.assertEqual(self.read(row), {'Co A': {'2026-12-29'}, '': {'2026-12-29'}}, 'the only company there is')
         self.assertEqual(self.notes(row), [])
 
-    def test_a_failure_never_stops_an_answer(self):
+    def test_a_failure_never_stops_an_answer_or_the_settings_page_and_is_logged_once_an_hour(self):
         with mock.patch.object(free_time.frappe, 'get_all', side_effect=RuntimeError):
             self.assertEqual(self.read(office('Company', 'Co A')), {})
+            self.assertEqual(self.read(office('Company', 'Co A')), {})
+        with mock.patch.object(free_time.frappe.db, 'get_value', side_effect=RuntimeError):
+            self.assertEqual(self.notes(office('Company', 'Co A')), [])
         self.assertEqual(len(self.logged), 1)
+        free_time.frappe.cache.set = mock.Mock(side_effect=RuntimeError)
+        with mock.patch.object(free_time.frappe, 'get_all', side_effect=RuntimeError):
+            self.assertEqual(self.read(office('Company', 'Co A')), {}, 'nor without the cache')
 
 
 # ---------- the calls, end to end on a small Frappe ----------

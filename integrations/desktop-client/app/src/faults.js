@@ -226,6 +226,27 @@ class Faults {
   }
 }
 
+// The frames of a page by their process: [{id, pid, main (the page's own frame is in it), part, frame (the one to ask), nodes (their numbers)}]. Several frames can share one;
+// the most telling gives the name: the editor, else Chat, else the page itself. An address is only looked at. A frame that goes while we look is left out.
+function processes(frames, { part, chat, alive }) {
+  const found = new Map(), RANK = { editor: 2, chat: 1 };
+  frames.forEach((f, at) => {
+    try {
+      const id = f.processId, pid = f.osProcessId, node = f.frameTreeNodeId;
+      if ((at && f.visibilityState === 'hidden') || !alive(pid)) return;
+      const own = !at || part !== 'desk' ? part : /\/web-apps\/apps\//.test(f.url) ? 'editor' : chat && f.origin === chat ? 'chat' : part;
+      const p = found.get(id) || { id, pid, main: false, part: own, frame: f, nodes: [] };
+      if ((RANK[own] || 0) > (RANK[p.part] || 0)) p.part = own;
+      p.main ||= !at;
+      p.nodes.push(node);
+      found.set(id, p);
+    } catch { /* it has just gone */ }
+  });
+  return [...found.values()];
+}
+// Whether one of these frames still stands in the page without a process that runs. A frame that went elsewhere has another one, one that was closed is not there.
+const stands = (frames, nodes, alive) => frames.some(f => { try { return nodes.includes(f.frameTreeNodeId) && !alive(f.osProcessId); } catch { return false; } });
+
 // Whether the pages in front still answer. The engine says it of no page that its developer interface is attached to (files.js: the Desk, the websites, full
 // rights), so the main process asks itself: every 5 seconds the smallest question, one for each process of a page in front. Nothing that is hidden is asked.
 // A page behind an open box of Windows (a message, print, a file picker) cannot answer and is not hung; our window takes no click then. When somebody clicks in
@@ -233,7 +254,7 @@ class Faults {
 class Hangs {
   static EVERY = 5000; static HUNG = 15000; static BOX = 5 * MINUTE;
   #pages = new Map(); #ticked = -Infinity; #box = null; #boxTold = false;
-  // pages() -> [{key, part, ask() -> Promise}]; boxed() -> whether a box is open; hung(part), back(), box(open), waits(part)
+  // pages() -> [{key, part, ask() -> Promise, ended() -> whether its process has ended while it still stands in the page}]; ended(part); boxed() -> whether a box is open; hung(part), back(), box(open), waits(part)
   constructor(app) { this.app = app; }
   tick(now) {
     if (now - this.#ticked < Hangs.EVERY) return;
@@ -241,18 +262,22 @@ class Hangs {
     this.#ticked = now;
     if (boxed !== (this.#box !== null)) { this.#box = boxed ? now : null; this.#boxTold = false; this.app.box(boxed); }
     const there = new Map(this.app.pages().map(p => [p.key, p]));
-    for (const key of this.#pages.keys()) if (!there.has(key)) this.#pages.delete(key);
+    for (const [key, mine] of this.#pages) {
+      const ended = mine.ended();
+      if (ended) this.app.ended(mine.part);
+      if (ended || !there.has(key)) { this.#pages.delete(key); there.delete(key); }
+    }
     for (const [key, page] of there) {
       let mine = this.#pages.get(key);
       if (!mine) this.#pages.set(key, mine = { waits: false, from: now, asked: -Infinity, told: false });
-      mine.part = page.part;
+      Object.assign(mine, { part: page.part, ended: page.ended });
       if (!mine.waits || stood || boxed) mine.from = now;
       if (mine.waits && !mine.told && now - mine.from >= Hangs.HUNG) { mine.told = true; this.app.hung(mine.part); }
       if (mine.told && now - mine.asked < MINUTE) continue;      // it hangs: its questions would only pile up
       mine.waits = true;
       mine.asked = now;
       const answered = () => { if (this.#pages.get(key) !== mine) return; mine.waits = false; if (mine.told) { mine.told = false; this.app.back(); } };
-      page.ask().then(answered, answered);      // a no is an answer too: that document has gone
+      Promise.resolve().then(page.ask).then(answered, answered);      // a no is an answer too: that document has gone
     }
   }
   // Somebody clicked in our window while a box is open.
@@ -263,4 +288,4 @@ class Hangs {
   }
 }
 
-module.exports = { Faults, Hangs, eventOf, eventsOf, CODES };
+module.exports = { Faults, Hangs, processes, stands, eventOf, eventsOf, CODES };

@@ -1,7 +1,7 @@
 // Fault reports (src/faults.js): what sets one off, what is in it, what never is, and how it is sent. Written with AI assistance (Claude).
 'use strict';
 const test = require('node:test'), assert = require('node:assert/strict'), fs = require('node:fs'), os = require('node:os'), path = require('node:path'), crypto = require('node:crypto');
-const { Faults, Hangs, eventOf, eventsOf, CODES } = require('../../src/faults.js');
+const { Faults, Hangs, processes, stands, eventOf, eventsOf, CODES } = require('../../src/faults.js');
 const win = require('../../src/win.js');
 const EVENTS = JSON.parse(fs.readFileSync(path.join(__dirname, '../../../../../erpnext_drive_integrations/fault_logs/events.json'), 'utf8')).events;
 const T0 = Date.parse('2026-12-28T15:00:00Z'), MIN = 60000;
@@ -196,11 +196,11 @@ test('the program itself stood still: told when it goes on, not after a sleep or
 
 function hangs(pages) {
   const said = [], clock = { up: 1000000 }, state = { boxed: false, pages };
-  const h = new Hangs({ pages: () => state.pages, boxed: () => state.boxed, hung: p => said.push('hung ' + p), back: () => said.push('back'), box: open => said.push(open ? 'box' : 'no box'), waits: p => said.push('waits ' + p) });
+  const h = new Hangs({ ended: p => said.push('ended ' + p), pages: () => state.pages, boxed: () => state.boxed, hung: p => said.push('hung ' + p), back: () => said.push('back'), box: open => said.push(open ? 'box' : 'no box'), waits: p => said.push('waits ' + p) });
   const goes = async seconds => { for (let i = 0; i < seconds; i++) { clock.up += 1000; h.tick(clock.up); await null; await null; } };
   return { h, said, clock, state, goes };
 }
-const page = (key, part) => { const p = { key, part, asked: 0, answers: true, open: [] }; p.ask = () => { p.asked++; return p.answers ? Promise.resolve(0) : new Promise(done => p.open.push(done)); }; return p; };
+const page = (key, part) => { const p = { key, part, asked: 0, answers: true, open: [], ended: () => false }; p.ask = () => { p.asked++; return p.answers ? Promise.resolve(0) : new Promise(done => p.open.push(done)); }; return p; };
 
 test('the pages in front are asked every 5 seconds; one that is silent for 15 is told once', async () => {
   const desk = page('1 1', 'desk'), editor = page('1 2', 'editor'), { said, state, goes } = hangs([desk, editor]);
@@ -234,6 +234,39 @@ test('after a sleep, and behind a box, a page is not told as hung', async () => 
   assert.deepEqual(said, ['box', 'waits desk', 'no box']);
   await goes(20);
   assert.deepEqual(said.slice(3), ['hung desk']);        // the box has gone and it is still silent
+});
+
+test('the most telling frame names a process, and one that has just gone stops nothing', () => {
+  const frame = (processId, url, more) => ({ processId, osProcessId: processId * 10, frameTreeNodeId: url.length, url, origin: new URL(url).origin, visibilityState: 'visible', ...more });
+  const gone = { get processId() { throw new Error('disposed'); } }, chat = 'https://chat.example.com', ask = { part: 'desk', chat, alive: () => true };
+  const desk = frame(1, 'https://desk.example.com/app'), drive = frame(2, 'https://drive.example.com/files'), wrap = frame(2, 'https://office.example.com/hosting/wopi/word'), editor = frame(2, 'https://office.example.com/web-apps/apps/documenteditor/main/');
+  const parts = (frames, more) => processes(frames, { ...ask, ...more }).map(p => `${p.id} ${p.part}${p.main ? ' main' : ''}`);
+  assert.deepEqual(parts([desk, drive, wrap, editor, frame(3, chat + '/room')]), ['1 desk main', '2 editor', '3 chat']);
+  assert.deepEqual(parts([desk, gone, drive, gone, editor]), ['1 desk main', '2 editor']);
+  assert.deepEqual(parts([desk, { ...editor, visibilityState: 'hidden' }]), ['1 desk main']);
+  assert.deepEqual(parts([desk, editor], { alive: pid => pid !== 20 }), ['1 desk main']);
+  assert.deepEqual(parts([desk, editor], { part: 'browser' }), ['1 browser main', '2 browser']);      // a website cannot name itself the editor
+  const dead = pid => pid !== 20, nodes = [editor.frameTreeNodeId];
+  assert.equal(stands([desk, gone, editor], nodes, dead), true);
+  assert.equal(stands([desk, { ...editor, osProcessId: 70 }], nodes, dead), false);      // it went elsewhere
+  assert.equal(stands([desk], nodes, dead), false);                                       // it was closed
+});
+
+test('a frame whose process ended is told once', async () => {
+  const desk = page('1 1', 'desk'), editor = page('1 2', 'editor'), { said, state, goes } = hangs([desk, editor]);
+  await goes(6); editor.ended = () => true; await goes(6);
+  state.pages = [desk]; await goes(60);
+  assert.deepEqual(said, ['ended editor']);
+  desk.ask = () => { throw new Error('at once'); };
+  await goes(30);
+  assert.deepEqual(said, ['ended editor']);
+});
+
+test('a process that has ended is known as such', async () => {
+  const child = require('node:child_process').spawn(process.execPath, ['-e', 'setInterval(() => {}, 1000)']);
+  assert.deepEqual([win.alive(process.pid), win.alive(child.pid), win.alive(0), win.alive(undefined)], [true, true, false, false]);
+  await new Promise(done => { child.on('exit', done); child.kill(); });
+  assert.equal(win.alive(child.pid), false);
 });
 
 test('a box behind which every page answers is no fault', async () => {

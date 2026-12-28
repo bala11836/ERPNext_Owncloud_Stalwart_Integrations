@@ -93,4 +93,10 @@ function clearLeft(data, log = () => {}) {
   return fs.existsSync(kept);
 }
 
-module.exports = { markOut, markIn, marked, clearLeft, up, cleanEnv, Log, lastOf, readWhole, writeWhole, emptyFolder, runQuietly, bluetooth, lock, today };
+// Whether a process of ours still runs; signal 0 only asks.
+function alive(pid) {
+  if (!(pid > 0)) return false;
+  try { process.kill(pid, 0); return true; } catch (e) { return e.code !== 'ESRCH'; }
+}
+
+module.exports = { alive, markOut, markIn, marked, clearLeft, up, cleanEnv, Log, lastOf, readWhole, writeWhole, emptyFolder, runQuietly, bluetooth, lock, today };

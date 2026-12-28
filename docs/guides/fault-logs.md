@@ -100,7 +100,7 @@ of the reporting itself is never reported. 120 calls a minute for each address.
 - `www/pc_faults.*`: the page behind "Show log", `/pc-faults?problem=THIN-5`, for administrators.
 - Windows client: `integrations/desktop-client/app/src/faults.js`; its node signs (`renewal.go`, `fault`): only the text of section 3, only for its own site, only
   when its own app asks. The main process asks each page in front every 5 seconds whether it answers; 15 seconds without an answer is a hang
-  (`Hangs`). The engine's own notice does not come for these pages, because its developer interface is attached to them (`files.js`). A new line in the client's log needs a row in `CODES` to be told apart; until then it is "something else".
+  (`Hangs`). It also sees when the process of a frame, such as the editor's, has ended. Drive, Mail and Documents are named "The Desk" there: their frames have no mark of their own. The engine's own notice does not come for these pages, because its developer interface is attached to them (`files.js`). A new line in the client's log needs a row in `CODES` to be told apart; until then it is "something else".
 
 | Setting (Phone App Settings) | Default | Range |
 |:--|:--|:--|
@@ -125,7 +125,9 @@ The switch is `cloud_features.fault_logs` in the site configuration (on unless i
   list with made-up numbers in them. A signed-in person with a ticket can do the same, without the sentences, in the name of an approved thin client.
 - **A page behind an open box** (a message, print, a file picker) cannot answer. That is no hang. `box_waits` is sent when a box has been open for 5 minutes and somebody then
   clicks in the window behind it, as with a box that is out of sight. Keys go to the box itself and are not counted.
-- **A page that is not in front** is not asked whether it answers. It is reported once it is in front.
+- **A page that is not in front** is not asked whether it answers. A page that hangs is not reported when the person leaves it within 15 to 20 seconds; it is once it stays in front
+  for that long.
+- **Two boxes right after each other** count as one, so the five minutes run on from the first.
 - **A technical line that is not on the list** does not come. A new driver or browser version may word a sentence anew; then it is missing until it is added to `tech.py`, on both sides.
 - **While 20 new serious problems a day** have been opened by several PCs together, a new one waits. "Too many reports" tells it.
 - **A PC that was never approved** cannot tell that it does not start. It asks for its approval, and that is seen.

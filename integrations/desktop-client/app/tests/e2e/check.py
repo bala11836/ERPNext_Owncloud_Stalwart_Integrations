@@ -1143,6 +1143,30 @@ def support_leaves(wc):
     kinds = lambda: main.run(f"{kept}.map(r => r.kind + ' ' + r.part)") or []
     check("a crash and a page that hangs wait to be reported", {"page_crashed desk", "page_hung desk"} <= set(kinds()), kinds())
 
+    # The editor: a frame of the Desk, in one process with another frame that stands before it. First it hangs, then its process ends.
+    editor = "web-apps/apps/doc"
+    desk(f"const f = document.createElement('iframe'); f.src = 'https://app.example.com/{editor}'; f.style = 'position:fixed;left:450px;top:200px;width:300px;height:200px'; document.body.append(f); 0")
+    check("the editor's page is there", until(lambda: sites.run(editor, "1 + 1", 5) == 2, 30))
+    frames = lambda: main.run("""it.desk.webContents.mainFrame.framesInSubtree.map(f => { try { return [f.url, f.processId, f.osProcessId, f.frameTreeNodeId, f.visibilityState]; } catch (e) { return String(e); } })""")
+    time.sleep(7)
+    sites.run(editor, "setTimeout(() => { const end = Date.now() + 32000; while (Date.now() < end); }, 100); 0")
+    check("an editor that hangs is told as the editor", until(lambda: "page_hung editor" in kinds(), 35), (kinds(), frames()))
+    check("it answers again", until(lambda: sites.run(editor, "1 + 1", 5) == 2, 40))
+    time.sleep(7)
+    main.run("(() => { process.kill(it.desk.webContents.mainFrame.framesInSubtree.find(f => f.url.includes('/web-apps/')).osProcessId) })()")
+    check("an editor whose process ended is told too", until(lambda: "page_crashed editor" in kinds(), 20), (kinds(), frames(), log()[-300:]))
+    desk_again()
+
+    # A print window stops the page that asked for it.
+    slow = log().count("page: slow to answer")
+    desk("setTimeout(() => print(), 100); 0")
+    if check("the Desk prints: Windows' print window is open", until(print_window, 40), [(win.class_of(h), win.text_of(h)) for h in win.windows()]):
+        time.sleep(25)
+        check("the page behind it is not told as hung either", log().count("page: slow to answer") == slow and print_window(), (main.run("it.window.isEnabled()"), log()[-300:]))
+        for h in print_window():
+            win.user32.PostMessageW(h, 0x10, 0, 0)
+        check("the print window goes, and the Desk goes on", until(lambda: not print_window(), 10) and until(lambda: desk("1 + 1") == 2, 20), log()[-300:])
+
     # A page behind an open box is not hung. A box that nobody sees is told once somebody clicks in the window behind it.
     slow, others = log().count("page: slow to answer"), win.windows()
     desk("setTimeout(() => alert('Waits'), 100); 0")

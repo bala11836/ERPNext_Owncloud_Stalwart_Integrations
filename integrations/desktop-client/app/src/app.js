@@ -9,7 +9,7 @@ const core = require('./core.js');
 const colours = require('./colours.js');
 const { isFileAnswer } = require('./web.js');
 const { Files, again } = require('./files.js');
-const { Hangs } = require('./faults.js');
+const { Hangs, processes, stands } = require('./faults.js');
 const { Node } = require('./node.js');
 const { Outside } = require('./outside.js');
 const { Rights } = require('./rights.js');
@@ -63,8 +63,8 @@ class App {
     this.covers = { seq: 0, desk: null, place: '', waiting: new Map() };
     this.deskTop = 0;
     this.watch = new core.DeskWatch();
-    this.hangs = new Hangs({ pages: () => this.asked(), boxed: () => !this.window.isEnabled(), box: open => this.boxOpen(open), hung: part => { this.log('page: slow to answer'); this.faults.slow(part); },
-      back: () => this.log('page: answers again'), waits: part => this.faults.happened('box_waits', part) });
+    this.hangs = new Hangs({ pages: () => this.pagesInFront(), boxed: () => !this.window.isEnabled(), box: open => this.boxOpen(open), hung: part => { this.log('page: slow to answer'); this.faults.slow(part); },
+      ended: part => { this.log('page: ended by itself, one of its frames'); this.faults.gone(part, ''); }, back: () => this.log('page: answers again'), waits: part => this.faults.happened('box_waits', part) });
     this.block = new core.CopyBlock();
     this.blocked = true;      // no program may copy our window from the screen; see copies()
     this.copiesAt = Infinity;
@@ -102,24 +102,20 @@ class App {
     return Object.values(this.slots).some(s => view(s.view)) ? 'program' : 'browser';
   }
 
-  // The pages in front, for the question whether they still answer: one frame of each process. The editor is a frame of the Desk with a process of its own.
-  asked() {
+  // The pages in front, for the question whether they still answer: one for each process of their frames.
+  pagesInFront() {
     const w = this.window;
     if (!w.isVisible() || w.isMinimized()) return [];
     const site = this.siteShown && this.deskInFront() && this.outside ? this.rights.front || this.outside.front : null, all = [];
     for (const view of [this.veiled ? null : this.desk, site]) {
       if (!lives(view) || view.webContents.isCrashed()) continue;
-      const wc = view.webContents, part = this.partOf(wc);
+      const wc = view.webContents, part = this.partOf(wc), frames = () => { try { return wc.mainFrame.framesInSubtree; } catch { return []; } };      // the page itself may go meanwhile
       if (!part) continue;
-      try {
-        const seen = new Set();
-        for (const f of wc.mainFrame.framesInSubtree) {
-          if (seen.has(f.processId) || (f !== wc.mainFrame && f.visibilityState === 'hidden')) continue;
-          seen.add(f.processId);
-          const own = f === wc.mainFrame || part !== 'desk' ? part : /\/web-apps\/apps\//.test(f.url) ? 'editor' : this.config.chat_site && f.origin === this.config.chat_site ? 'chat' : part;
-          all.push({ key: `${wc.id} ${f.processId}`, part: own, ask: () => f.executeJavaScript('0') });
-        }
-      } catch { /* a frame went away while we looked */ }
+      for (const p of processes(frames(), { part, chat: this.config.chat_site, alive: win.alive })) {
+        all.push({ key: `${wc.id} ${p.id}`, part: p.part, ask: () => p.frame.executeJavaScript('0'),
+          // The engine tells us of the end of a page's own process only (render-process-gone), not of a frame's.
+          ended: () => !p.main && !win.alive(p.pid) && lives(view) && !wc.isCrashed() && stands(frames(), p.nodes, win.alive) });
+      }
     }
     return all;
   }

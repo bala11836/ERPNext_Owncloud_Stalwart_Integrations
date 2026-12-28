@@ -580,3 +580,12 @@ test('the name on the screen has no mail address in it', () => {
   const at = new Date(2026, 11, 28, 11, 38).getTime(), end = ' \u00b7 28 Dec 2026 \u00b7 11:38';
   same(['A. Person (a.person@example.com)', 'A. Person (Accounts)', 'A. Person', '(a@example.com)'].map(n => c.nameText(n, at)), ['A. Person' + end, 'A. Person (Accounts)' + end, 'A. Person' + end, '(a@example.com)' + end]);
 });
+
+test('no value of a class takes the name of one of its methods', () => {
+  for (const file of ['app.js', 'files.js', 'node.js', 'outside.js', 'rights.js']) {      // one class in each
+    const text = fs.readFileSync(path.join(__dirname, '../../src', file), 'utf8');
+    const methods = new Set([...text.matchAll(/^  (?:async )?([A-Za-z_]\w*)\([^\n]*\) \{/gm)].map(m => m[1])), values = new Set([...text.matchAll(/\bthis\.(\w+) = /g)].map(m => m[1]));
+    yes(methods.size > 1, file);
+    same([...values].filter(v => methods.has(v)), [], file);
+  }
+});

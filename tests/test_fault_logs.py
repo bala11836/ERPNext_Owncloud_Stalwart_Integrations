@@ -274,6 +274,23 @@ class TheForm(Base):
         self.at = NOW.replace(hour=23)
         self.assertEqual([self.send(3)[1] for _ in range(7)][-1], 429)
 
+    def test_one_pc_cannot_flood_the_administrators(self):
+        said = []
+        for n in range(8):          # a made-up version each time would be a new problem each time
+            self.at = NOW.replace(hour=1 + 2 * n)
+            said.append(self.send(kind='screen_frozen', part='screen', again=9999, version=f'9.{n}')[0])
+        self.assertEqual(said, ['ok'] * 5 + ['too_many'] * 3)
+        self.assertEqual((len(self.problems()), len(self.reports()), len(self.mails)), (5, 5, 5))
+        self.at = NOW.replace(hour=20)
+        self.assertEqual(self.send(kind='screen_frozen', part='screen', version='9.0')[0], 'ok')      # an open one goes on counting, without a mail
+        self.assertEqual((self.problems()[0]['repeat_count'], len(self.mails)), (2, 5))
+
+    def test_all_pcs_together_neither(self):
+        for n in range(5, 10):
+            self.add_windows(n)
+        said = [self.send(pc, version=f'{pc}.{n}')[0] for pc in range(1, 10) for n in range(3)]
+        self.assertEqual((said.count('ok'), len(self.problems())), (20, 20))
+
     def test_a_server_that_cannot_write_says_so_and_keeps_nothing_half(self):
         self.service.told = lambda *_: 1 / 0
         self.assertEqual(self.send(), ('not_available', 503))
@@ -481,7 +498,10 @@ class WhatTheAdministratorsRead(Base):
         self.assertTrue(set(self.rules.SERIOUS) <= set(self.rules.KINDS))
         for code, (words, cause) in self.rules.EVENTS.items():
             self.assertRegex(code, r'^[a-z_]{1,40}$')
-            self.assertTrue(words and words[0].isupper() and type(cause) is bool, code)
+            self.assertTrue(words and self.words.said(code)[0].isupper() and type(cause) is bool, code)
+        self.assertEqual((self.words.said('personal_started', True), self.words.said('usb_plugged', True)), ('Personal was opened', 'something was plugged in'))
+        for file in ('events.json', 'words.py'):        # the name of that browser stands in one place
+            self.assertEqual((ROOT / APP / 'fault_logs' / file).read_text(encoding='utf-8').count('Personal'), int(file == 'words.py'))
 
 
 if __name__ == '__main__':

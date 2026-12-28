@@ -12,9 +12,10 @@ KINDS = {'screen_frozen': 'Screen froze', 'page_hung': '{part} stopped answering
          'helper_crashed': 'A helper program ended by itself', 'out_of_memory': 'Memory ran out', 'start_failed': 'Did not start',
          'sign_in_failed': 'Sign-in did not work', 'update_failed': 'Update did not work', 'network_drops': 'Network dropped again and again'}
 ON = {'thin': ('thin client', 'thin clients'), 'windows': ('Windows PC', 'Windows PCs')}
-MODES = {'work': 'Work', 'personal': 'Personal', 'none': 'Nobody signed in, or not known'}
+GUEST = 'Personal'           # the name of the browser that is not for work; it may become "Guest": change it here only
+MODES = {'work': 'Work', 'personal': GUEST, 'none': 'Nobody signed in, or not known'}
 SHOW, TITLE, EMPTY = 'Show log', 'Log', 'The log was deleted.'
-ONLY = 'Personal: only that it hung is reported.'
+ONLY = f'{GUEST}: only that it hung is reported.'
 MEMORY = '{free} of {total} MB memory free'
 AGAIN = '{count} more times'
 
@@ -35,10 +36,15 @@ def detail(first, last, version, before):
         times = f'First {times}, last ' + (f'{last:%H:%M}' if first.date() == last.date() else f'{_day(last)} {last:%H:%M}')
     text = f'{times}. Version {version}.'
     if before:
-        happened = ' and '.join(rules.EVENTS[code][0][0].lower() + rules.EVENTS[code][0][1:] for code in before)
+        happened = ' and '.join(said(code, True) for code in before)
         text += f' Just before each time: {happened}.'
     return text
 
 
+def said(code, inside=False):
+    text = rules.EVENTS[code][0]
+    return (text[0].lower() + text[1:] if inside and text[0] != '{' else text).format(guest=GUEST)
+
+
 def event(entry):
-    return rules.EVENTS[entry['e']][0] + (f" ({entry['n']})" if 'n' in entry else '')
+    return said(entry['e']) + (f" ({entry['n']})" if 'n' in entry else '')

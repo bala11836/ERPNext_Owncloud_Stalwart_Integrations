@@ -75,7 +75,8 @@ Inside `report`; a field that is not listed refuses it:
 | 503 `not_available`, any other answer, no network | keeps it; tries after 1, 5 and 15 minutes, then each hour |
 
 **Limits.** On the PC: the same kind and part once in 10 minutes, 6 reports an hour, 20 kept, 7 days. A fault of the reporting itself is never reported. In the ERP: 6 an hour and
-30 a day for each PC, 120 calls a minute for each address.
+30 a day for each PC, 120 calls a minute for each address. New problems: 5 a day from one PC, 20 a day from all thin clients and 20 from all Windows clients; what comes on top
+waits on the PC (`too_many`), while an open problem goes on counting. A mail goes out once for each problem.
 
 ## 4. Code
 
@@ -106,7 +107,7 @@ The switch is `cloud_features.fault_logs` in the site configuration (on unless i
 
 ## 6. Ways around it, and what is not covered
 
-- **A stolen PC or a program on a PC** with that PC's key can send made-up reports: codes and numbers only, 30 a day, under that PC's own name.
+- **A stolen PC or a program on a PC** with that PC's key can send made-up reports: codes and numbers only, 30 a day and 5 new problems, under that PC's own name.
 - **A technical line** is judged by where it comes from and by its marks. A driver's line that held a plain word of a person, without any mark, would pass. None is known.
 - **A PC that was never approved** cannot tell that it does not start. It asks for its approval, and that is seen.
 - **A Windows client whose own program hangs for good** tells it at its next start, as "closed by itself". One that a person ends in the task manager looks the same.

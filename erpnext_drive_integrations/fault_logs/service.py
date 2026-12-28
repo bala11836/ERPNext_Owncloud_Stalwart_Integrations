@@ -68,15 +68,20 @@ def sender(found, report, key=None, signature=None, ticket=None):
     return name
 
 
+def _over(what, span, seconds, most):
+    key = frappe.cache.make_key(f'{COUNT}{what}:{_now():{span}}')
+    count = frappe.cache.incr(key)
+    if count == 1:
+        frappe.cache.expire(key, seconds)
+    return count > most
+
+
 def _too_many(client, name):
-    for span, seconds, most in ((f'{_now():%Y%m%d%H}', 3700, rules.PER_HOUR), (f'{_now():%Y%m%d}', 90000, rules.PER_DAY)):
-        key = frappe.cache.make_key(f'{COUNT}{client}:{name}:{span}')
-        count = frappe.cache.incr(key)
-        if count == 1:
-            frappe.cache.expire(key, seconds)
-        if count > most:
-            return True
-    return False
+    return _over(f'{client}:{name}', '%Y%m%d%H', 3700, rules.PER_HOUR) or _over(f'{client}:{name}', '%Y%m%d', 90000, rules.PER_DAY)
+
+
+def _may_open(client, name):
+    return not (_over(f'new:{client}:{name}', '%Y%m%d', 90000, rules.NEW_OF_PC) or _over(f'new:{client}', '%Y%m%d', 90000, rules.NEW_OF_ALL))
 
 
 # ---------- keeping one ----------
@@ -100,8 +105,10 @@ def receive(report, key=None, signature=None, ticket=None):
     def tell(number):
         frappe.get_doc({**row, 'problem': number}).insert(ignore_permissions=True)
         return told(number, now)
-    if not problems.raise_fault(APPLICATION[kept['client']], kept['kind'], f"{kept['part']}:{kept['version']}", tell, PAGE):
-        raise rules.Refused('not_available')
+    number = problems.raise_fault(APPLICATION[kept['client']], kept['kind'], f"{kept['part']}:{kept['version']}", tell, PAGE,
+                                  lambda: _may_open(kept['client'], name))
+    if not number:
+        raise rules.Refused('not_available' if number is None else 'too_many')
     return {'ok': True}
 
 

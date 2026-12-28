@@ -19,6 +19,7 @@ REPORT_MOST = 32 * 1024
 DAYS_MOST = 7                # older than this it says nothing about today
 EVENTS_MOST, BEFORE_SECONDS = 200, 600
 PER_HOUR, PER_DAY = 6, 30    # of one PC
+NEW_OF_PC, NEW_OF_ALL = 5, 20      # new problems a day: of one PC, and of all PCs of one kind of client. So nobody floods the administrators.
 CLIENTS = ('thin', 'windows')
 KINDS = ('screen_frozen', 'page_hung', 'page_crashed', 'program_crashed', 'graphics_crashed', 'helper_crashed', 'out_of_memory',
          'start_failed', 'sign_in_failed', 'update_failed', 'network_drops')

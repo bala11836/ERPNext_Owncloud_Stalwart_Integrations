@@ -103,12 +103,14 @@ def raise_problem(application, what, code, person, title, about=None):
         return None
 
 
-def _write_fault(application, what, code, tell, page):
+def _write_fault(application, what, code, tell, page, may_open):
     series, now = SERIES.format(application), _now()
     fault = f'{application}:{what}:{code}'
     _hold(series)
     row = frappe.db.get_value(api.DOCTYPE, {'fault': fault, 'status': 'Open'}, ['name', 'problem', 'repeat_count', 'mailed_state'],
                               as_dict=True, for_update=True)
+    if not row and not may_open():
+        return ''
     earlier = [] if row else frappe.get_all(api.DOCTYPE, filters={'fault': fault}, pluck='problem', order_by='resolved_at desc', limit=1)
     number = row['problem'] if row else f'{application}-{_next(series)}'
     said = tell(number)
@@ -129,10 +131,11 @@ def _write_fault(application, what, code, tell, page):
     return number
 
 
-def raise_fault(application, what, code, tell, page):
+def raise_fault(application, what, code, tell, page, may_open=lambda: True):
     """A fault that PCs report by themselves (fault_logs): one open number for each kind, as `raise_problem`, but nobody is told when it is
     solved. `tell(number)`, under the series' lock, keeps the report and answers {title, detail, severity}; a problem that turns critical is mailed
-    once. `page` + the number is where its log stands. None when nothing could be written; then nothing of the report was kept either."""
+    once. `page` + the number is where its log stands. A fault without an open number
+    gets one only when `may_open()` says so, else ''. None when nothing could be written; then nothing of the report was kept either."""
     if application not in APPLICATIONS:
         raise ValueError('no such application')
     try:
@@ -143,7 +146,7 @@ def raise_fault(application, what, code, tell, page):
         frappe.log_error(title='A fault of a PC could not be kept', message=type(error).__name__)
         return None
     try:
-        return _write_fault(application, what, code, tell, page)
+        return _write_fault(application, what, code, tell, page, may_open)
     except Exception as error:  # noqa: BLE001 - the PC sends it again
         try:
             frappe.db.rollback(save_point='pc_fault')

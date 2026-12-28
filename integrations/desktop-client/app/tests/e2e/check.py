@@ -293,6 +293,8 @@ def keys(wc):
             check(f"{where}: {combo} does nothing", got == ([], [], []) and not wc.away(), (got, wc.away()))
         time.sleep(1)
         check(f"{where}: nothing loaded again, no window more, none away", loads() == before and len(win.windows(wc.process.pid)) == 1 and not wc.away(), (before, loads()))
+        got = typed("alt+grave")      # does Windows leave it to the window?
+        check(f"{where}: Alt and the key above Tab is heard, by that page only", (got[1] if where == "the Desk" else got[2]) == ["alt+`"] and not got[0], got)
         for combo in ("ctrl+pagedown", "ctrl+pageup", "alt+pagedown", "alt+pageup", "ctrl+t", "ctrl+w", "ctrl+s", "ctrl+c", "a"):
             got = typed(combo)
             mine, other = (got[1], got[2]) if where == "the Desk" else (got[2], got[1])

@@ -1221,7 +1221,7 @@ class App {
     }
     if (input.type !== 'keyDown') return;
     this.escape(wc, input);
-    if (input.key === 'Control' ? !input.isAutoRepeat : !k.ctrl && !core.KeyHold.passes(input.key)) this.switched('ctrl-up');      // it was let go where nobody heard it
+    if ((input.key === 'Control' ? !input.isAutoRepeat : !k.ctrl && !core.KeyHold.passes(input.key)) && this.switched('ctrl-up')) this.regain(200);      // it was let go where nobody heard it
     const word = this.switching.word(input.key);
     if (word && !k.alt) {
       e.preventDefault();

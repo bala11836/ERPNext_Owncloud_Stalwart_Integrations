@@ -225,10 +225,10 @@ def first_start():
 def bridge(wc):
     said = desk("[desktopClient.version, Object.isFrozen(desktopClient), Object.keys(desktopClient).sort().join()]")
     # The answer itself, and how often the Desk loaded: a second question would hide what the first one met.
-    check("the Desk has its bridge", said == ["v0.1.0", True, "can,escaped,helper,keepOffline,lock,look,notify,on,putAway,restartForUpdate,signedOut,support,unsaved,version,web"],
+    check("the Desk has its bridge", said == ["v0.1.0", True, "can,escaped,helper,keepOffline,lock,look,notify,on,putAway,restartForUpdate,rights,signedOut,support,unsaved,version,web"],
           (said, log()[-900:]))
     desk("try { window.desktopClient = 1 } catch (e) {} try { delete window.desktopClient } catch (e) {} 0")
-    check("what the app can do is told, and cannot be changed", desk("[desktopClient.can, Object.isFrozen(desktopClient.can)]") == [["lock", "keys-1225", "web", "support", "over-web", "put-away"], True], desk("desktopClient.can"))
+    check("what the app can do is told, and cannot be changed", desk("[desktopClient.can, Object.isFrozen(desktopClient.can)]") == [["lock", "keys-1225", "web", "support", "over-web", "put-away", "full-rights"], True], desk("desktopClient.can"))
     check("a page cannot replace it", desk("typeof desktopClient") == "object")
     check("the helper's address and token", desk("desktopClient.helper()") == {"base": f"http://127.0.0.1:{node.helper.server_port}", "token": node.token})
     # Whether a phone can be used depends on Bluetooth, which this machine has not: that is checked by hand.
@@ -1179,8 +1179,14 @@ def print_closes(wc):
             return
         time.sleep(2)
         picture("5-print")
+        # Esc goes to the window in front: only once that is the print window.
+        front = lambda: win.user32.GetForegroundWindow()
+        if not check(f"{name}: it has the keyboard", until(lambda: front() in print_window(), 15), lambda: (win.class_of(front()), win.text_of(front()))):
+            picture("5-print-behind")
+            return
         win.press("escape")
-        if not check(f"{name}: it closes", until(lambda: not print_window(), 10)):
+        if not check(f"{name}: it closes", until(lambda: not print_window(), 10), lambda: (win.class_of(front()), win.text_of(front()))):
+            picture("5-print-stays")
             return
         time.sleep(1)
         check(f"{name}: nothing loaded again, the work is there, the window too", loads() == before and [sites.run(w, "window.work") for w in ("desk", "frame")] == ["not saved"] * 2
@@ -3219,8 +3225,198 @@ def shield(wc):
     check("a server that does not know the setting: blocked", blocked())
 
 
+# A question for a passkey in a page: the software key of this check answers it, or Windows would.
+KEY_MADE = """(async () => { const it = await navigator.credentials.create({publicKey: {rp: {id: location.hostname, name: 'x'}, user: {id: new Uint8Array([1]), name: 'a', displayName: 'a'},
+ challenge: new Uint8Array(32), pubKeyCredParams: [{type: 'public-key', alg: -7}], authenticatorSelection: {userVerification: 'required'}}}); window.keyId = it.rawId; return it.type; })().catch((e) => String(e))"""
+KEY_USED = """(async () => { const it = await navigator.credentials.get({publicKey: {challenge: new Uint8Array(32).fill(7), rpId: location.hostname, allowCredentials: [{type: 'public-key', id: window.keyId}], userVerification: 'required'}});
+ return [JSON.parse(new TextDecoder().decode(it.response.clientDataJSON)).origin, !!(new Uint8Array(it.response.authenticatorData)[32] & 4), it.response.signature.byteLength > 60]; })().catch((e) => String(e))"""
+
+
+def passkey_in_a_space(wc):
+    """The proof before anything is built on it: a page of the sign-in service in our window, in a view whose session is its own and only in memory."""
+    before = desk("document.cookie")
+    main.run("""(async () => { const s = electron.session.fromPartition('proof-1', { cache: false });
+      if (it.config.hostNames.length) await s.setProxy({ mode: 'pac_script', pacScript: it.proxy.address() });
+      const v = it.proof = new electron.WebContentsView({ webPreferences: { session: s, sandbox: true, contextIsolation: true, nodeIntegration: false } });
+      it.window.contentView.addChildView(v); v.setBounds({ x: 0, y: 100, width: 900, height: 500 });
+      await v.webContents.loadURL('https://sso.example.com/passkey'); v.webContents.focus(); })()""", 40)
+    if not check("a page of the sign-in service opens in a space of its own", until(lambda: "passkey" in sites.jobs, 30), log()[-600:]):
+        return
+    key = lambda js, seconds=20: sites.run("passkey", js, seconds)
+    check("the engine offers passkeys there", key("[isSecureContext, typeof PublicKeyCredential]") == [True, "function"], lambda: key("[isSecureContext, typeof PublicKeyCredential]"))
+    main.run("""(async () => { const d = it.proof.webContents.debugger; d.attach('1.3'); await d.sendCommand('WebAuthn.enable');
+      await d.sendCommand('WebAuthn.addVirtualAuthenticator', { options: { protocol: 'ctap2', transport: 'internal', hasResidentKey: true, hasUserVerification: true, isUserVerified: true, automaticPresenceSimulation: true } }); })()""")
+    made = key(KEY_MADE, 30)
+    check("a passkey is made there (software key)", made == "public-key", made)
+    used = key(KEY_USED, 30)
+    check("it is asked for and answers, for the sign-in service's own address, with the person checked", used == ["https://sso.example.com", True, True], used)
+    # Without the software key the question goes to Windows. Nobody answers here: only what appears is written down.
+    main.run("(() => { it.proof.webContents.debugger.detach() })()")
+    known = set(win.windows())
+    key("window.stop1 = new AbortController(); window.end1 = ''; navigator.credentials.get({signal: stop1.signal, publicKey: {challenge: new Uint8Array(32), rpId: location.hostname, userVerification: 'required'}})"
+        ".then(() => { end1 = 'answered' }, (e) => { end1 = String(e) }); 0")
+    time.sleep(6)
+    new = [(win.text_of(w), win.class_of(w), win.style(w)[0] == wc.window) for w in win.windows() if w not in known]
+    print("INFO a question without the software key: windows that came (name, class, over ours):", new, "the page heard:", key("end1"), flush=True)
+    picture("60-passkey-windows")
+    key("stop1.abort(); 0")
+    check("the Desk's own cookies are as they were", desk("document.cookie") == before)
+    main.run("(() => { it.window.contentView.removeChildView(it.proof); it.proof.webContents.close(); delete it.proof; it.focus(); })()")
+
+
+FLOW = "flows/-/default/authentication/"
+
+
+def rights_open(case="C1"):
+    """The space with its page, as the Desk opens it: no address is said."""
+    sites.jobs.pop(FLOW, None)
+    desk("got.length = 0; 0")
+    said = desk(f"desktopClient.rights.open('{case}')")
+    return said == {"ok": True} and bool(until(lambda: FLOW in sites.jobs, 30))
+
+
+def rights_events(kind):
+    return [g[1]["case"] for g in desk("got") if g[0] == "rights" and g[1]["type"] == kind]
+
+
+def full_rights(wc):
+    """Full rights in the sign-in service, below the Desk's bar (CONTRACT.md 22)."""
+    before, asked = desk("document.cookie"), len(node.asked)
+    sites.cookies.pop("sso.example.com", None)
+    desk("desktopClient.web.mark({name: 'A. Person', strength: 1, now: 1700000000}); 0")
+    if not check("full rights open in our own window", rights_open(), log()[-800:]):
+        return
+    key = lambda js, seconds=20: sites.run(FLOW, js, seconds)
+    check("at the sign-in service, by way of the full-rights flow", key("location.href") == "https://sso.example.com/flows/-/default/authentication/?next=%2Fif%2Fflow%2Ffull-rights%2F", key("location.href"))
+    check("through the node", any(a.startswith("sso.example.com") for a in node.asked[asked:]), node.asked[asked:])
+    check("the keyboard is in it", until(lambda: main.run("!!it.rights.front && it.rights.front.webContents.isFocused()") is True, 15), lambda: main.run("[it.window.isFocused(), it.webCovered, !!it.rights.front, it.desk.webContents.isFocused()]"))
+    ours = [(win.text_of(w), win.class_of(w)) for w in win.windows(wc.process.pid)]
+    check("no window but ours and the one of the name", len(ours) <= 2, ours)
+    check("below the Desk's bar and our strip", main.run("it.rights.view.getBounds().y") == main.run("it.deskTop + it.state.bar + 44"), main.run("it.rights.view.getBounds()"))
+    check("the name stands over it", until(lambda: main.run("!!it.markWindow && it.markWindow.isVisible() && !it.webCovered") is True, 12))
+    check("the strip says what it is, with the way to end it", until(lambda: wc.named("Full rights for a short time") and wc.named("End full rights now"), 15), win.names(wc.window))
+    check("no time that nobody has said", not any("Time left" in n for n in win.names(wc.window)))
+    check("no copy of the screen has it", win.affinity(wc.window) == 17, win.affinity(wc.window))
+    check("the Desk is asked whether it goes on", until(lambda: rights_events("beat")[:1] == ["C1"], 15), desk("got"))
+    desk("desktopClient.rights.time('C1', 1500); 0")
+    check("the time left runs", until(lambda: any("24:5" in n for n in win.names(wc.window)), 15), win.names(wc.window))
+    picture("61-full-rights")
+    seen = sites.cookies.get("sso.example.com") or set()
+    check("it has none of the Desk's cookies", not any("sid=" in c or "user_id=" in c for c in seen), len(seen))
+    check("nothing of ours is in it", key("[typeof desktopClient, typeof wcPage, typeof require, typeof process, 'showOpenFilePicker' in window]") == ["undefined"] * 4 + [False])
+    # The passkey, with a software key as in the proof; the engine's interface is already in use there.
+    main.run("""(async () => { const d = it.rights.view.webContents.debugger; await d.sendCommand('WebAuthn.enable');
+      await d.sendCommand('WebAuthn.addVirtualAuthenticator', { options: { protocol: 'ctap2', transport: 'internal', hasResidentKey: true, hasUserVerification: true, isUserVerified: true, automaticPresenceSimulation: true } }); })()""")
+    made, used = key(KEY_MADE, 30), key(KEY_USED, 30)
+    check("a passkey is made and asked for in it, with all our locks on", (made, used) == ("public-key", ["https://sso.example.com", True, True]), (made, used))
+    for to in ("https://desk.example.com/page", "https://other.example.com/x", f"http://127.0.0.1:{node.helper.server_port}/"):
+        got = key(f"fetch('{to}', {{mode: 'no-cors'}}).then(() => 'reached', () => 'no')")
+        check(f"it cannot reach {to.split('/')[2].split(':')[0]}", got == "no", got)
+    for name, ask in (("camera", "navigator.mediaDevices.getUserMedia({video: true})"), ("microphone", "navigator.mediaDevices.getUserMedia({audio: true})"), ("reading the clipboard", "navigator.clipboard.readText()")):
+        got = key(ask + ".then(() => 'given', (e) => 'no: ' + e.name)")
+        check(f"{name}: not given", str(got).startswith("no: "), got)
+    top, scale = strip(wc), main.run("electron.screen.getPrimaryDisplay().scaleFactor")
+    at_page = lambda y: top + round((main.run("it.state.bar") + 44 + y) * scale)
+    windows, known = len(win.windows(wc.process.pid)), len(log())
+    key("document.getElementById('do').onclick = () => { window.other = window.open('https://sso.example.com/page') }; 0")
+    win.click(round(300 * scale), at_page(40))
+    check("no window from it", until(lambda: key("window.other === null") is True, 8) and len(win.windows(wc.process.pid)) == windows)
+    key("document.getElementById('do').onclick = () => { navigator.clipboard.writeText('copied in the space').then(() => { window.copied = 'yes' }, (e) => { window.copied = String(e) }) }; 0")
+    win.click(round(300 * scale), at_page(40))
+    check("copying text works", until(lambda: key("window.copied") == "yes", 8), key("window.copied"))
+    win.click(round(300 * scale), at_page(100))
+    time.sleep(2)
+    check("no file chooser", len(win.windows(wc.process.pid)) == windows and key("document.getElementById('file').files.length") == 0)
+    key("setTimeout(() => { location.href = 'https://sso.example.com/list.csv' }, 0); 0")
+    check("no download", logged("rights: a download was refused", known) and not in_downloads("list"), log()[known:])
+    key("setTimeout(() => { location.href = 'https://other.example.com/page' }, 0); 0")
+    check("no other address", logged("rights: another address was refused", known) and key("location.host") == "sso.example.com", log()[known:])
+    # The Desk's menus lie below its bar: it lets the space step aside, and it comes back as it was.
+    load_ = sites.loads.get(FLOW)
+    desk("desktopClient.rights.hide(); 0")
+    check("it steps aside for the Desk", until(lambda: main.run("!it.rights.front && it.desk.webContents.isFocused()") is True, 8))
+    desk("desktopClient.rights.show(); 0")
+    check("and comes back as it was", until(lambda: main.run("!!it.rights.front && it.rights.front.webContents.isFocused()") is True, 8) and sites.loads.get(FLOW) == load_)
+    desk("got.length = 0; 0")
+    check("the button is there", wc.press_button("End full rights now"))
+    check("it asks the Desk to end them at the server, once", until(lambda: rights_events("end") == ["C1"], 8), desk("got"))
+    check("until that is done the space stays", main.run("!!it.rights.view") is True)
+    desk("desktopClient.rights.close('C1'); 0")
+    check("then it goes, and its session with it", until(lambda: main.run("!it.rights.view && !it.slots.rights.page") is True, 8), main.run("[!!it.rights.view, it.slots.rights.page]"))
+    check("the Desk was never touched", desk("document.cookie") == before and main.run("it.desk.webContents.isFocused()") is True)
+
+
+def full_rights_end(wc):
+    """Every way out of the Desk takes it along."""
+    if not check("a second one opens, signed in as nobody", rights_open("C2") and sites.run(FLOW, "document.cookie") == "", log()[-500:]):
+        return
+    at = len(log())
+    main.run("(() => { it.rights.view.webContents.forcefullyCrashRenderer() })()")
+    check("its page breaks: the space goes, and the Desk ends them", until(lambda: main.run("!it.rights.view") is True and rights_events("end") == ["C2"], 10), log()[at:])
+    if check("a third one", rights_open("C3"), log()[-500:]):
+        desk("desktopClient.rights.time('C3', 3); 0")
+        check("the time is over: it goes by itself", until(lambda: main.run("!it.rights.view") is True and rights_events("over") == ["C3"], 10), log()[-300:])
+    if check("a fourth one", rights_open("C4"), log()[-500:]):
+        load_ = sites.loads.get("desk")
+        desk("setTimeout(() => location.reload(), 0); 0")
+        check("the Desk loads again: it hears that one is open", until(lambda: sites.loads.get("desk") != load_, 20) and until(lambda: rights_events("open") == ["C4"], 10), log()[-500:])
+        at = len(log())
+        desk("desktopClient.signedOut(); 0")
+        check("a sign-out: it is gone at once", until(lambda: main.run("!it.rights.view") is True, 5) and logged("rights: closed", at), log()[at:])
+
+
+def sign_in_again(wc):
+    """"Sign in" on /admin-computer and /data-window leads the whole window to the sign-in service. What the person loses by it, for one who is back
+    within 3 seconds and for one who takes 10, as with a passkey: measured and written down, so that nobody has to guess."""
+    # Somebody signed out just before this: what still ends with that is waited for.
+    sites.jobs.pop("login", None)
+    desk("setTimeout(() => { location.href = '/login' }, 100); 0")
+    until(lambda: "login" in sites.jobs)
+    time.sleep(8)
+    here = "login"
+    for seconds in (0, 10):
+        for who in ("chat", "call", "mail", "bank", "signin", FLOW):
+            sites.jobs.pop(who, None)
+        load = sites.loads.get("desk")
+        sites.run(here, "setTimeout(() => { location.href = 'https://desk.example.com/app' }, 100); 0")
+        here = "desk"
+        if not until(lambda: sites.loads.get("desk") != load, 30) or not until(lambda: main.run(SETTLED) is True, 20) or not open_chat():
+            check("sign in again: the Desk is there", False, log()[-500:])
+            return
+        desk(f"desktopClient.web.mark({{name: 'A. Person', strength: 1, now: 1700000000}}); desktopClient.web.sites({json.dumps([BANK])}); desktopClient.web.open('bank'); 0")
+        until(lambda: "bank" in sites.jobs, 20)
+        sites.run("bank", "document.cookie = 'bank=1; path=/'; 0")
+        desk("desktopClient.web.hide(); localStorage.kept = 'yes'; sessionStorage.kept = 'yes'; window.typed = 'yes'; 0")
+        sites.run("mail", "localStorage.kept = 'yes'; 0")
+        main.run("(async () => { for (const at of ['https://sso.example.com', 'https://app.example.com']) await it.session.cookies.set({ url: at, name: 'theirs', value: '1', secure: true }); })()")
+        kept = """(async () => { const has = async (url, name) => { const [c] = await it.session.cookies.get({ url, name }); return c ? c.value : ''; };
+          return { websites: it.outside.views.length, 'sign-in at the Desk': await has(it.config.deskOrigin, 'sid'), 'cookie of the sign-in service': await has('https://sso.example.com', 'theirs'), 'cookie of an application': await has('https://app.example.com', 'theirs') }; })()"""
+        def now():
+            got = main.run(kept)
+            got.update(zip(("kept for good in the Desk", "kept for this window in the Desk", "typed and not sent"), desk("[localStorage.kept || '', sessionStorage.kept || '', window.typed || '']")))
+            got["applications open in the Desk"] = desk("[...document.querySelectorAll('iframe')].filter((f) => /chat|mail/.test(f.src)).length")
+            return got
+        before, at = now(), len(log())
+        node.heard.clear()
+        load = sites.loads.get("desk")
+        desk("setTimeout(() => { const a = document.createElement('a'); a.href = '/api/method/erpnext_drive_integrations.portal.sso.start_signin'; a.target = '_top'; document.body.append(a); a.click(); }, 100); 0")
+        if not check(f"sign in again, {seconds} s: the sign-in service stands in the Desk's place", until(lambda: "signin" in sites.jobs, 20), log()[at:]):
+            return
+        time.sleep(seconds)
+        meanwhile = main.run(kept)
+        sites.run("signin", "setTimeout(() => { location.href = 'https://desk.example.com/app' }, 0); 0")
+        until(lambda: sites.loads.get("desk") != load, 40)
+        time.sleep(6)
+        until(lambda: main.run(SETTLED) is True, 20)
+        after = now()
+        lost = {k: "lost" if not v else "another one" for k, v in after.items() if v != before[k]}
+        print(f"INFO sign in again, {seconds} s away: LOST {lost}; STAYS {[k for k in after if k not in lost]}; while away {meanwhile}; the node was told of a sign-out: {bool(node.said('signed_out'))}", flush=True)
+        check(f"sign in again, {seconds} s: all of it was there before", all(before.values()), before)
+        check(f"sign in again, {seconds} s: the person is in the Desk again", main.run(SETTLED) is True, log()[at:])
+
+
 PARTS = {"window": (bridge, keys, held_keys, find_and_zoom, sites_rule, elsewhere, sign_in_failed, print_closes, printing, away_and_back, update_ready, outside_link, quit_it),
-         "links": (esc_twice, one_window, ends_in_print), "files": (files, pdf, files_and_sign_out, node_ends, support, support_leaves, lock_windows, leaves_nothing, wipe_unfinished), "web": (outside, typed_address, name_over, popups, colours, real_desk), "shield": (shield,), "calls": (calls, sign_outs, processes), "paused": (), "fix": (), "wait": (), "node": ()}
+         "links": (esc_twice, one_window, ends_in_print), "files": (files, pdf, files_and_sign_out, node_ends, support, support_leaves, lock_windows, leaves_nothing, wipe_unfinished), "web": (outside, typed_address, name_over, popups, colours, real_desk), "shield": (shield,), "rights": (full_rights, full_rights_end, sign_in_again, passkey_in_a_space), "calls": (calls, sign_outs, processes), "paused": (), "fix": (), "wait": (), "node": ()}
 parts = sys.argv[5:] or list(PARTS)
 work.mkdir(parents=True, exist_ok=True)
 watch = threading.Timer(1500 * len(parts) if len(parts) < 3 else 2400, too_long)

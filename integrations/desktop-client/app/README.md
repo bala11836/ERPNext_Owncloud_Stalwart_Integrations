@@ -69,7 +69,7 @@ even a site's name (only "desk", "own site 2", "outside"), a password, a key, a 
 | `src/core.js`, `src/web.js` | every rule, without Electron: what may load, whose key it is, who may use the camera, what the pages may say, the list of websites and their filter |
 | `src/main.js` | what is settled before the first window: arguments, folders, settings, the engine's switches, one copy only |
 | `src/app.js` | the window, the Desk, our pages, the icon beside the clock, calls, help, updates, the end |
-| `src/files.js`, `src/outside.js` | files without the disk; the outside websites |
+| `src/files.js`, `src/outside.js`, `src/rights.js` | files without the disk; the outside websites; full rights in the sign-in service |
 | `src/node.js`, `src/win.js` | the node's process; what is asked of Windows' own programs, and the log |
 | `src/preload-*.js` | what runs in the pages before their own scripts, in a world of its own |
 | `pages/` | [our own pages](pages/README.md) |
@@ -134,6 +134,9 @@ even a site's name (only "desk", "own site 2", "outside"), a password, a key, a 
   `{type: "over", on: false}`, at a question of ours, a support view, a page of ours, when the window is put away, at an Esc nothing used, and when the Desk's page goes or does not answer: it is asked each second and has 2.
 - **Colours** (`dress`, `paint` in `src/app.js`; `src/colours.js` and `pages/colours.css`, both written by `tools/desk_colours.py`). The Desk says a name and light or dark (`look`); a name that is not on the list is the default. The window
   and our pages follow, from their first picture on. Nothing is kept: before the sign-in, and from the sign-out on, the default counts, in the PC's light or dark.
+- **Full rights in the sign-in service** (`src/rights.js`, `RightsTime` in `src/core.js`, `pages/rights.html`; CONTRACT.md 22). One view in the outside websites' place, with an
+  in-memory session that is new each time and the node as its way. The address is `sign_in_site` with `RIGHTS_START`; the Desk names only the case. `#fresh` cancels every other address.
+  `tick` asks the Desk (`beat`) and ends it at the time (`over`); `end` waits 20 seconds for the Desk, 3 when the program ends; `webOut` takes it away at every sign-out.
 - **Outside websites** (`src/outside.js`, `src/web.js`; CONTRACT.md 16). In the same window below the Desk's bar, one tab for each site, in our own row. A tab is the site of the page in front (`#follow`), and a page that is no
   longer on the list goes (`#listed`). Each tab has back, forward and reload (`turn`); on narrow tabs only the one in front. While a page loads, reload stops that. Grey: nowhere to go, or only to a page that is not on the list; reload also on the answer to a form, because it
   would send the form again and this engine asks nobody. The Desk hears what stands on a tab, never what the website calls itself. They have a session of their own in memory, and after a

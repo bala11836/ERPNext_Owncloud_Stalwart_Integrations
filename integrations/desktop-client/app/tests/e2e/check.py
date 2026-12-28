@@ -3,6 +3,7 @@ certificate, opens windows and uses the mouse.
    check.py <package folder> <package-checks folder> <build folder> <empty work folder> [part ...]      parts: window, links, files, web, calls,
    paused, fix, wait, node (needs wc-node.exe and network.exe in the build folder, and a work folder inside the user's local app data); none: all"""
 import faulthandler
+import hashlib
 import json
 import os
 import pathlib
@@ -1136,6 +1137,25 @@ def support_leaves(wc):
         else:
             check(f"{way}: the Desk is back", until(lambda: sites.loads.get("desk") != load, 60), log()[-400:])
         time.sleep(3)
+
+    # The two faults of the Desk's page above are told to the ERP: from the main process, signed by the node, and as codes (src/faults.js).
+    kept = "JSON.parse(require('node:fs').readFileSync(it.faults.file, 'utf8')).queue"
+    kinds = main.run(f"{kept}.map(r => r.kind + ' ' + r.part)") or []
+    check("a crash and a page that hangs wait to be reported", {"page_crashed desk", "page_hung desk"} <= set(kinds), kinds)
+    main.run("(() => { it.told = []; it.faults.post = (origin, body, done) => { it.told.push([origin, body]); done(200, 'ok') }; it.faults.soon() })()")
+    answered = 0
+    end = time.time() + 30
+    while time.time() < end and not main.run("it.told.length"):
+        asks = node.said("fault_sign")
+        for m in asks[answered:]:
+            node.say(t="fault_signed", seq=m["seq"], machine_key="ab" * 16, name="PC", signature=m["sha256"] * 2)
+        answered = len(asks)
+        time.sleep(0.2)
+    told = main.run("it.told") or [["", "{}"]]
+    body = json.loads(told[0][1])
+    report = json.loads(body.get("report") or "{}")
+    check("and are sent, signed, with codes and numbers only", told[0][0] == "https://desk.example.com" and body.get("signature") == hashlib.sha256(body.get("report", "").encode()).hexdigest() * 2
+          and report.get("client") == "windows" and report.get("log") and all(set(e) <= {"s", "e", "n"} for e in report["log"]) and "example.com" not in body["report"], told[:1])
 
     for way, leave in {"the Desk's own sign-out": "desktopClient.signedOut(); 0", "a session that ended": "setTimeout(() => { location.href = '/login' }, 100); 0"}.items():
         name, since = begins()

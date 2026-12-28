@@ -86,13 +86,14 @@ return True
 
 # Just before the login, behind every refusal there. First it asks authentik's own engine what the steps from here to the login will say, with the
 # very rules that stand on them and the way flows/markers.py asks: when the login step's rule says no, this step refuses, and nobody's login has
-# ended. Then, if the proven key is another person's than the one still signed in here, that login ends, with all that hangs on it, and the new
+# ended. So does the old flow's own login step, asked live. Then, if the proven key is another person's than the one still signed in here, that login ends, with all that hangs on it, and the new
 # one starts in a session of its own; so does an administrator's who acts as somebody, whoever's key it is.
 ROOM = COMMON + '''
 from django.contrib.auth import logout
 
 from authentik.core.middleware import SESSION_KEY_IMPERSONATE_USER
 from authentik.flows.markers import ReevaluateMarker
+from authentik.flows.models import FlowStageBinding
 from authentik.policies.engine import PolicyEngine
 from authentik.providers.oauth2.views.authorize import SESSION_KEY_LAST_LOGIN_UID
 from authentik.stages.user_login.models import UserLoginStage
@@ -100,19 +101,25 @@ from authentik.stages.user_login.models import UserLoginStage
 plan, person = request.context["flow_plan"], request.context.get("pending_user")
 if not (person and person.pk):
     return True
-for step, marker in zip(plan.bindings[1:], plan.markers[1:]):
+
+def says(step):
     engine = PolicyEngine(step, person, http)
     engine.use_cache = False
     engine.request.context["flow_plan"] = plan
     engine.request.context.update(plan.context)
-    said = engine.build().result
+    return engine.build().result.passing        # without its texts: one may be the text of an error
+
+# The login step of the old flow too, as it stands now: a rule put there since the last `apply` holds here at once.
+old = list(FlowStageBinding.objects.filter(target__slug="OLD-FLOW", stage__in=UserLoginStage.objects.values("pk")))
+if not old or not all([says(step) for step in old]):
+    return True
+for step, marker in zip(plan.bindings[1:], plan.markers[1:]):
+    passing = says(step)
     if UserLoginStage.objects.filter(pk=step.stage_id).exists():
-        if not said.passing:
-            for message in said.messages:
-                ak_message(message)
+        if not passing:
             return True
         break
-    if said.passing or not isinstance(marker, ReevaluateMarker):
+    if passing or not isinstance(marker, ReevaluateMarker):
         return True             # a step another tool put in between, and it comes: what it does is not known here, so nothing ends
 else:
     return True
@@ -304,6 +311,12 @@ def _wanted(kind, key, lead, refused, rules, behind):
 
 
 RULES = {'way': WAY, 'begin': BEGIN, 'room': ROOM, 'back': BACK}
+
+
+def _sources(p):
+    return {kind: HEAD + source.replace('OLD-FLOW', p['signin_flow']) for kind, source in RULES.items()}
+
+
 KEPT_OF_FLOW = ('title', 'background', 'policy_engine_mode', 'compatibility_mode', 'layout', 'denied_action')
 
 
@@ -377,8 +390,8 @@ def _look(p):
         problems.append('no brand ' + p['brand_domain'])
     if problems:
         return problems, changes
-    for kind, source in RULES.items():
-        if have[kind] is None or have[kind].expression != HEAD + source:
+    for kind, source in _sources(p).items():
+        if have[kind] is None or have[kind].expression != source:
             changes.append('policy ' + n[kind])
     if have['refused'] is None or have['refused'].deny_message != _words(p):
         changes.append('stage ' + n['refused'])
@@ -413,7 +426,7 @@ def _names_the_flow(p):
 
     def word(slug, text):
         return re.search(r'["\']' + re.escape(slug) + r'["\']', text or '')
-    for row in [*ExpressionPolicy.objects.all(), *PropertyMapping.objects.all()]:
+    for row in [*ExpressionPolicy.objects.exclude(name__in=n.values()), *PropertyMapping.objects.all()]:
         if word(p['signin_flow'], row.expression) and not word(n['page'], row.expression):
             out.append(f'{row.name} names {p["signin_flow"]} and not {n["page"]}: run its own tool with both')
         elif row.name == 'unformat-login-claim' and not (word(n['page'], row.expression) and word(p['signin_flow'], row.expression)):
@@ -514,8 +527,8 @@ def apply(profile, receipt_path):
         receipt.write_text(json.dumps({'profile': p}, indent=2) + '\n', encoding='utf-8')
     with transaction.atomic():
         _, behind, use, old = _read(p)
-        rules = {k: ExpressionPolicy.objects.update_or_create(name=n[k], defaults={'expression': HEAD + source, 'execution_logging': False})[0]
-                 for k, source in RULES.items()}
+        rules = {k: ExpressionPolicy.objects.update_or_create(name=n[k], defaults={'expression': source, 'execution_logging': False})[0]
+                 for k, source in _sources(p).items()}
         refused, _ = DenyStage.objects.update_or_create(name=n['refused'], defaults={'deny_message': _words(p)})
         key, _ = AuthenticatorValidateStage.objects.update_or_create(name=n['key'], defaults={
             **{f: getattr(use, f) for f in KEPT_OF_KEY}, 'webauthn_hints': ['hybrid']})

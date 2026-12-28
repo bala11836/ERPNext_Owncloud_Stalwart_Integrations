@@ -89,11 +89,15 @@ reading, make sure that:
 
 - it decides by the person and the proven key. `auth_method_args` has the key in `mfa_devices` in both flows; `device` is there only in the new one, so a
   rule that looks at `device` alone is not the same;
-- it only reads. It is asked twice, just before a held login ends and at the login step: one that counts, uses up a token or asks another service could say yes and then
+- it only reads. It is asked three times in one sign-in, twice just before a held login ends (here and on the old flow's step) and once at the login step: one that counts, uses up a token or asks another service could say yes and then
   no, and the held login would be gone;
-- its error texts may be seen: when it breaks, authentik shows the text of the error, in both flows.
+- its own texts are not shown on the new page, for one may be the text of an error; the refusal says its own words. In the old flow authentik still shows them.
 
 The tool refuses on its own what is always different or hidden: the request, the address, `auth_method`, the typed name, the flow's own steps, `ak_call_policy`.
+
+A rule put on the old login step later holds here at once: our step asks that step live, too. Every other new rule or step of the old flow holds here only after `apply`.
+**So on production `check(profile)` runs on a schedule, at least daily, and once more after any tool has changed the flow; when it names a difference, `apply` again.** Nothing here
+sets that schedule up. Without a login step in the old flow nobody gets in here either.
 
 While another tool's step stands between ours and the login step and would come, the page refuses and ends nobody's login; `apply` puts the order right.
 

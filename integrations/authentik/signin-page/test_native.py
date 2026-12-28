@@ -629,7 +629,8 @@ def everything():
     check(any('a rule nobody has read' in line for line in module['check']({**profile, 'login_rules': {}})), 'a login rule nobody has read: refused')
     changed, only = ELIGIBLE + '# changed\n', 'return bool(request.context.get("auth_method_args", {}).get("device"))\n'
     for text, known, why in ((changed, ELIGIBLE, 'not the text that was read'), (only, ELIGIBLE, 'not the text that was read'),
-                             *((ELIGIBLE + more, ELIGIBLE + more, 'reads what is different') for more in ('x = request.http_request\n', 'x = ctx.get("auth_method")\n', 'x = ak_call_policy("page-blocked")\n'))):
+                             *((ELIGIBLE + more, ELIGIBLE + more, 'reads what is different') for more in ('x = request.http_request\n', 'x = ctx.get("auth_method")\n', 'x = ak_call_policy("page-blocked")\n',
+                                                                                                               'return not ctx.get("pending_user_identifier", "").startswith("ext-")\n'))):
         ExpressionPolicy.objects.filter(pk=eligible.pk).update(expression=text)
         now = {**profile, 'login_rules': {'page-eligible': read(known)}}
         check(any('page-eligible' in line and why in line for line in module['check'](now)), f'check names the login rule: {why}')
@@ -675,8 +676,22 @@ def everything():
     check(new == was == [False, False, True, True], f'both of them: also {new} {was}')
     FlowStageBinding.objects.filter(pk=login.pk).update(policy_engine_mode='any')
     PolicyBinding.objects.filter(target=login, order=5).delete()
+    bound.update(negate=True)
+    module['apply'](profile, receipt)
+    new, was = let_in()
+    check(new == was == [False, True, False, False], f'the rule turned round: the same people both ways {new} {was}')
+    bound.update(negate=False)
     module['apply'](profile, receipt)
     check(module['check'](profile) == [], 'and back')
+    held = Tab().open().on(key=bens)
+    since = PolicyBinding.objects.create(target=login, group=chief.groups.get(name='page-chiefs'), order=5)
+    FlowStageBinding.objects.filter(pk=login.pk).update(policy_engine_mode='all')       # and `apply` does not run
+    held.open(state='shared', later=3600, max_age=600, anybody=1).on(key=key)
+    check(held.who() == ben.username and not held.code and Tab().open().on(key=chiefs).code, f'a rule put on the old login step since then holds at once, and ends nothing {held.told()}')
+    since.delete()
+    FlowStageBinding.objects.filter(pk=login.pk).update(policy_engine_mode='any')
+    broken = Tab().open().on(key=rows['the login rule breaks'][1])
+    check(broken.who() is None and 'made up' not in json.dumps(broken.last), f'the text of its error is not shown {broken.told()}')
 
     # Another tool puts a step between ours and the login, and `apply` has not run again: while such a step comes, nobody's login ends.
     tabs = [Tab().open().on(key=key) for _ in range(3)]
@@ -760,6 +775,9 @@ def everything():
     check(left == [] and brand.flow_authentication.slug == provider.authentication_flow.slug == OLD and brand.branding_custom_css.strip() == before['css']
           and list(get_current_tenant().footer_links or []) == before['links'], f'the way back leaves nothing {left}')
     check(Tab().open().on(ann.username, key).code, 'and the old sign-in works')
+    refused = [Tab().open().on(user.username, its) for case, (user, its, _) in rows.items() if case.startswith('the login rule')]
+    check(len(refused) == 3 and not [tab for tab in refused if tab.who() or tab.code] and PolicyBinding.objects.filter(target=login, policy=eligible, enabled=True, negate=False).count() == 1,
+          'its login rule still stands and still refuses')
 
 
 START = timezone.now()

@@ -22,7 +22,7 @@ class Gone(Exception):
     pass
 
 
-def rule(source, query='', agent='Mozilla/5.0', site='same-origin', method='GET', user=None, session=None, plan=None, proven=None, steps=(('login', True),)):
+def rule(source, query='', agent='Mozilla/5.0', site='same-origin', method='GET', user=None, session=None, plan=None, proven=None, steps=(('login', True),), old=(True,)):
     """One of the rules, run as authentik runs it, with stand-ins for its modules."""
     keys = ns(SESSION_KEY_GET='get', SESSION_KEY_HISTORY='history', SESSION_KEY_PLAN='plan')
     session = {} if session is None else session
@@ -45,11 +45,12 @@ def rule(source, query='', agent='Mozilla/5.0', site='same-origin', method='GET'
 
         def build(self):
             return ns(result=ns(passing=self.step.says, messages=['its text']))
-    logins = ns(objects=ns(filter=lambda pk: ns(exists=lambda: pk == 'login')))
+    logins = ns(objects=ns(filter=lambda pk: ns(exists=lambda: pk == 'login'), values=lambda *names: []))
     request = ns(http_request=http, context={'flow_plan': ns(context={} if plan is None else plan, bindings=bindings, markers=markers), **({'pending_user': ns(pk=proven)} if proven else {})})
     scope = {'request': request, 'ak_message': lambda text: session.__setitem__('said', text)}
+    olds = ns(objects=ns(filter=lambda **asked: [ns(stage_id='login', says=says) for says in old]))
     with mock.patch.dict('sys.modules', {'authentik': ns(), 'authentik.policies': ns(), 'authentik.policies.engine': ns(PolicyEngine=Engine), 'authentik.stages': ns(),
-                                         'authentik.stages.user_login': ns(), 'authentik.stages.user_login.models': ns(UserLoginStage=logins), 'authentik.core': ns(), 'authentik.core.middleware': ns(SESSION_KEY_IMPERSONATE_USER='acts'), 'authentik.flows': ns(), 'authentik.flows.markers': ns(ReevaluateMarker=Again), 'authentik.flows.views': ns(), 'authentik.flows.views.executor': keys, 'django': ns(),
+                                         'authentik.stages.user_login': ns(), 'authentik.stages.user_login.models': ns(UserLoginStage=logins), 'authentik.core': ns(), 'authentik.core.middleware': ns(SESSION_KEY_IMPERSONATE_USER='acts'), 'authentik.flows': ns(), 'authentik.flows.markers': ns(ReevaluateMarker=Again), 'authentik.flows.models': ns(FlowStageBinding=olds), 'authentik.flows.views': ns(), 'authentik.flows.views.executor': keys, 'django': ns(),
                                          'django.contrib': ns(), 'django.contrib.auth': ns(logout=logout), 'django.contrib.auth.models': ns(AnonymousUser=lambda: ns(is_authenticated=False, pk=None)), 'authentik.providers': ns(), 'authentik.providers.oauth2': ns(),
                                          'authentik.providers.oauth2.views': ns(), 'authentik.providers.oauth2.views.authorize': ns(SESSION_KEY_LAST_LOGIN_UID='last')}):
         exec('def handler(request):\n' + '\n'.join('    ' + line for line in source.splitlines()) + '\nresult = handler(request)', scope)
@@ -89,12 +90,17 @@ class Rules(unittest.TestCase):
         self.assertNotIn('acts', session, 'an administrator who acted as her')
 
     def test_a_no_on_the_login_step_comes_before_anything_ends(self):
-        for steps, proven, refused, text in (((('login', False),), 'ben', True, True), ((('block', False), ('login', False)), 'ben', True, True), ((('login', True),), None, True, False),
+        for steps, proven, refused, text in (((('login', False),), 'ben', True, False), ((('block', False), ('login', False)), 'ben', True, False), ((('login', True),), None, True, False),
                                              ((), 'ben', True, False), ((('block', True), ('login', True)), 'ben', True, False),
                                              ((('block', False, 'comes whatever its rules say'), ('login', True)), 'ben', True, False)):
             session = {'kept': 1}
             said, _, _ = rule(page.ROOM, '/a', user='ann', proven=proven, session=session, steps=steps)
             self.assertEqual((said, 'kept' in session, 'said' in session), (refused, True, text), steps)
+        for old in ((False,), (True, False), ()):
+            session = {'kept': 1}
+            self.assertTrue(rule(page.ROOM, '/a', user='ann', proven='ben', session=session, old=old)[0], 'the old flow says no, or lets nobody in any more')
+            self.assertIn('kept', session)
+        self.assertIn('target__slug="acme-login"', page._sources(PROFILE)['room'])
         session = {'kept': 1}
         self.assertFalse(rule(page.ROOM, '/a', user='ann', proven='ben', session=session, steps=(('block', False), ('login', True)))[0])
         self.assertNotIn('kept', session, 'a step between that does not come')

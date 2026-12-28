@@ -253,7 +253,10 @@ class ServerFilesTest {
         show()
         tap("Files")
         compose.waitUntil(WAIT_MS) { compose.onAllNodesWithText(DriveFiles.OFFLINE).fetchSemanticsNodes().isNotEmpty() } // the exact sentence, beside the always-there note
+        shown(com.example.erp.core.Recovery.BY_ITSELF)
+        absent("Try again") // only once the app's own tries slowed down
         replies.remove(DriveFiles.PLACES)
+        compose.runOnIdle { slowNow() }
         tap("Try again")
         shown("Site A")
         assertEquals(2, read.count { it.method == DriveFiles.PLACES })
@@ -883,7 +886,8 @@ class ServerFilesTest {
         passNow()
         tap("site.png")
         waitOffline()
-        waitFor("Try again")
+        waitFor(com.example.erp.core.Recovery.BY_ITSELF)
+        absent("Try again")
         replies[DriveFiles.DETAILS] = details("site.png", "image/png", 5000, image = true)
         passNow()
         compose.waitUntil(WAIT_MS) { compose.onAllNodes(hasText("Open") and hasClickAction()).fetchSemanticsNodes().isNotEmpty() }
@@ -928,6 +932,22 @@ class ServerFilesTest {
         assertEquals(4, times(DriveFiles.DETAILS))
     }
 
+    /** DF8b: asked to wait (a 429 without a code): said, and read again by itself; no file is fetched by it. */
+    @Test
+    fun filesAskedToWaitAreReadAgainByThemselves() {
+        replies[DriveFiles.PLACES] = Reply.Answer(429)
+        showFiles()
+        waitFor(com.example.erp.core.Why.SLOW_DOWN.sentence)
+        shown(com.example.erp.core.Recovery.BY_ITSELF_SOON)
+        absent(com.example.erp.core.Recovery.BY_ITSELF)
+        assertEquals(0, compose.onAllNodes(hasText("Try again") and hasClickAction()).fetchSemanticsNodes().size)
+        replies.remove(DriveFiles.PLACES)
+        passNow()
+        shown("Site A")
+        assertEquals(2, times(DriveFiles.PLACES))
+        assertTrue(fetched.isEmpty())
+    }
+
     /** DF21: a refused certificate is not "no signal", and a busy Drive is not either: only the person's own tap reads again. */
     @Test
     fun aRefusedCertificateIsNotReadAgainByItself() {
@@ -939,6 +959,7 @@ class ServerFilesTest {
         replies[DriveFiles.PLACES] = refused("drive_unavailable")
         tap("Try again")
         shown(DriveFiles.DRIVE_BUSY)
+        absent("by itself")
         passes()
         assertEquals(2, times(DriveFiles.PLACES))
         replies.remove(DriveFiles.PLACES)
@@ -965,6 +986,7 @@ class ServerFilesTest {
             replies[DriveFiles.MINE] = page.copy(fields = page.fields + ("links" to page.fields["links"]!!.replace("FL-1", "FL-5").replace("Vendor A", "Vendor C")))
             passes()
             assertEquals("not while the question is open", 2, times(DriveFiles.MINE))
+            absent(com.example.erp.core.Recovery.BY_ITSELF)
             // The question's own Withdraw (the dialog is drawn last).
             compose.onAllNodes(hasText("Withdraw") and hasClickAction()).let { it[it.fetchSemanticsNodes().size - 1] }.performClick()
             shown("Sending. Wait for the answer.")
@@ -972,6 +994,7 @@ class ServerFilesTest {
             assertEquals("not while it is on its way", 2, times(DriveFiles.MINE))
             held.countDown()
             shown("Withdrawn")
+            waitFor(com.example.erp.core.Recovery.BY_ITSELF)
             compose.waitForIdle()
             passNow()
             shown("Vendor C")

@@ -781,12 +781,16 @@ class AdminListsScreensTest {
         phones = noConnection
         showPhones()
         shown(com.example.erp.core.Why.NO_CONNECTION.sentence)
+        shown(com.example.erp.core.Recovery.BY_ITSELF)
+        absent("Try again") // only once the app's own tries slowed down
+        compose.runOnIdle { slowNow() }
         shown("Try again")
         assertEquals(1, reads.get())
         phones = good
         passNow()
         shown("Supervisor One")
         absent("Try again")
+        absent(com.example.erp.core.Recovery.BY_ITSELF)
         assertEquals(2, reads.get())
         // A list that was read is not read again and again.
         passes()
@@ -806,6 +810,7 @@ class AdminListsScreensTest {
         phones = noConnection
         tap("Read the list again")
         shown(", no connection.")
+        shown(com.example.erp.core.Recovery.BY_ITSELF)
         phones = good
         passNow()
         // The row is there all the time; it can be tapped only once the list was read again.
@@ -872,7 +877,10 @@ class AdminListsScreensTest {
         hang = held
         phones = good
         try {
-            passNow()
+            // The pass that is due after the minute, not a return to the front: "Try again" stays beside it.
+            compose.runOnIdle { slowNow() }
+            Recover.tick(open = true)
+            androidx.compose.runtime.snapshots.Snapshot.sendApplyNotifications()
             compose.waitUntil(WAIT_MS) { reads.get() == before + 1 }
             shown("Supervisor One")
             tap("Try again")
@@ -891,6 +899,7 @@ class AdminListsScreensTest {
     fun aRefusalEndsTheListReadBefore() {
         phonesAsOf()
         phones = Reply.Answer(403)
+        compose.runOnIdle { slowNow() }
         tap("Try again")
         shown(com.example.erp.core.Why.NOT_ALLOWED.sentence)
         phones = noConnection
@@ -898,6 +907,50 @@ class AdminListsScreensTest {
         shown(com.example.erp.core.Why.NO_CONNECTION.sentence)
         absent("Supervisor One")
         absent(", no connection.")
+    }
+
+    /** Asked to wait (a 429 without a code): both lists say so and are read again by themselves; no "connection" in the words. */
+    @Test
+    fun theTwoListsAskedToWaitAreReadAgainByThemselves() {
+        val (goodPhones, goodReceivers) = phones to receivers
+        var second by mutableStateOf(false)
+        phones = Reply.Answer(429)
+        receivers = Reply.Answer(429)
+        compose.setContent { ErpTheme(Palettes.LIGHT) { if (second) ReceiversScreen(server, { _, done -> done(true, null) }, onLeave = {}) else PhonesScreen(server, { _, done -> done(true, null) }, onLeave = {}) } }
+        for ((before, name) in listOf(0 to "Supervisor One", 2 to "Receiver One")) {
+            shown(com.example.erp.core.Why.SLOW_DOWN.sentence)
+            shown(com.example.erp.core.Recovery.BY_ITSELF_SOON)
+            absent("connection")
+            absent("Try again")
+            assertEquals(before + 1, reads.get())
+            phones = goodPhones
+            if (second) receivers = goodReceivers
+            passNow()
+            shown(name)
+            absent("by itself")
+            assertEquals(before + 2, reads.get())
+            compose.runOnUiThread { second = true }
+            compose.waitForIdle()
+        }
+        assertEquals("nothing is ever sent by a reading", 0, sent.size)
+    }
+
+    /** A failing server is not told from a refusal here, and a 429 with a code is one: "Try again" alone, and nothing is promised. */
+    @Test
+    fun aFailureOrARefusalPromisesNothing() {
+        phones = Reply.Answer(503)
+        showPhones()
+        for ((count, next) in listOf(Reply.Answer(417, fields = mapOf("code" to "refused")), Reply.Answer(429, fields = mapOf("code" to "limit")), null).withIndex()) {
+            compose.waitUntil(WAIT_MS) { reads.get() == count + 1 }
+            shown("Try again")
+            absent("by itself")
+            passes()
+            assertEquals(count + 1, reads.get())
+            if (next != null) {
+                phones = next
+                tap("Try again")
+            }
+        }
     }
 
     /** A refused certificate or a refusal is not "no connection": only the person's own tap reads again. */
@@ -912,6 +965,7 @@ class AdminListsScreensTest {
         phones = Reply.Answer(417, fields = mapOf("code" to "phone_only"))
         tap("Try again")
         shown("Open this on your key phone.")
+        absent("by itself")
         passes()
         assertEquals(2, reads.get())
         phones = good
@@ -972,12 +1026,14 @@ class AdminListsScreensTest {
             receivers = noConnection
             tap("Read again")
             shown(", no connection.")
+            absent(com.example.erp.core.Recovery.BY_ITSELF) // not while the test message is asked for
             val before = reads.get()
             receivers = good
             passes()
             assertEquals("not while the test message is asked for", before, reads.get())
             held.countDown()
             shown(words)
+            shown(com.example.erp.core.Recovery.BY_ITSELF)
             compose.waitForIdle()
             passNow()
             compose.waitUntil(WAIT_MS) { reads.get() == before + 1 }
@@ -1012,6 +1068,8 @@ class AdminListsScreensTest {
         for (count in 1..2) {
             compose.waitUntil(WAIT_MS) { reads.get() == count }
             shown(com.example.erp.core.Why.NO_CONNECTION.sentence)
+            shown("Try again")
+            absent(com.example.erp.core.Recovery.BY_ITSELF)
             passes()
             assertEquals(count, reads.get())
             compose.runOnUiThread { second = true }

@@ -242,6 +242,12 @@ internal fun QuietRetry(onClick: () -> Unit) {
 internal fun MissingRead(why: Why, again: () -> Unit, text: String = why.sentence, auto: Boolean = Recovery.auto(why), tap: () -> Unit = again) {
     if (!auto) return ActionMessage(StatusKind.BAD, text, "Try again", tap)
     AutoRecover(true, again)
+    WaitingRead(why, text, tap)
+}
+
+/** What [MissingRead] shows of a reading that is read again by itself, for a page that joins the recovery on its own. */
+@Composable
+internal fun WaitingRead(why: Why, text: String, tap: () -> Unit) {
     Panel {
         Status(if (why == Why.NO_CONNECTION) StatusKind.NONE else StatusKind.BAD, text, report = true)
         Text(Recovery.byItself(why), style = MaterialTheme.typography.bodyMedium, color = Look.Muted)

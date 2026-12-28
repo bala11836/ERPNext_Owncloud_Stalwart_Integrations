@@ -184,6 +184,13 @@ class Recovery(private val spread: Spread = Spread.NONE) {
         fun retries(reply: Reply): Boolean =
             (reply !is Reply.Answer || reply.fields["code"] == null) && HrRead.why(reply)?.let(::auto) == true
 
+        /**
+         * R13, R15: why a page that keeps a server failure's "Try again" (the admin's lists, Files) still reads again by
+         * itself after [reply]: no connection, or asked to wait. null: anything else; a server failure too, which such a
+         * page does not tell from a refusal without a code.
+         */
+        fun waits(reply: Reply): Why? = HrRead.why(reply)?.takeIf { (it == Why.NO_CONNECTION || it == Why.SLOW_DOWN) && retries(reply) }
+
         /** Said under a reading that a pass reads again (R11). */
         const val BY_ITSELF = "It is read again by itself when the connection is back."
 

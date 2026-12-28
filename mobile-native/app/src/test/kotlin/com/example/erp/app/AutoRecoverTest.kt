@@ -49,6 +49,17 @@ internal fun passNow() {
     androidx.compose.runtime.snapshots.Snapshot.sendApplyNotifications()
 }
 
+/** Something on the screen fails for a minute: the app's own tries slowed down, so the quiet "Try again" shows (R12). Locked meanwhile: nothing is read by it. */
+internal fun slowNow() {
+    val from = Recover.clock()
+    for (after in listOf(0L, 30_000L, 60_000L)) {
+        Recover.clock = { from + after }
+        Recover.tick(open = false)
+    }
+    androidx.compose.runtime.snapshots.Snapshot.sendApplyNotifications()
+    org.junit.Assert.assertTrue("nothing on the screen fails", Recover.slow)
+}
+
 /**
  * b42: the recovery pass against pretend servers: a screen that could not read reads again without a tap when the
  * connection returns; a refusal keeps its "Try again"; a locked app reads and sends nothing; a lost answer is settled by

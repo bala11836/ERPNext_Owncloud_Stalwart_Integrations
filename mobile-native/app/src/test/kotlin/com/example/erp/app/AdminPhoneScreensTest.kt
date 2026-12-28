@@ -838,6 +838,9 @@ class AdminPhoneScreensTest {
         instead = noConnection
         compose.setContent { ErpTheme(Palettes.LIGHT) { PeopleScreen(weak, sign, onLeave = {}) } }
         shown(com.example.erp.core.Why.NO_CONNECTION.sentence)
+        shown(com.example.erp.core.Recovery.BY_ITSELF)
+        absent("Try again") // only once the app's own tries slowed down
+        compose.runOnIdle { slowNow() }
         shown("Try again")
         assertEquals(1, times(AdminPhone.USERS))
         instead = null
@@ -900,6 +903,8 @@ class AdminPhoneScreensTest {
         instead = noConnection
         compose.setContent { ErpTheme(Palettes.LIGHT) { AdminSettingsScreen(weak, sign, onLeave = {}) } }
         shown(com.example.erp.core.Why.NO_CONNECTION.sentence)
+        shown(com.example.erp.core.Recovery.BY_ITSELF)
+        absent("Try again")
         assertEquals(1, times(AdminPhone.SETTINGS))
         instead = null
         passNow()
@@ -920,6 +925,7 @@ class AdminPhoneScreensTest {
         instead = noConnection
         tap("Back to settings")
         shown(", no connection.")
+        shown(com.example.erp.core.Recovery.BY_ITSELF)
         type("Search: lock", "grace")
         absent("Signed decisions")
         instead = null
@@ -998,6 +1004,8 @@ class AdminPhoneScreensTest {
         instead = noConnection
         compose.setContent { ErpTheme(Palettes.LIGHT) { SiteSetupScreen(weak, sign, onLeave = {}) } }
         shown(com.example.erp.core.Why.NO_CONNECTION.sentence)
+        shown(com.example.erp.core.Recovery.BY_ITSELF)
+        absent("Try again")
         assertEquals(1, times(com.example.erp.core.HrRead.LIST))
         instead = null
         passNow()
@@ -1013,9 +1021,11 @@ class AdminPhoneScreensTest {
         instead = noConnection
         tap("Site A")
         shown(com.example.erp.core.Why.NO_CONNECTION.sentence)
+        shown(com.example.erp.core.Recovery.BY_ITSELF)
         instead = null
         passNow()
         shown("Save the site with your fingerprint")
+        absent(com.example.erp.core.Recovery.BY_ITSELF)
         assertEquals(2, times(AdminPhone.SITE_GET))
         assertEquals("the list was not read for it", 1, times(com.example.erp.core.HrRead.LIST))
     }
@@ -1062,6 +1072,35 @@ class AdminPhoneScreensTest {
         assertEquals(before, asked.size)
     }
 
+    /** Asked to wait (a 429 without a code): the three pages and one site say so and are read again by themselves. */
+    @Test
+    fun thePagesAskedToWaitAreReadAgainByThemselves() {
+        showPages()
+        val words = mapOf(Page.PEOPLE to "Engineer One", Page.SETTINGS to "Grace minutes", Page.SITES to "Set up a new site")
+        fun waits(why: String) {
+            shown(com.example.erp.core.Why.SLOW_DOWN.sentence)
+            shown(com.example.erp.core.Recovery.BY_ITSELF_SOON)
+            absent(com.example.erp.core.Recovery.BY_ITSELF)
+            assertEquals(why, 0, compose.onAllNodes(hasText("Try again") and hasClickAction()).fetchSemanticsNodes().size)
+        }
+        for ((each, text) in words) {
+            instead = Reply.Answer(429)
+            turnTo(each)
+            waits(each.name)
+            instead = null
+            passNow()
+            shown(text)
+            assertEquals(each.name, 2, times(each.reads))
+        }
+        instead = Reply.Answer(429)
+        tap("Site A")
+        waits("one site")
+        instead = null
+        passNow()
+        shown("Save the site with your fingerprint")
+        assertEquals("nothing is ever sent by a reading", 0, writes().size)
+    }
+
     /** A refused certificate is not "no connection": only the person's own tap reads again. */
     @Test
     fun aRefusedCertificateIsNotReadAgainByItself() {
@@ -1071,6 +1110,7 @@ class AdminPhoneScreensTest {
             turnTo(each)
             shown(com.example.erp.core.UNSAFE)
             shown("Try again")
+            absent("by itself")
             passes()
             assertEquals(each.name, 1, times(each.reads))
         }
@@ -1085,10 +1125,12 @@ class AdminPhoneScreensTest {
             compose.runOnUiThread { AdminListIds.sending = true }
             turnTo(each)
             shown(com.example.erp.core.Why.NO_CONNECTION.sentence)
+            absent(com.example.erp.core.Recovery.BY_ITSELF)
             passes()
             assertEquals(each.name, 1, times(each.reads))
             compose.runOnUiThread { AdminListIds.sending = false }
             compose.waitForIdle()
+            shown(com.example.erp.core.Recovery.BY_ITSELF)
             passNow()
             compose.waitUntil(WAIT_MS) { times(each.reads) == 2 }
         }

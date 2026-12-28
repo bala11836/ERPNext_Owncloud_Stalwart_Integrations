@@ -18,6 +18,17 @@ class RecoveryTest {
     /** A pass now, so the next ones are timed from here. */
     private fun started(): Recovery = Recovery().apply { known(true); arrived(0); assertTrue(pass(0, open)) }
 
+    /** R13, R15: the admin's lists and Files: only no connection and a 429 without a code. */
+    @Test
+    fun r15WhatAnAdminListWaitsFor() {
+        assertEquals(Why.NO_CONNECTION, Recovery.waits(Reply.NoConnection("no signal")))
+        assertEquals(Why.SLOW_DOWN, Recovery.waits(Reply.Answer(429)))
+        for (other in listOf(
+            Reply.Answer(200), Reply.Answer(429, fields = mapOf("code" to "rate_limited")), Reply.Answer(417, fields = mapOf("code" to "refused")),
+            Reply.Answer(417), Reply.Answer(503), Reply.Answer(403), Reply.Answer(401), Reply.Unsafe("SSLPeerUnverifiedException"),
+        )) assertEquals(other.toString(), null, Recovery.waits(other))
+    }
+
     @Test
     fun r1_aReturnedNetworkIsOnePassTwoSecondsLaterAndAFlappingOneIsOne() {
         val rule = Recovery().apply { known(false) }

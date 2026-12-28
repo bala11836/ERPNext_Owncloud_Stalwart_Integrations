@@ -412,13 +412,14 @@ private fun Scrolling(content: @Composable () -> Unit) {
 }
 
 /**
- * A reading's sentence: Try again where it can help, else the refusal. Without a connection ([DriveGot.No.offline]) it is
- * also read again by itself once the connection is back, not while [hold]; a refused certificate never is.
+ * A reading's sentence: Try again where it can help, else the refusal. Without a connection or when asked to wait
+ * ([DriveGot.No.waits]) it is read again by itself and says so, not while [hold]; a refused certificate never is.
  */
 @Composable
 private fun Missing(no: DriveGot.No, hold: Boolean = false, again: () -> Unit) {
-    AutoRecover(no.offline && !hold, again)
-    if (no.again) ActionMessage(if (no.offline) StatusKind.NONE else StatusKind.BAD, no.sentence, "Try again", onAct = again)
+    val waits = no.waits
+    if (waits != null && !hold) MissingRead(waits, again, no.sentence, auto = true)
+    else if (no.again) ActionMessage(if (waits == com.example.erp.core.Why.NO_CONNECTION) StatusKind.NONE else StatusKind.BAD, no.sentence, "Try again", onAct = again)
     else RefusalNotice(no.sentence)
 }
 

@@ -22,6 +22,8 @@ An audit, an outside accountant, an inspection by a client or a bank.
 6. **The laptop is lost, or the link no longer works:** the person calls the department. The head confirms who is calling. An administrator makes a
    new link; the old passkey is gone from that moment.
 7. **The work is done earlier:** the head stops the access the same day.
+   If a later access of the same people is approved already, each of them gets a new link by mail for it. If a mailbox is not safe, or nobody of the
+   firm is to come back, stop that later access too.
 8. **The person is hired:** when the access has ended, an administrator releases the account. HR links the staff record. An administrator switches the
    account on. If HR links it first, the system refuses it and asks the administrators.
 

@@ -1215,7 +1215,7 @@ tap leads to a finished screen. This folder currently holds the foundation every
   next message: the page asks before it is removed, and new ones are sealed beside it until then; one message that cannot be read stays in the list the same way (P370). Not yet: check-ins and hand-overs while the app is
   closed or locked, and `receiver_wake` (cleanup 3.58). Without signal a list read before stays on screen "As of 10:42,
   no connection", closed to every step, and is read again by itself; so it is after "wait" or a failing server (a 5xx
-  without a code) came between, but a refusal or an unsafe connection ends it for good (`Recovery.keeps`). "Block this person now" (`person_block`, MD-3) on a phone's page: a reason of 5 to 1,000
+  without a code) came between, but a refusal, an unsafe connection or an answer that cannot be read ends it for good (`Recovery.keeps`). "Block this person now" (`person_block`, MD-3) on a phone's page: a reason of 5 to 1,000
   characters, the fingerprint, one request ID; each of its three steps is said in words, and "Partly done. See what
   failed below." when one failed. Its request ID, like every admin step's, is kept in memory only: an app that is closed
   before the answer comes sends a new one next time (the server's steps then mostly find nothing to do, and its log may

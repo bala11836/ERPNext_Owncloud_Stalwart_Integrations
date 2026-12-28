@@ -245,7 +245,7 @@ Where it differs from the sections above, this part counts. The owner of a part 
 
 **Update list v2, list of phones v2.** Two readers: the Windows client's updater (`update/internal/wcu`) and the thin client. Fixed on 25 December 2026; the list of phones, the owner's lost phone and
 the channel `test` changed on 27 December 2026, before any release, so the first line stays. Another form after a release gets another first line. Examples, good and one or more for every refusal:
-`update/internal/wcu/testdata/list-roles.json` (107 cases, made by `tests/desktop_update_vectors.py`). `list-v2.json` is the frozen older form, only for the thin client's reader until that reads this one.
+`update/internal/wcu/testdata/list-roles.json` (110 cases, made by `tests/desktop_update_vectors.py`). `list-v2.json` is the frozen older form, only for the thin client's reader until that reads this one.
 
 **The file:** at most 2,097,152 bytes, three parts joined by one LF each, nothing before, between or after them:
 
@@ -307,7 +307,7 @@ reader keeps the newest for good, also when the update list after it is refused,
 |:--|:--|
 | the list before it holds; `admin` goes on approving updates, and so does the lost phone | the new `owner` counts, the lost phone no longer |
 | what the new phone signs is not taken yet (`list_not_yet`); a list of phones it signed for a time before wait 1 is over is `chain_broken` | the new phone approves updates and changes the list |
-| no other change of the list follows the old one | a second replacement may follow this one, with its own 24 hours |
+| no other change of the list follows the old one | a second replacement may follow this one, with its own 24 hours; signed (the later of the two) before this one counted by wait 1, it is `chain_broken`. A PC where the first one still waits answers as before until then |
 
 **A stop, and when it is too late.**
 
@@ -315,6 +315,10 @@ reader keeps the newest for good, also when the update list after it is refused,
 - A known stop stays, also when a later file leaves it out.
 - **Final:** when both waits are over and the file the reader reads **then** has the step without a stop, the new list becomes the known list. From then on no stop counts, whatever time it names, also after a restart, a changed clock or an
   update of the reader. The time in a stop is its signer's own word, so later nothing could tell a new one from an old one.
+- The reader keeps, beside the known list, from when its `owner` counts (the end of wait 1), in UTC, as long as that phone is the owner; so a list of phones signed before that is `chain_broken` however late it is read.
+  A reader that lacks this time takes it from the step that brought the known list, when a file has it. **Known limit:** a reader that never learned this time (an older store, or phones from a setup file) still takes an
+  early list when the server leaves the step out.
+- **The server** refuses such a signature (`signature_expired`) and never publishes such a chain; the file before it stays, and the administrators get an alert.
 - A reader that was off when its hours ended still takes a stop from the first file it reads afterwards, if that stop's time is early enough.
 - After a stop the owner's old phone, or a new replacement with a higher serial, goes on from the list before.
 - **Known limit, accepted by the owner on 27 December 2026:** a server in wrong hands can hold a stop back from the PCs. It cannot make one up, and it cannot shorten a wait.
@@ -375,7 +379,7 @@ replaces the first list, also not one with a higher serial: else whoever holds t
 - takes updates from `owner` and `admin` only, changes of the list from `owner` only, and never a list that leaves `admin` out;
 - reads `second` and `stop`, keeps its own 24 hours beside the kept links on `TC_DATA`, and makes the change final as above. Without a store it can write, the hours never end and the list before holds;
 - takes the channel `test`, and a first list without `admin` only there and for `trial...`;
-- passes all 107 cases of `list-roles.json`. Given to the reader: `known_phones`, `known_recovery`, `known_waited_s`, `last_serial`. Expected: the code, `phones_after`, `counts_after`.
+- passes all 110 cases of `list-roles.json`. Given to the reader: `known_phones`, `known_recovery`, `known_waited_s`, `last_serial`. Expected: the code, `phones_after`, `counts_after`.
 
 **The rest, for the Windows client**
 

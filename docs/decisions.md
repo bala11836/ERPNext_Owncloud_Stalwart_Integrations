@@ -174,6 +174,19 @@ AI-assisted by Claude Code.
 - **Known limit:** whoever has full rights can run their own rules inside the sign-in service and so, in theory, use its key. New and changed rules are listed for the owner; that is told, not prevented.
 - **Where:** guide [full rights](guides/full-rights.md); `custom_hr/full_rights.py`, `full_rights_api.py`.
 
+### The Windows client keeps from when the owner's new phone counts (28 December 2026, P198)
+
+- **Decided** (design; the rule itself is unchanged): the updater stores, beside the list of phones, the time from which a replaced
+  owner's phone counts. A list of phones that this phone signed earlier, and a second replacement signed earlier, are refused,
+  whether the PC reads them at once or days later. Why: the time was known only while the change waited, so a PC that read late
+  could answer differently from one that read in time.
+- **The server refuses such a step too and never publishes it;** the file before it stays and the administrators get an alert. A
+  phone with a slow clock could otherwise have put out a file that every PC refuses.
+- **Older stored files** are read as before and learn the time from the next update list that has the step. Alternative: treat
+  them as damaged and begin again from the package; dropped, because that could bring older phones back.
+- **Where:** `integrations/desktop-client/CONTRACT.md` (section 11), `integrations/desktop-client/update/internal/wcu/approval.go`,
+  `desktop_updates/service.py`; guide `docs/guides/desktop-client.md`. AI-assisted by Claude Code.
+
 ### The way back for an owner without a phone: a late vote, an early refusal, no password in any log (28 December 2026, P398)
 
 Repairs inside what the owner had already decided ("24 hour wait", "the old phone or any administrator can stop it").

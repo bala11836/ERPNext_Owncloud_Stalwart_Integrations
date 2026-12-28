@@ -24,7 +24,11 @@ TEXT = {name: (ROOT / path).read_text(encoding='utf-8') for name, path in FILES.
 LONG = 'https://user:pw@tender.example.org/private/path?token=secret#part'
 LINKS = ('<a id="out" target="_blank" href="%s">x</a><a id="own" target="_blank" href="/f/1">x</a><a id="mailto" href="mailto:a@example.org">x</a>'
          '<a id="taken" href="https://taken.example.org/">x</a>' % LONG)
-TAKEN = "document.getElementById('taken').addEventListener('click',e=>e.preventDefault());"
+# The mail link is stopped before the browser hands it to the computer's own mail program (Windows could open a window for it on a
+# developer's desktop). The page's code must not take that for a click kept by the page: for it the click looks untouched.
+TAKEN = ("document.getElementById('taken').addEventListener('click',e=>e.preventDefault());"
+         "document.getElementById('mailto').addEventListener('click',e=>{e.preventDefault();window.KEPT=e.defaultPrevented;"
+         "Object.defineProperty(e,'defaultPrevented',{value:false});});")
 STUBS = {
     'react': 'export const useEffect=f=>{(window.EFFECTS=window.EFFECTS||[]).push(f());};',
     '@/stores/auth-store': 'const s={isAuthenticated:false,client:null};export const useAuthStore={getState:()=>s,subscribe:()=>()=>{}};',
@@ -153,6 +157,7 @@ class InABrowser(shared.Browser):
         for link in ('own', 'mailto', 'taken'):
             frame.click('#' + link)
         self.assertEqual(self.heard(page), [])
+        self.assertIs(frame.evaluate('window.KEPT'), True, 'the mail link never leaves the browser')
         self.by_itself(page, frame, "document.getElementById('out').click();document.getElementById('out').dispatchEvent(new MouseEvent('click',{bubbles:true}))")
         self.assertEqual(self.heard(page), [], 'no person made this click')
         frame.click('#out')

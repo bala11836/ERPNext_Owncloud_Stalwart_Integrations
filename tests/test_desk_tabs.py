@@ -29,6 +29,7 @@ ROOT = Path(__file__).resolve().parents[1]
 PAGE = (ROOT / 'erpnext_drive_integrations/www/place_holder.html').read_text(encoding='utf-8')
 SCRIPT = re.search(r'<script>\{% raw %\}(.*?)\{% endraw %\}</script>', PAGE, re.S).group(1)
 MODEL = SCRIPT[SCRIPT.index('/* P277-MODEL-BEGIN */'):SCRIPT.index('/* P277-MODEL-END */')]
+SWITCH_MODEL = SCRIPT[SCRIPT.index('/* P277-SWITCH-BEGIN */'):SCRIPT.index('/* P277-SWITCH-END */')]
 KEYS = SCRIPT[SCRIPT.index('/* DESK-KEYS-BEGIN */'):SCRIPT.index('/* DESK-KEYS-END */')]
 SHARED = SCRIPT[SCRIPT.index('/* P369 step 1 (owner, 22 and 23 December 2026: "editor tabbed view'):SCRIPT.index('/* Deep links.')]
 BLOCKS = SCRIPT[SCRIPT.index('var fileTabs=null;'):SCRIPT.index('/* P277-SWITCH-BEGIN */')]
@@ -104,8 +105,8 @@ const p1=fileFrames()[0];drive(p1,{{type:'file',open:true,path:{json.dumps(A)},a
 def run(scenario, thin=False, tabs=None):
     if tabs is None:
         tabs = []
-    code = ('const TABS=' + json.dumps(tabs) + ',THIN=' + json.dumps(thin) + ';' + STAND_IN + KEYS + MODEL + SHARED + BLOCKS
-            + '\ndeskKeys.press=name=>deskTabs.step(name==="tab-previous"?-1:1);'
+    code = ('const TABS=' + json.dumps(tabs) + ',THIN=' + json.dumps(thin) + ';' + STAND_IN + KEYS + MODEL + SWITCH_MODEL + SHARED + BLOCKS
+            + '\ndeskKeys.press=name=>{const l=deskTabs.now();if(l&&l.pick.step(name==="tab-previous",l.tabs.find(t=>t.current).key)){const id=l.pick.done();l.tabs.find(t=>t.key===id).select();}};'
             + '\n(async()=>{' + scenario + '\nconsole.log(JSON.stringify(out));})();')
     with tempfile.TemporaryDirectory() as folder:
         path = Path(folder) / 'probe.js'
@@ -181,7 +182,7 @@ class DriveOnEveryComputer(unittest.TestCase):
 
     def test_ctrl_tab_between_the_tabs(self):
         out = run(FILE_OPEN + f"drive(frames.get('drive')||b,{{type:'open-file',path:{json.dumps(B)}}});"
-                  "out.a=tabs().filter(t=>t.current).map(t=>t.label);key(true);out.b=tabs().filter(t=>t.current).map(t=>t.label);"
+                  "out.a=tabs().filter(t=>t.current).map(t=>t.label);key(false);out.b=tabs().filter(t=>t.current).map(t=>t.label);"
                   "key(false);out.c=tabs().filter(t=>t.current).map(t=>t.label);")
         self.assertEqual(out['a'], ['Notes.docx'])
         self.assertEqual(out['b'], ['Budget 2027.xlsx'])
@@ -220,10 +221,10 @@ class AdminTabs(unittest.TestCase):
                   "front('drive');out.away=adminFrames().every(f=>f.hidden);front('admin');out.back=tabs().filter(t=>t.current).map(t=>t.label);",
                   tabs=ADMIN_TABS)
         self.assertEqual(out['a'], [['/admin-board', True], ['/private-network', False]])
-        self.assertEqual(out['b'], ['Thin clients'])
-        self.assertEqual(out['c'], ['Admin'], 'round the end')
+        self.assertEqual(out['b'], ['Admin'], 'the one used before')
+        self.assertEqual(out['c'], ['Devices'], 'and back')
         self.assertTrue(out['away'])
-        self.assertEqual(out['back'], ['Admin'])
+        self.assertEqual(out['back'], ['Devices'])
 
     def test_keys_pressed_in_our_own_page_move_the_tabs(self):
         out = run("front('admin');const f=adminFrames()[0];f.ls.load.forEach(h=>h());out.k=key(false,f.inner);"

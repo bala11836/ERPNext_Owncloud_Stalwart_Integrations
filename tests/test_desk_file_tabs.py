@@ -131,27 +131,19 @@ console.log(JSON.stringify(out));""".replace('STEPS', json.dumps(steps)).replace
                                 ['ask', 'browser', False, A]])
         self.assertEqual(again[1]['fx'], [{'do': 'here', 'ref': 'browser', 'path': A}])
 
-    def test_tabs_switch_by_click_and_keys_drive_first(self):
+    def test_tabs_switch_by_click(self):
         out = self.run_model([
             ['report', 'browser', True, False, {'open': True, 'path': A}],
             ['ask', 'browser', False, B],
             ['ask', 'p2', False, C],
-            ['step', 1], ['step', 1], ['step', -1], ['select', 'browser'], ['step', -1],
+            ['select', 'browser'],
             ['select', 'id:a$b!2'], ['select', 'nothing'], ['select', 'all'],
         ])
         views = [o['state']['view'] for o in out]
-        # Ctrl+PageDown from the last file goes round to Drive, then the first file
-        self.assertEqual(views[2:], ['id:a$b!3', 'browser', 'id:a$b!1', 'browser', 'browser', 'id:a$b!3',
-                                     'id:a$b!2', 'id:a$b!2', 'id:a$b!2'])
+        self.assertEqual(views[2:], ['id:a$b!3', 'browser', 'id:a$b!2', 'id:a$b!2', 'id:a$b!2'])
         self.assertEqual(out[3]['fx'], [{'do': 'show', 'focus': True}])
-        self.assertEqual(out[9]['fx'], [])
-        self.assertEqual(out[10]['fx'], [], 'the ▦ view is gone')
-
-    def test_keys_need_a_file_besides_drive(self):
-        none = self.run_model([['step', 1], ['step', -1]])
-        self.assertEqual([o['fx'] for o in none], [[], []])
-        one = self.run_model([['report', 'browser', True, False, {'open': True, 'path': A}], ['step', 1], ['step', 1]])
-        self.assertEqual([o['state']['view'] for o in one[1:]], ['browser', 'id:a$b!1'])
+        self.assertEqual(out[5]['fx'], [])
+        self.assertEqual(out[6]['fx'], [], 'the ▦ view is gone')
 
     def test_close_waits_while_changes_are_saving(self):
         out = self.run_model([
@@ -305,7 +297,7 @@ console.log(JSON.stringify(out));""".replace('STEPS', json.dumps(steps)).replace
             ['report', 'browser', True, False, {'open': True, 'path': A}],
             ['ask', 'browser', False, B],
             ['ask', 'p3', True, C],                     # a browsing page asking with two files open and a limit of 2
-            ['step', 1],                                # another tab chosen: the notice goes
+            ['select', 'browser'],                      # another tab chosen: the notice goes
         ], most=2)
         self.assertEqual(out[2]['fx'], [{'do': 'elsewhere', 'ref': 'p3', 'path': C}, {'do': 'show'}])
         self.assertTrue(out[2]['state']['full'])
@@ -602,7 +594,6 @@ class DeskGlue(unittest.TestCase):
         for text in (SCRIPT, DRIVE_TABS, EDITOR):
             self.assertNotIn("'PageUp'", text)
             self.assertNotIn('cloud-editor-keys', text)
-        self.assertIn("step(dir){if(!model.list().length)return false;blocked=false;run(model.step(dir));return true;},", GLUE)
 
     def test_the_editor_says_when_changes_are_saving(self):
         self.assertIn("window.parent.postMessage({ source: 'cloud-editor-ui', type: 'saving', value: !!event.data }, '*');", EDITOR)

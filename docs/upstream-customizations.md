@@ -3611,8 +3611,9 @@ on the pinned image 26 November 2026).
   A text can wrap one line later on a screen with another scale (150 %) or in another program; the height was measured on the screen of whoever gave the
   command, so there a line can be missing or left over. The editor's zoom at 75 to 200 % made no difference in the trial; at 50 % one row got a line more.
   Below 50 % the command counts one line, as before. Rows with such a cell always cost an undo step, also when nothing changes. `AutoFit` from a macro on a
-  sheet that has not been opened yet counts one line. 10,000 such rows at once took 32 s, against 15 s for ONLYOFFICE's own command.
-- **An error in our part** is caught: the command then ends as ONLYOFFICE made it, with its undo step closed.
+  sheet that has not been opened yet counts one line. 10,000 such rows at once took 32 s, against 15 s for ONLYOFFICE's own command; taking it back took 15 s.
+- **An error in our part** is caught and the undo step is closed. Before the first row, the command ends as ONLYOFFICE made it; later, the rows already
+  done keep their new height.
 - **Relies on (re-check at every upgrade):** the statements in `FIT_START`, `FIT_CHOICE`, `FIT_DONE` and `FIT_RELIES_ON`, by this build's short names.
   A new build has other names, so expect `merged-row-height correction NOT applied ... (register OFFICE-14)` in the start log: the
   editor then works as ONLYOFFICE made it, and the other corrections are not affected. Find the names again, or drop this entry if theirs is mended.

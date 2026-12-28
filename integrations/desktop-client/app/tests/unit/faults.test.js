@@ -1,7 +1,7 @@
 // Fault reports (src/faults.js): what sets one off, what is in it, what never is, and how it is sent. Written with AI assistance (Claude).
 'use strict';
 const test = require('node:test'), assert = require('node:assert/strict'), fs = require('node:fs'), os = require('node:os'), path = require('node:path'), crypto = require('node:crypto');
-const { Faults, eventOf, eventsOf, CODES } = require('../../src/faults.js');
+const { Faults, Hangs, eventOf, eventsOf, CODES } = require('../../src/faults.js');
 const win = require('../../src/win.js');
 const EVENTS = JSON.parse(fs.readFileSync(path.join(__dirname, '../../../../../erpnext_drive_integrations/fault_logs/events.json'), 'utf8')).events;
 const T0 = Date.parse('2026-12-28T15:00:00Z'), MIN = 60000;
@@ -192,6 +192,54 @@ test('the program itself stood still: told when it goes on, not after a sleep or
   pass(2 * MIN); still(45000); t.mock.timers.tick(3000);
   assert.equal(f.waiting, 1);
   f.ends();
+});
+
+function hangs(pages) {
+  const said = [], clock = { up: 1000000 }, state = { boxed: false, pages };
+  const h = new Hangs({ pages: () => state.pages, boxed: () => state.boxed, hung: p => said.push('hung ' + p), back: () => said.push('back'), box: open => said.push(open ? 'box' : 'no box'), waits: p => said.push('waits ' + p) });
+  const goes = async seconds => { for (let i = 0; i < seconds; i++) { clock.up += 1000; h.tick(clock.up); await null; await null; } };
+  return { h, said, clock, state, goes };
+}
+const page = (key, part) => { const p = { key, part, asked: 0, answers: true, open: [] }; p.ask = () => { p.asked++; return p.answers ? Promise.resolve(0) : new Promise(done => p.open.push(done)); }; return p; };
+
+test('the pages in front are asked every 5 seconds; one that is silent for 15 is told once', async () => {
+  const desk = page('1 1', 'desk'), editor = page('1 2', 'editor'), { said, state, goes } = hangs([desk, editor]);
+  await goes(60);
+  assert.deepEqual([desk.asked, editor.asked, said], [12, 12, []]);
+  editor.answers = false;
+  await goes(14); assert.deepEqual(said, []);
+  await goes(8); assert.deepEqual(said, ['hung editor']);
+  const asked = editor.asked;
+  await goes(300);
+  assert.deepEqual(said, ['hung editor']);
+  assert.ok(editor.asked - asked <= 5, 'its questions do not pile up');
+  editor.answers = true; editor.open.forEach(done => done(0)); await goes(2);
+  assert.deepEqual(said, ['hung editor', 'back']);
+  desk.ask = () => Promise.reject(new Error('gone')); await goes(60);      // that document has gone: no hang
+  state.pages = [editor]; const before = desk.asked; await goes(60);      // not in front any more
+  assert.deepEqual([said.length, desk.asked], [2, before]);
+});
+
+test('after a sleep, and behind a box, a page is not told as hung', async () => {
+  const desk = page('1 1', 'desk'), { h, said, clock, state, goes } = hangs([desk]);
+  await goes(6); desk.answers = false; await goes(6);
+  clock.up += 3600000; await goes(10);
+  assert.deepEqual(said, []);
+  state.boxed = true; await goes(290);
+  h.clicked(clock.up);                                    // the box has just come: people read it
+  assert.deepEqual(said, ['box']);
+  await goes(20); h.clicked(clock.up); h.clicked(clock.up);
+  assert.deepEqual(said, ['box', 'waits desk']);         // once for each box
+  state.boxed = false; await goes(10); h.clicked(clock.up);
+  assert.deepEqual(said, ['box', 'waits desk', 'no box']);
+  await goes(20);
+  assert.deepEqual(said.slice(3), ['hung desk']);        // the box has gone and it is still silent
+});
+
+test('a box behind which every page answers is no fault', async () => {
+  const { h, said, clock, state, goes } = hangs([page('1 1', 'desk')]);
+  state.boxed = true; await goes(400); h.clicked(clock.up);
+  assert.deepEqual(said, ['box']);
 });
 
 test('the engine\'s own words', () => {

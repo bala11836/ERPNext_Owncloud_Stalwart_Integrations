@@ -10,7 +10,8 @@ PARTS = {'screen': 'The screen', 'desk': 'The Desk', 'editor': 'The editor', 'dr
 KINDS = {'screen_frozen': 'Screen froze', 'page_hung': '{part} stopped answering', 'page_crashed': '{part} closed by itself',
          'program_crashed': 'The program closed by itself', 'graphics_crashed': 'Graphics failed',
          'helper_crashed': 'A helper program ended by itself', 'out_of_memory': 'Memory ran out', 'start_failed': 'Did not start',
-         'sign_in_failed': 'Sign-in did not work', 'update_failed': 'Update did not work', 'network_drops': 'Network dropped again and again'}
+         'sign_in_failed': 'Sign-in did not work', 'update_failed': 'Update did not work', 'network_drops': 'Network dropped again and again',
+         'box_waits': '{part} waited for an answer to a box'}
 ON = {'thin': ('thin client', 'thin clients'), 'windows': ('Windows PC', 'Windows PCs')}
 GUEST = 'Personal'           # the name of the browser that is not for work; it may become "Guest": change it here only
 MODES = {'work': 'Work', 'personal': GUEST, 'none': 'Nobody signed in, or not known'}

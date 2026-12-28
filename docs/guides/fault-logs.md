@@ -60,7 +60,7 @@ Inside `report`; a field that is not listed refuses it:
 | `machine_key` | Windows only: 32 hex digits |
 | `version` | up to 40 of `A-Z a-z 0-9 . _ -` |
 | `at`, `now` | when it happened and when it is sent, `2026-12-28T15:07:00Z`, by the PC's clock. Only the difference counts, so a wrong clock does no harm |
-| `kind` | `screen_frozen`, `page_hung`, `page_crashed`, `program_crashed`, `graphics_crashed`, `helper_crashed`, `out_of_memory`, `start_failed`, `sign_in_failed`, `update_failed`, `network_drops` |
+| `kind` | `screen_frozen`, `page_hung`, `page_crashed`, `program_crashed`, `graphics_crashed`, `helper_crashed`, `out_of_memory`, `start_failed`, `sign_in_failed`, `update_failed`, `network_drops`, `box_waits` |
 | `part` | `screen`, `desk`, `editor`, `drive`, `mail`, `chat`, `documents`, `browser`, `rights`, `sign_in`, `start`, `update`, `network`, `node`, `graphics`, `program`, `unknown` |
 | `mode` | `work`, `personal`, `none` |
 | `again` | how often the same came once more without a report of its own, 0 to 9999 |
@@ -99,7 +99,8 @@ of the reporting itself is never reported. 120 calls a minute for each address.
 - `admin_alerts/problems.py`, `raise_fault`: the number, the count and the one mail.
 - `www/pc_faults.*`: the page behind "Show log", `/pc-faults?problem=THIN-5`, for administrators.
 - Windows client: `integrations/desktop-client/app/src/faults.js`; its node signs (`renewal.go`, `fault`): only the text of section 3, only for its own site, only
-  when its own app asks. A new line in the client's log needs a row in `CODES` to be told apart; until then it is "something else".
+  when its own app asks. The main process asks each page in front every 5 seconds whether it answers; 15 seconds without an answer is a hang
+  (`Hangs`). The engine's own notice does not come for these pages, because its developer interface is attached to them (`files.js`). A new line in the client's log needs a row in `CODES` to be told apart; until then it is "something else".
 
 | Setting (Phone App Settings) | Default | Range |
 |:--|:--|:--|
@@ -122,8 +123,9 @@ The switch is `cloud_features.fault_logs` in the site configuration (on unless i
 
 - **A stolen PC or a program on a PC** with that PC's key can send made-up reports, within the limits and under that PC's own name: codes, numbers, and technical sentences from the
   list with made-up numbers in them. A signed-in person with a ticket can do the same, without the sentences, in the name of an approved thin client.
-- **A page that hangs while nobody clicks or types in it** is not reported. The browser engine notices a hang by a click or a key without an answer, so it is reported once
-  the person tries to use the page.
+- **A page behind an open box** (a message, print, a file picker) cannot answer. That is no hang. `box_waits` is sent when a box has been open for 5 minutes and somebody then
+  clicks in the window behind it, as with a box that is out of sight. Keys go to the box itself and are not counted.
+- **A page that is not in front** is not asked whether it answers. It is reported once it is in front.
 - **A technical line that is not on the list** does not come. A new driver or browser version may word a sentence anew; then it is missing until it is added to `tech.py`, on both sides.
 - **While 20 new serious problems a day** have been opened by several PCs together, a new one waits. "Too many reports" tells it.
 - **A PC that was never approved** cannot tell that it does not start. It asks for its approval, and that is seen.

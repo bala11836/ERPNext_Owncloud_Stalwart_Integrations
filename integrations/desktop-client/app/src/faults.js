@@ -226,4 +226,41 @@ class Faults {
   }
 }
 
-module.exports = { Faults, eventOf, eventsOf, CODES };
+// Whether the pages in front still answer. The engine says it of no page that its developer interface is attached to (files.js: the Desk, the websites, full
+// rights), so the main process asks itself: every 5 seconds the smallest question, one for each process of a page in front. Nothing that is hidden is asked.
+// A page behind an open box of Windows (a message, print, a file picker) cannot answer and is not hung; our window takes no click then. When somebody clicks in
+// it all the same after 5 minutes, the box may be out of sight, and that is told as a fault of its own.
+class Hangs {
+  static EVERY = 5000; static HUNG = 15000; static BOX = 5 * MINUTE;
+  #pages = new Map(); #ticked = -Infinity; #box = null; #boxTold = false;
+  // pages() -> [{key, part, ask() -> Promise}]; boxed() -> whether a box is open; hung(part), back(), box(open), waits(part)
+  constructor(app) { this.app = app; }
+  tick(now) {
+    if (now - this.#ticked < Hangs.EVERY) return;
+    const stood = now - this.#ticked > 3 * Hangs.EVERY, boxed = this.app.boxed();      // the PC slept, or this program itself stood still
+    this.#ticked = now;
+    if (boxed !== (this.#box !== null)) { this.#box = boxed ? now : null; this.#boxTold = false; this.app.box(boxed); }
+    const there = new Map(this.app.pages().map(p => [p.key, p]));
+    for (const key of this.#pages.keys()) if (!there.has(key)) this.#pages.delete(key);
+    for (const [key, page] of there) {
+      let mine = this.#pages.get(key);
+      if (!mine) this.#pages.set(key, mine = { waits: false, from: now, asked: -Infinity, told: false });
+      mine.part = page.part;
+      if (!mine.waits || stood || boxed) mine.from = now;
+      if (mine.waits && !mine.told && now - mine.from >= Hangs.HUNG) { mine.told = true; this.app.hung(mine.part); }
+      if (mine.told && now - mine.asked < MINUTE) continue;      // it hangs: its questions would only pile up
+      mine.waits = true;
+      mine.asked = now;
+      const answered = () => { if (this.#pages.get(key) !== mine) return; mine.waits = false; if (mine.told) { mine.told = false; this.app.back(); } };
+      page.ask().then(answered, answered);      // a no is an answer too: that document has gone
+    }
+  }
+  // Somebody clicked in our window while a box is open.
+  clicked(now) {
+    if (this.#box === null || this.#boxTold || now - this.#box < Hangs.BOX) return;
+    const page = [...this.#pages.values()].find(p => p.waits);
+    if (page) { this.#boxTold = true; this.app.waits(page.part); }
+  }
+}
+
+module.exports = { Faults, Hangs, eventOf, eventsOf, CODES };

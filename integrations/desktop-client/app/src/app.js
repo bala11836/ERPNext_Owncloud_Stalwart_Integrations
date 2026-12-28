@@ -9,6 +9,7 @@ const core = require('./core.js');
 const colours = require('./colours.js');
 const { isFileAnswer } = require('./web.js');
 const { Files, again } = require('./files.js');
+const { Hangs } = require('./faults.js');
 const { Node } = require('./node.js');
 const { Outside } = require('./outside.js');
 const { Rights } = require('./rights.js');
@@ -62,6 +63,8 @@ class App {
     this.covers = { seq: 0, desk: null, place: '', waiting: new Map() };
     this.deskTop = 0;
     this.watch = new core.DeskWatch();
+    this.hangs = new Hangs({ pages: () => this.asked(), boxed: () => !this.window.isEnabled(), box: open => this.boxOpen(open), hung: part => { this.log('page: slow to answer'); this.faults.slow(part); },
+      back: () => this.log('page: answers again'), waits: part => this.faults.happened('box_waits', part) });
     this.block = new core.CopyBlock();
     this.blocked = true;      // no program may copy our window from the screen; see copies()
     this.copiesAt = Infinity;
@@ -97,6 +100,33 @@ class App {
     if (view(this.desk)) return this.empties ? '' : this.state.signIn ? 'sign_in' : 'desk';
     if (this.rights && view(this.rights.view)) return 'rights';
     return Object.values(this.slots).some(s => view(s.view)) ? 'program' : 'browser';
+  }
+
+  // The pages in front, for the question whether they still answer: one frame of each process. The editor is a frame of the Desk with a process of its own.
+  asked() {
+    const w = this.window;
+    if (!w.isVisible() || w.isMinimized()) return [];
+    const site = this.siteShown && this.deskInFront() && this.outside ? this.rights.front || this.outside.front : null, all = [];
+    for (const view of [this.veiled ? null : this.desk, site]) {
+      if (!lives(view) || view.webContents.isCrashed()) continue;
+      const wc = view.webContents, part = this.partOf(wc);
+      if (!part) continue;
+      try {
+        const seen = new Set();
+        for (const f of wc.mainFrame.framesInSubtree) {
+          if (seen.has(f.processId) || (f !== wc.mainFrame && f.visibilityState === 'hidden')) continue;
+          seen.add(f.processId);
+          const own = f === wc.mainFrame || part !== 'desk' ? part : /\/web-apps\/apps\//.test(f.url) ? 'editor' : this.config.chat_site && f.origin === this.config.chat_site ? 'chat' : part;
+          all.push({ key: `${wc.id} ${f.processId}`, part: own, ask: () => f.executeJavaScript('0') });
+        }
+      } catch { /* a frame went away while we looked */ }
+    }
+    return all;
+  }
+  // Windows tells our window of a click that it does not get because a box is open (WM_SETCURSOR with HTERROR and the button). Heard only while one is.
+  boxOpen(open) {
+    if (!open) { this.window.unhookWindowMessage(0x20); return; }
+    this.window.hookWindowMessage(0x20, (w, l) => { if (l.readInt16LE(0) === -2 && [0x201, 0x204, 0x207].includes(l.readUInt16LE(2))) this.hangs.clicked(up()); });
   }
 
   // ---- the window ----------------------------------------------------------------------------------------------------
@@ -1564,6 +1594,7 @@ class App {
     if (this.webCovered || (this.nameMark && this.siteShown && !lives(this.markWindow && !this.markWindow.isDestroyed() && this.slots.mark && this.slots.mark.view))) this.layout();
     if (now >= this.copiesAt && this.holds && !this.due) this.askCopies();
     this.offline.check(now, this.config.offline_hours);
+    this.hangs.tick(now);
     this.watchDesk();
     this.watchOver(now);
     if (now >= s.filesAt || (s.pauseWaits && (!s.unsaved.length || this.pauseWait.over(now)))) { s.filesAt = now + 15 * MINUTE; this.readUpdateFiles(); }

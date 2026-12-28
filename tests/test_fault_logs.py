@@ -392,6 +392,11 @@ class TheForm(Base):
         self.assertEqual(self.send(version='new')[0], 'too_many')
         self.assertFalse([k for k in self.counts if 'WINDOWS:wc-1' in k or 'windows:wc-1' in k])
 
+    def test_a_box_that_waits(self):
+        self.assertEqual([self.send(pc, kind='box_waits', part='desk')[0] for pc in (1, 2, 3)], ['ok'] * 3)
+        self.assertEqual(self.problems()[0]['title'], 'Problem WINDOWS-1: The Desk waited for an answer to a box on 3 Windows PCs')
+        self.assertEqual((self.problems()[0]['severity'], self.mails), ('warning', []))          # never serious
+
     def test_all_pcs_together_neither(self):
         for n in range(5, 10):
             self.add_windows(n)

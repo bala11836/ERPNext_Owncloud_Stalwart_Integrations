@@ -1141,15 +1141,26 @@ def support_leaves(wc):
     # The two faults of the Desk's page above are told to the ERP: from the main process, signed by the node, and as codes (src/faults.js).
     kept = "JSON.parse(require('node:fs').readFileSync(it.faults.file, 'utf8')).queue"
     kinds = lambda: main.run(f"{kept}.map(r => r.kind + ' ' + r.part)") or []
-    # The engine calls a page hung only when it leaves a click or a key without an answer, so somebody clicks here; the page above hung unseen.
-    desk("setTimeout(() => { const end = Date.now() + 40000; while (Date.now() < end); }, 100); 0")
-    hangs = time.monotonic()
+    check("a crash and a page that hangs wait to be reported", {"page_crashed desk", "page_hung desk"} <= set(kinds()), kinds())
+
+    # A page behind an open box is not hung. A box that nobody sees is told once somebody clicks in the window behind it.
+    slow, others = log().count("page: slow to answer"), win.windows()
+    desk("setTimeout(() => alert('Waits'), 100); 0")
+    check("a box of the Desk is open", until(lambda: main.run("it.window.isEnabled()") is False, 10))
+    time.sleep(25)
+    check("the page behind it is not told as hung", log().count("page: slow to answer") == slow, log()[-300:])
+    left, top, right, bottom = win.rect(wc.window)
+    win.click(left + 40, bottom - 40)
     time.sleep(1)
-    for kind in ("mouseDown", "mouseUp"):
-        main.run(f"it.desk.webContents.sendInputEvent({{type: '{kind}', x: 700, y: 400, button: 'left', clickCount: 1}})")
-    check("a crash and a page that hangs wait to be reported", until(lambda: {"page_crashed desk", "page_hung desk"} <= set(kinds()), 35), kinds())
-    time.sleep(max(0, hangs + 42 - time.monotonic()))
-    check("the page that hung answers again", until(lambda: desk("1 + 1") == 2, 20), log()[-400:])
+    check("a click behind a box that has just come tells nothing", "box_waits desk" not in kinds(), kinds())
+    main.run("(() => { it.hangs.constructor.BOX = 1000 })()")
+    win.click(left + 40, bottom - 40)
+    check("a click behind one that has been there for long does", until(lambda: "box_waits desk" in kinds(), 5), kinds())
+    main.run("(() => { it.hangs.constructor.BOX = 300000 })()")
+    for h in win.windows():
+        if h not in others and win.class_of(h) == "#32770":
+            win.user32.PostMessageW(h, 0x10, 0, 0)
+    check("the box goes, and the Desk goes on", until(lambda: main.run("it.window.isEnabled()") is True, 10) and until(lambda: desk("1 + 1") == 2, 20), log()[-300:])
     main.run("(() => { it.told = []; it.faults.post = (origin, body, done) => { it.told.push([origin, body]); done(200, 'ok') }; it.faults.soon() })()")
     answered = 0
     end = time.time() + 30

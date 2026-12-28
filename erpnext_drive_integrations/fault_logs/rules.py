@@ -27,7 +27,7 @@ HANGS = ('screen_frozen', 'page_hung')         # all that a report from the priv
 PRIVATE = ('personal_started', 'personal_ended')      # never kept: with all that came before the end they are dropped
 LOGS_READ = 5                # so many of the last logs are compared for what came just before
 KINDS = ('screen_frozen', 'page_hung', 'page_crashed', 'program_crashed', 'graphics_crashed', 'helper_crashed', 'out_of_memory',
-         'start_failed', 'sign_in_failed', 'update_failed', 'network_drops')
+         'start_failed', 'sign_in_failed', 'update_failed', 'network_drops', 'box_waits')
 PARTS = ('screen', 'desk', 'editor', 'drive', 'mail', 'chat', 'documents', 'browser', 'rights', 'sign_in', 'start', 'update', 'network',
          'node', 'graphics', 'program', 'unknown')
 MODES = ('work', 'personal', 'none')

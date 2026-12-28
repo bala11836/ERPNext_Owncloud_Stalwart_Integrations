@@ -740,6 +740,23 @@ class Windows(OwnerSite):
         self.act(OWNER, 'qr')
         self.assertIsNone(full_rights.waiting()['waiting'][0]['line'])
 
+    def test_an_account_that_is_gone_says_nothing(self):
+        _case, said = self.approve_without_an_answer(lambda: vars(self.service).update(there=False, deaf=True))
+        self.assertRegex(said, '^We could not check that ')
+
+    def test_the_owners_list_needs_the_own_computer_and_the_phone_has_its_own(self):
+        from erpnext_drive_integrations.custom_hr import full_rights_api
+        self.asked()
+        self.act(OWNER)
+        with mock.patch.object(computer_changes, 'require_admin_computer', side_effect=fake.PermissionError('sign_in_again')) as check:
+            with self.assertRaises(fake.PermissionError):
+                full_rights_api.waiting()
+            check.assert_called_once_with(owner=True)
+            self.assertEqual(len(full_rights_api.owner_full_rights_list()['waiting']), 1)
+        self.act(A)
+        with mock.patch.object(computer_changes, 'require_admin_computer', return_value=(A, {})):
+            self.assertEqual(self.code(full_rights_api.waiting), 'owner_only')
+
     def test_a_lost_answer_hides_no_use(self):
         self.approve_without_an_answer(lambda: setattr(self.service, 'down', True))
         self.service.down = False

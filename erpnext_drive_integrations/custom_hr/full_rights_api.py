@@ -23,7 +23,10 @@ def mine():
 
 @frappe.whitelist(methods=['GET'])
 def waiting():
-    """For the owner at a computer: `waiting`, `open`, `ended` (with what was done in each), `minutes`. Refusal: owner_only."""
+    """For the owner on their own computer, signed in there with the key phone: `waiting`, `open`, `ended` (with what was done in each), `minutes`.
+    Refusals: computer_only, sign_in_again, not_allowed, owner_only. The phone has `owner_full_rights_list`."""
+    from erpnext_drive_integrations.custom_hr import computer_changes
+    computer_changes.require_admin_computer(owner=True)
     return full_rights.waiting()
 
 

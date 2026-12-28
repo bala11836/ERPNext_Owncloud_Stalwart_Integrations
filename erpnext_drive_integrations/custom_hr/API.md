@@ -4274,7 +4274,7 @@ The page `/full-rights`; [guide](../../docs/guides/full-rights.md). `texts`: the
 |:--|:--|:--|
 | `mine` (GET) | administrator | `cases` (newest first; `state`, `reason`, `line`: the sentence for it or null, `left_s`: seconds left once it is in use), `address`: where an approved one is opened, `texts` |
 | `ask` (POST: `reason`) | administrator, on the own computer signed in with the key phone | `case` |
-| `waiting` (GET) | owner | `waiting` (with `question`; `line`: null, or that nobody could check whether an approval without an answer opened them), `open` (with `line`, `left_s`), each with `own`: whether it is their own; `ended`, `minutes`, `texts` |
+| `waiting` (GET) | owner, on the own computer signed in with the key phone | `waiting` (with `question`; `line`: null, or that nobody could check whether an approval without an answer opened them), `open` (with `line`, `left_s`), each with `own`: whether it is their own; `ended`, `minutes`, `texts` |
 | `question` (POST: `case`) | owner, on the own computer signed in with the key phone | the QR code, as the other changes from a computer; `computer_change_status` and `computer_change_cancel` follow it |
 | `finish` (POST: `case`) | that administrator or the owner | `state`: `Ended`, or `Refused` when the owner ended somebody else's question |
 

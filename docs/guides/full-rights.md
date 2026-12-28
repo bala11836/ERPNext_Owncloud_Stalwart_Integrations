@@ -173,10 +173,15 @@ Business system: `custom_hr/full_rights.py`, its calls in `full_rights_api.py`, 
 |:--|:--|:--|
 | `ask(reason)` | administrator, on the own computer signed in with the key phone | `administrator_unknown`, `computer_only`, `sign_in_again`, `not_allowed`, `reason_needed`, `case_waits_already` |
 | `mine()` | administrator | `administrator_unknown` |
-| `waiting()`, `owner_full_rights_list()` | owner | `owner_only`, `phone_only` |
+| `waiting()` | owner, on the own computer signed in with the key phone | `computer_only`, `sign_in_again`, `not_allowed`, `owner_only` |
+| `owner_full_rights_list()` | owner, in the app | `phone_only`, `owner_only` |
 | `question(case)` | owner at a computer | `computer_only`, `sign_in_again`, `not_allowed`, `owner_only`, `case_unknown`, `case_closed`, `administrator_unknown`, `signature_needed` |
 | `owner_full_rights_decide(case, approve)` | owner, signed | `phone_only`, `owner_only`, `case_unknown`, `case_closed`, `administrator_unknown`, `window_open_already`, `others_have_full_rights`, `signin_unavailable` |
 | `finish(case)`, `owner_full_rights_end(case)` | that administrator or the owner; an owner who ends somebody else's question has refused it | `case_unknown`, `signin_unavailable`, `phone_only` |
+
+**What needs the own computer, and what does not.** Asking, the owner's list with the reasons and the owner's yes need the person's own computer, signed in
+with the key phone; the owner's phone has a list of its own. `mine` and `finish` stay free on purpose: `finish` only takes rights away, and that must never
+fail because a sign-in is too old; `mine` shows an administrator only their own questions, and without it they could not find what to end.
 
 Notices: `notice_full_rights_asked`, `notice_full_rights_opened`, `notice_full_rights_refused`,
 `notice_full_rights_found`, `notice_full_rights_link`, `notice_full_rights_open_others`, `notice_full_rights_others`, `notice_full_rights_server`, `notice_full_rights_unknown`, `notice_full_rights_not_checked`.

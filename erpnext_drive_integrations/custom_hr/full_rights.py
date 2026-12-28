@@ -378,15 +378,17 @@ def _open(row, user):
 
 
 def _closed_again():
-    """Ends what an approval without an answer may have opened, and looks: True only when the sign-in service itself says that nothing is open."""
+    """Ends what an approval without an answer may have opened, and looks: True only when the sign-in service itself says that nothing is open.
+    An account that is not found any more says nothing."""
     try:
         _command('close', 'any')
     except signin_service.Unavailable:
         pass                                 # what stands there decides
     try:
-        return not _on(standing() or {})
+        kept = standing()
     except signin_service.Unavailable:
         return False
+    return kept is not None and not _on(kept)
 
 
 def _not_known(row):

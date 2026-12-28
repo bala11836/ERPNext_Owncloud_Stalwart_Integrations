@@ -206,7 +206,10 @@ class TheScript(unittest.TestCase):
         for answer, says in (('down', silent), (paused, 'Only the admin can do this.')):
             seen = self.last([('wait', 12)], mine=[mine(used), answer])
             self.assertEqual((seen['main'], seen['links'], seen['say']), ('Read again', [], says), 'no reason, no time, no link')
+        ended = {'frappe': 'Login to access <b>custom_hr.full_rights_api.mine</b>'}
         typed = [('press', 'Ask the owner'), ('type', 0, WHY), ('wait', 12)]
+        seen = self.last(typed, mine=[mine(), ended])
+        self.assertEqual((seen['main'], seen['say'], seen['unsaved']), ('Read again', silent, False), "the session ended: never Frappe's own words")
         self.assertEqual(self.last(typed, mine=[mine(), paused])['unsaved'], False, 'who was turned away leaves nothing')
         seen = self.last(typed + [('wait', 12)], mine=[mine(), 'down', mine()])
         self.assertEqual((seen['say'], seen['fields']), ('', [WHY]), 'the connection came back by itself')

@@ -137,6 +137,10 @@ class TheScript(unittest.TestCase):
         both = self.last(FILLED + [('tick', 'employees'), ('send',), ('wait', 5)], computer_change_status=[state('done', 'saved')], window_choices=[CHOICES, OPEN])
         self.assertEqual(both['say'], 'The window is open for Ravi until 3 January: Employees, Pay.')
 
+    def test_words_that_are_not_ours_are_never_shown(self):
+        seen = self.last(SHOWN, question=[{'frappe': 'Login to access <b>custom_hr.personal_api.question</b>'}])
+        self.assertEqual(seen['say'], 'No answer. Nothing was changed. Try again.')
+
     def test_cancel(self):
         seen = self.last(SHOWN + [('press', 'Cancel')])
         self.assertEqual((seen['say'], seen['buttons']), ('Cancelled. Nothing was changed.', ['Back']))

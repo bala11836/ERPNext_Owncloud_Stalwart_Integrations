@@ -1428,7 +1428,7 @@ discussion that led to a decision is not repeated here.
   - After "Done" the two buttons stand beside each other, with the short names "Sign and save" and "Change shape" (proposed on #586); where
     large letters leave no room for that, in two lines each, else one under the other.
   - A refusal stands before the title and scrolls in what the buttons leave. On a page under 480 dp the field typed in, or a refusal, comes
-    before the map.
+    before the map; under 380 dp with large letters both buttons do too.
   - Open, for the owner to decide: with the keyboard open on a page too low for the buttons and one line of the field, the buttons stand at
     the end of the words until the keyboard is closed.
   - On the saved page "Back" stays in sight under the words.

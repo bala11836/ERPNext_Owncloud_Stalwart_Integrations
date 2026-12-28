@@ -982,7 +982,7 @@ private fun SignSteps(
     val field = with(density) { MaterialTheme.typography.bodyLarge.lineHeight.toDp() } + 32.dp
     // What the buttons leave: each row as high as its words, and the gap above it.
     val above = rows.fold(maxHeight) { rest, row ->
-        val words = row.maxOf { measurer.measure(buttons[it].first, style, constraints = Constraints(maxWidth = with(density) { (if (row.size == 1) minOf(needs[it], constraints.maxWidth) else needs[it]) - 16.dp.roundToPx() })).size.height }
+        val words = row.maxOf { measurer.measure(buttons[it].first, style, constraints = Constraints(maxWidth = with(density) { ((if (row.size == 1) minOf(needs[it], constraints.maxWidth) else needs[it]) - 16.dp.roundToPx()).coerceAtLeast(1) })).size.height }
         rest - maxOf(Look.Touch, with(density) { words.toDp() } + 16.dp) - 8.dp
     }
     val stay = !typing || above >= field

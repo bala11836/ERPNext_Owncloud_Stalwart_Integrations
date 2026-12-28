@@ -782,9 +782,11 @@ class Door(Base):
             self.guard.account(Doc(doctype='User', name='new@x', roles=[]), 'validate')
             self.guard.employee(Doc(doctype='Employee', user_id=HER))
             self.guard.employee(Doc(doctype='Employee', user_id=None))
-            for work in (lambda: self.guard.account(Doc(doctype='User', name=MEENA, roles=[]), 'validate'), lambda: self.guard.employee(Doc(doctype='Employee', user_id=MEENA)),
-                         lambda: self.guard.account(Doc(doctype='User', name='new@x', roles=[Row(role='Outside Reader')]), 'validate')):
+            for work in (lambda: self.guard.account(Doc(doctype='User', name=MEENA, roles=[]), 'validate'), lambda: self.guard.employee(Doc(doctype='Employee', user_id=MEENA))):
                 self.refused('outside_not_known', work)
+            first = Doc(doctype='User', name='new@x', roles=[Row(role='Outside Reader'), Row(role='Employee')])
+            self.guard.account(first, 'validate')
+            self.assertEqual([row.role for row in first.roles], ['Employee'])
             with mock.patch.object(DB, 'all', side_effect=RuntimeError('the database is away')):
                 self.door('/desk', 'GET', 'Guest')
                 self.refused('outside_not_known', self.door, '/desk', 'GET', 'buyer@x')      # nothing tells them apart then
@@ -808,7 +810,9 @@ class Door(Base):
         for event in ('on_trash', 'before_rename'):
             self.refused('outside_account_fixed', self.guards.account, doc, event)
         self.refused('outside_account_fixed', self.guards.account, FRAPPE.get_doc('User', HEAD), 'before_rename', HEAD, MEENA)
-        self.refused('outside_account_fixed', self.guards.account, Doc(doctype='User', name='new@x', roles=[{'role': 'Outside Reader'}]), 'validate')
+        first = Doc(doctype='User', name='new@x', user_type='System User', roles=[{'role': 'System Manager'}, {'role': 'Outside Reader'}])
+        self.guards.account(first, 'validate')
+        self.assertEqual(([row.role for row in first.roles], first.user_type), (['System Manager'], 'System User'), 'the setup wizard gives every role; this one is taken out')
         self.refused('release_first', self.guards.employee, Doc(doctype='Employee', user_id=MEENA.upper()))
         self.assertEqual(TOLD[-1][0], [ADMIN2, ADMIN], 'HR is not left alone with it')
         told = len(TOLD)
@@ -1144,6 +1148,49 @@ class Ending(Base):
         self.service.compare()
         self.assertTrue(self.signin.people[MEENA]['has_key'], 'a new key is not taken away')
         self.assertEqual(len(MAILS), 1)
+
+    def test_after_a_stop_the_old_key_goes_whatever_period_the_signin_service_has(self):
+        self.signin.people[MEENA].update(has_key=True, ends=self.signin.people[MEENA]['ends'] + 3600)        # changed there, before the hourly look
+        second = self.let_in(first='2030-01-21', last='2030-01-30')
+        self.as_(HEAD)
+        self.api.stop(self.name)
+        self.assertEqual((self.signin.people[MEENA]['case'], self.signin.people[MEENA]['has_key']), (second, False))
+
+    def test_an_access_that_the_signin_service_never_got_and_that_was_stopped_ends_the_key_too(self):
+        self.signin.people[MEENA]['has_key'] = True                     # the key of the first access
+        joined = self.let_in(first='2030-01-21', last='2030-01-30')
+        CLOCK[0] = datetime(2030, 1, 21, 9, tzinfo=timezone.utc)
+        self.signin.no = MEENA                                          # away when the second one begins
+        self.as_('Administrator')
+        self.service.tick()
+        self.as_(HEAD)
+        self.assertEqual(self.api.stop(joined), {'code': 'signin_service_follows'})
+        self.signin.no = None
+        third = self.let_in(first='2030-01-21', last='2030-01-25')      # before the next minute
+        self.assertEqual((self.signin.people[MEENA]['case'], self.signin.people[MEENA]['has_key']), (third, False))
+        self.signin.people[MEENA]['has_key'] = True                     # the new one
+        self.as_('Administrator')
+        self.service.tick()
+        self.service.compare()
+        self.assertTrue(self.signin.people[MEENA]['has_key'], 'the waiting end of the stopped one does not take the new key')
+
+    def test_a_new_access_after_a_stop_keeps_its_new_key(self):
+        self.as_(HEAD)
+        self.api.stop(self.name)
+        self.let_in(first='2030-01-06', last='2030-01-30')
+        self.signin.people[MEENA]['has_key'] = True
+        self.signin.people[MEENA]['ends'] += 60
+        self.service.compare()
+        self.assertTrue(self.signin.people[MEENA]['has_key'])
+
+    def test_a_mail_that_was_not_sent_is_sent_later(self):
+        DB.set_value('Outside Access Person', DB.get_value('Outside Access Person', {'parent': self.name}), 'invited', 0)
+        DB.commit()
+        with mock.patch.object(FRAPPE, 'sendmail', side_effect=RuntimeError('no mail server')):
+            self.service.invite(FRAPPE.get_doc('Outside Access', self.name))
+        self.assertFalse(DB.get_value('Outside Access Person', {'parent': self.name}, 'invited'))
+        self.service.invite(FRAPPE.get_doc('Outside Access', self.name))
+        self.assertEqual((len(MAILS), DB.get_value('Outside Access Person', {'parent': self.name}, 'invited')), (1, 1))
 
     def test_a_later_access_that_is_stopped_leaves_the_running_one_alone(self):
         self.signin.people[MEENA]['has_key'] = True

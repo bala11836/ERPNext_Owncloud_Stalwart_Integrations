@@ -86,7 +86,7 @@ def account(doc, method=None, *args, **kwargs):
     """User. While there is a fault, nobody becomes an outside reader and the account of one is not changed."""
     def broken():
         if any(row.get('role') == ROLE for row in doc.get('roles') or []):
-            _refuse()
+            doc.set('roles', [row for row in doc.get('roles') if row.get('role') != ROLE])
         if frappe.db.exists('User', doc.name):
             _refuse_if(doc.name)
     return _ask('account', broken, doc, method, *args, **kwargs)

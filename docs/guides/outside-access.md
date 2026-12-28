@@ -58,7 +58,8 @@ else is refused, also what a later app brings.
   the person's name.
 - **The end** is a moment in real time that every request compares with the clock. The job that follows switches the account off and tells the sign-in
   service; if it is late, nothing stays open.
-- **An outside account stays one after its end.** It cannot be given a role, a key or a staff record, be renamed or deleted. Only when the person is
+- **An outside account stays one after its end, and no other account becomes one.** The role is taken out of any other account that is given it (the setup
+  wizard gives the first administrator every role). An outside account cannot be given a role, a key or a staff record, be renamed or deleted. Only when the person is
   hired, and nothing of theirs is open, does an administrator release it; then it is an ordinary account, switched off and without any role.
   If HR links the staff record earlier, that is refused (`release_first`) and the administrators are asked, once a day.
 - **A fault** stops nobody who has a Desk. When the record cannot be read, or our own code has an error or does not load, that is written in the error log (an

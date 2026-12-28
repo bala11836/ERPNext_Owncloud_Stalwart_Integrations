@@ -97,6 +97,9 @@ class Names(unittest.TestCase):
 
     def test_what_a_list_shows(self):
         self.assertEqual([self.names.shown(user) for user in ('asha@x', 'gone@x', 'out@x', 'Administrator')], ['Asha Devi Rao', 'Ravi', 'out@x', 'Administrator'])
+        self.staff.append({'user_id': None, 'employee_name': 'Stranger', 'status': 'Active'})
+        self.staff.append({'user_id': '', 'employee_name': 'Stranger', 'status': 'Active'})
+        self.assertEqual([self.names.shown(nobody) for nobody in (None, '')], [None, ''], 'not somebody whose record names no account')
 
     def test_no_update_writes_a_name(self):
         hooks = (ROOT / 'erpnext_drive_integrations/hooks.py').read_text(encoding='utf-8')

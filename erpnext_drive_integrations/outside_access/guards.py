@@ -118,8 +118,7 @@ def account(doc, method=None, *args, **_kwargs):
             refuse('outside_account_fixed')
         return
     if not ours and not outside:
-        if any(row.get('role') == rules.ROLE for row in doc.get('roles') or []):
-            refuse('outside_account_fixed')
+        _without_the_role(doc)
         return
     if not ours and doc.get('enabled') and not (doc.get_doc_before_save() or {}).get('enabled'):
         refuse('outside_account_fixed')     # it is switched on by an approval only
@@ -131,6 +130,13 @@ def account(doc, method=None, *args, **_kwargs):
             doc.set(field, None)
     if doc.meta.has_field('role_profiles'):
         doc.set('role_profiles', [])
+
+
+def _without_the_role(doc):
+    """Taken out, not refused: Frappe's setup wizard gives the first administrator every role there is, and with this one they would count as somebody
+    from outside. It opens nothing, so nobody loses anything."""
+    if any(row.get('role') == rules.ROLE for row in doc.get('roles') or []):
+        doc.set('roles', [row for row in doc.get('roles') if row.get('role') != rules.ROLE])
 
 
 def _known(user):

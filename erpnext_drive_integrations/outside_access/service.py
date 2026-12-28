@@ -328,7 +328,10 @@ def follow(name):
     """What follows the end: the sessions, the account, the sign-in service. True when all is done; else the job asks again each minute."""
     from erpnext_drive_integrations.portal import sso
     readers.forget()
-    doc, whole = frappe.get_doc(rules.CASE, name), True
+    doc, whole = frappe.get_doc(rules.CASE, name, for_update=True), True
+    if not doc.close_waits:
+        frappe.db.commit()
+        return True                 # another call did it meanwhile
     for row in doc.people:
         try:
             sso.end_sessions(row.user)
@@ -342,6 +345,7 @@ def follow(name):
                 user.flags.outside_access = True
                 user.save(ignore_permissions=True)
             _signin().dismiss(row.user)
+            frappe.db.set_value(rules.PERSON, row.name, 'key_ended', 1, update_modified=False)
         except Exception:  # noqa: BLE001 - one person's failure keeps nobody else's access open
             whole = False
             frappe.log_error(title='P409: an outside access has ended here, the sign-in service follows')
@@ -360,32 +364,37 @@ def _let_in(user, one):
     """The sign-in service gets this access. An access that joins the one before keeps the passkey (its `admit` sees to that). But after a
     stop the old passkey never works again: it goes first, once, and only then the next access exists there. Whoever has none gets a link by
     itself (`invite`)."""
-    stopped = [row['name'] for row in frappe.get_all(rules.PERSON, filters={'user': user, 'parenttype': rules.CASE, 'released': 0, 'key_ended': 0}, fields=['name', 'parent'])
-               if row['parent'] != one['case'] and _was_held(user, row['parent'])]
+    rows = _rows(user)
+    stopped = [row for row in rows if not row['key_ended'] and row['parent'] != one['case'] and _ran_and_was_stopped(row['parent'])]
     before = None if stopped else _held(user)
     if stopped:
         _signin().dismiss(user)
     _signin().admit(user, one['starts'], one['ends'], one['case'])
-    for name in stopped:
-        frappe.db.set_value(rules.PERSON, name, 'key_ended', 1, update_modified=False)
+    for row in stopped:
+        frappe.db.set_value(rules.PERSON, row['name'], 'key_ended', 1, update_modified=False)
     if before != (one['starts'], one['ends']) and not (_signin().state(user) or {}).get('has_key'):
-        for name in frappe.get_all(rules.PERSON, filters={'user': user, 'parent': one['case'], 'invited': 1}, pluck='name'):
-            frappe.db.set_value(rules.PERSON, name, 'invited', 0, update_modified=False)
+        for row in rows:
+            if row['parent'] == one['case']:
+                frappe.db.set_value(rules.PERSON, row['name'], 'invited', 0, update_modified=False)
 
 
-def _was_held(user, case):
-    """Whether this access was stopped and is the one the sign-in service still has. One that was stopped before it began there leaves the
-    passkey of the running one alone."""
-    case = frappe.db.get_value(rules.CASE, case, ['state', 'starts', 'ends'], as_dict=True)
-    if not case or case['state'] != rules.STOPPED:
-        return False
-    return _held(user, False) == (int(case['starts'] or 0), int(case['ends'] or 0))
+def _rows(user):
+    """This person in every access, locked until the next commit and as stored now: two at once do not both take a passkey away."""
+    return frappe.db.sql(f'SELECT `name`, `parent`, `key_ended` FROM `tab{rules.PERSON}` WHERE `user`=%s AND `parenttype`=%s AND COALESCE(`released`, 0)=0 FOR UPDATE',
+                         (user, rules.CASE), as_dict=True)
 
 
-def _held(user, only_active=True):
+def _ran_and_was_stopped(case):
+    """By our record alone: what the sign-in service has may be another period (changed there, or missed). An access that was stopped before
+    its first day leaves the passkey of the running one alone."""
+    case = frappe.db.get_value(rules.CASE, case, ['state', 'starts', 'closed_seconds'], as_dict=True)
+    return bool(case) and case['state'] == rules.STOPPED and int(case['starts'] or 0) <= int(case['closed_seconds'] or 0)
+
+
+def _held(user):
     """(start, end) of the access that the sign-in service has for this person, or None."""
     holds = _signin().state(user)
-    return (holds.get('starts'), holds.get('ends')) if holds and (holds.get('active') or not only_active) else None
+    return (holds.get('starts'), holds.get('ends')) if holds and holds.get('active') else None
 
 
 def release(person):
@@ -439,9 +448,10 @@ def invite(doc):
         try:
             if _held(row.user) != (int(doc.starts), int(doc.ends)):
                 continue        # the sign-in service does not have this access yet: asked again in a minute
-            if not _signin().state(row.user).get('has_key'):
-                _mail(doc, row.user, _signin().invite(row.user))
-            frappe.db.set_value(rules.PERSON, row.name, 'invited', 1, update_modified=False)
+            link = None if _signin().state(row.user).get('has_key') else _signin().invite(row.user)
+            frappe.db.set_value(rules.PERSON, row.name, 'invited', 1, update_modified=False)       # undone below when the mail fails
+            if link:
+                _mail(doc, row.user, link)
             frappe.db.commit()
         except Exception:  # noqa: BLE001 - asked again in a minute; the link itself is written nowhere
             frappe.db.rollback()

@@ -25,6 +25,8 @@ def _full(values):
 
 def legal(user):
     """The name in the staff record of this account, also after the person has left; None without a record."""
+    if not user:
+        return None             # else every staff record that names no account would match
     rows = frappe.get_all('Employee', filters={'user_id': user}, fields=['employee_name', 'status']) or []
     rows.sort(key=lambda row: row.get('status') != 'Active')
     return next((_plain(row.get('employee_name')) for row in rows if _plain(row.get('employee_name'))), None)

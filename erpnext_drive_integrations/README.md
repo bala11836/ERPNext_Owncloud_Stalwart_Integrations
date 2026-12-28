@@ -15,6 +15,7 @@ Installs one Frappe app, `erpnext_drive_integrations`, that composes independent
 - `erpnext_drive_integrations/bootstrap.py`
 - `erpnext_drive_integrations/settings_fill.py`
 - `erpnext_drive_integrations/migrate_steps.py`
+- `erpnext_drive_integrations/cache_hash.py`
 - `erpnext_drive_integrations/migration.py`
 - `erpnext_drive_integrations/modules.txt`
 - `erpnext_drive_integrations/patches.txt`
@@ -26,6 +27,7 @@ Installs one Frappe app, `erpnext_drive_integrations`, that composes independent
 - `tests/test_hook_composition.py`
 - `tests/test_settings_fill.py`
 - `tests/test_migrate_steps.py`
+- `tests/test_cache_hash.py`
 
 ## Requirements
 
@@ -50,11 +52,15 @@ page (Single) is added to its `PAGES`.
 a removed app. `migrate_steps.own_fields` makes our fields all the same; `migrate_steps.go_on` runs a step of comfort (a menu link), reports its
 failure in the error log and goes on. A step that keeps something closed is never run by `go_on`: it stops the update.
 
+**A hash in the cache:** read it with `cache_hash.read(name)`. Frappe's own `hgetall` gives the keys as bytes, and a look-up by text then
+finds nothing, without an error. `tests/test_cache_hash.py` fails for a direct read. A test's stand-in for the cache answers bytes too.
+
 ## Tests
 
 - `tests/test_hook_composition.py`
 - `tests/test_settings_fill.py`
 - `tests/test_migrate_steps.py`
+- `tests/test_cache_hash.py`
 
 Run all suites offline with `python tools/run_unit_tests.py` in the matching ERP Python environment.
 

@@ -65,7 +65,8 @@ COMPUTER_DEVICES = (rules.QR,)
 
 FULL_RIGHTS = 'full_rights'  # `full_rights` (27 December 2026): answered by the owner, who need not be an administrator
 PERSONAL = 'personal_data'   # `personal_window` (27 December 2026): the one page an HR Head uses too, for one record of a person
-CARRIED = (UPDATES, PERSONAL, FULL_RIGHTS)   # questions that are no settings
+OUTSIDE = 'outside_access'   # `outside_access.service` (28 December 2026): the head of a department and an administrator say yes to a team from outside
+CARRIED = (UPDATES, PERSONAL, FULL_RIGHTS, OUTSIDE)   # questions that are no settings
 
 ROW = ['name', 'user', 'state', 'setting_page', 'setting_key', 'before_value', 'new_value', 'reason', 'expires_at',
        'creation', 'computer_session', 'computer_mark', 'computer_signed_in_at', 'closed_because', 'public_id']
@@ -113,15 +114,21 @@ def _too_long_ago(record):
                                       presence.setting('second_device_max_hours')))
 
 
-def require_admin_computer(heads=False, owner=False):
+def _outside_head(user):
+    """A head of a department: this way is open to them for OUTSIDE only."""
+    from erpnext_drive_integrations.custom_hr import installed, owner_rules
+    return any(departments and owner_rules.one_account(user, each) for each, departments in (installed.heads() or {}).items())
+
+
+def require_admin_computer(heads=False, owner=False, outside=False):
     """The admin on their own signed-in computer: (user, the sign-in's registry row). A browser session made by a
     verified sign-in of this very person, on a device of COMPUTER_DEVICES, not older than `second_device_max_hours`;
     never an app token, an API key, a password session or the built-in Administrator. `heads`: also an HR Head;
-    `owner`: also the owner, who need not be an administrator."""
+    `owner`: also the owner, who need not be an administrator; `outside`: also a head of a department."""
     from erpnext_drive_integrations.portal import mobile, sso
     user = frappe.session.user
     if user in admin_phone.PROTECTED_USERS or not (
-            _admin(user) or heads and access.is_hr_head(user) or owner and access.is_owner(user)):
+            _admin(user) or heads and access.is_hr_head(user) or owner and access.is_owner(user) or outside and _outside_head(user)):
         _refuse(_('Only the admin can do this.'), 'not_allowed', frappe.PermissionError)
     token = mobile.token_binding_now() is not None or frappe.get_request_header('Authorization')
     record = None if token or not sso.session_subject() else sso.current_record()
@@ -148,12 +155,12 @@ def _admin(user):
 
 
 def _require_app():
-    """The admin, or an HR Head or the owner (`_open` keeps them to PERSONAL), in the app itself on the key phone: (user,
+    """The admin, or an HR Head, the owner or a head of a department (`_open` keeps them to their own questions), in the app itself on the key phone: (user,
     the app's sign-in). A web page on the phone cannot sign."""
     from erpnext_drive_integrations.custom_hr import admin_tools
     from erpnext_drive_integrations.portal import mobile
     user = frappe.session.user
-    if not _admin(user) and (access.is_hr_head(user) or access.is_owner(user)):
+    if not _admin(user) and (access.is_hr_head(user) or access.is_owner(user) or _outside_head(user)):
         admin_tools.require_phone()
     else:
         user = admin_phone.require_admin()
@@ -308,7 +315,7 @@ def keep(user, record, page, key, before, after, reason, also=None):
 
 def _mine(change, lock=False):
     """This computer sign-in's own change, or refused (one answer, whatever the reason)."""
-    user, record = require_admin_computer(heads=True, owner=True)
+    user, record = require_admin_computer(heads=True, owner=True, outside=True)
     row = (_locked if lock else _read)({'public_id': str(change or '')})
     if not row or row.user != user or row.computer_session != record['hash']:
         _refuse(_('This change was not started here. Start again.'), 'change_unknown')
@@ -361,6 +368,9 @@ def _carrier(page):
     if page == FULL_RIGHTS:
         from erpnext_drive_integrations.custom_hr import full_rights
         return full_rights
+    if page == OUTSIDE:
+        from erpnext_drive_integrations.outside_access import service
+        return service
     from erpnext_drive_integrations.custom_hr import personal_window
     return personal_window
 
@@ -461,8 +471,10 @@ def _open(row, user):
     if not _computer_live(row):
         _refuse(_('The computer was signed out, so nothing was changed. Sign in there and start again.'),
                 'computer_signed_out')
-    # An HR Head and the owner: personal records; the owner also full rights in the sign-in service. Nothing else.
-    if row.setting_page != PERSONAL and not _admin(user) and not (row.setting_page == FULL_RIGHTS and access.is_owner(user)):
+    # An HR Head and the owner: personal records; the owner also full rights in the sign-in service; a head of a department: a team from
+    # outside. Nothing else.
+    if not _admin(user) and not {PERSONAL: lambda: access.is_hr_head(user) or access.is_owner(user), FULL_RIGHTS: lambda: access.is_owner(user),
+                                 OUTSIDE: lambda: _outside_head(user)}.get(row.setting_page, lambda: False)():
         _refuse(_('Only the admin can do this.'), 'not_allowed', frappe.PermissionError)
     return row
 

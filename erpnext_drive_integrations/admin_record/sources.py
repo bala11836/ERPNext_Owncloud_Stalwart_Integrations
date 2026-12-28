@@ -18,7 +18,8 @@ def called(user):
     """The full name, and the sign-in name with it when somebody else has the same."""
     import frappe
     name = ownership.full_name(user)
-    return f'{name} ({user})' if set(frappe.get_all('User', filters={'full_name': name}, pluck='name')) - {user} else name
+    others = {*frappe.get_all('User', filters={'full_name': name}, pluck='name'), *frappe.get_all('Employee', filters={'employee_name': name}, pluck='user_id')}
+    return f'{name} ({user})' if name != user and others - {user, None, ''} else name
 
 
 def passes(first, until):

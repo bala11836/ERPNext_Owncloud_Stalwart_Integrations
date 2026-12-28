@@ -653,6 +653,17 @@ class Page(Site):
             self.assertEqual(len(FAKE.sent), 1, 'never sent again without the two lists')
             self.assertEqual((FAKE.single['sites'], self.actions(), len(self.api.requests()['requests'])), ([], ['asked'], 1))
 
+    def test_a_desk_address_that_is_the_front_of_the_site_is_logged_and_the_list_still_goes_out(self):
+        before, FAKE.publisher = FAKE.publisher, (200, {'ok': True, 'warnings': ['desk_url_front_page']})
+        try:
+            FAKE.errors.clear()
+            self.add()
+            self.assertEqual(len(FAKE.errors), 1)
+            self.assertIn('desk_url_front_page', str(FAKE.errors[0]))
+            self.assertIn('tax', self.listed())
+        finally:
+            FAKE.publisher = before
+
     def test_a_save_whose_end_is_not_known_is_put_right_by_the_hourly_job(self):
         self.add()
         kept, FAKE.committed = FAKE.sent[-1], FAKE.state()

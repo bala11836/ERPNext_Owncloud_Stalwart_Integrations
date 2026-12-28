@@ -182,6 +182,22 @@ class PageTabs(keys.Browser):
         self.assertEqual(chat.evaluate('TOLD').pop(), ['project', '!n'])
         self.assertEqual(self.saved, [])
 
+    def test_the_thin_clients_mark_in_the_address_changes_no_tab(self):
+        for mark in ('0', '1'):
+            with self.subTest(thinclient=mark):
+                page = self.begin(client=False, query='?thinclient=' + mark, more=keys.THIN if mark == '1' else '')
+                self.assertEqual(page.evaluate("localStorage.getItem('thinclient')"), '1' if mark == '1' else None)
+                self.go(page, 'chat')
+                self.assertEqual(self.tabs(page), ['*North <b>1</b>3', 'South'])
+                self.tab(page, 'South')
+                self.assertEqual(self.frame(page, 'chat.example.com').evaluate('TOLD'), [['project', '!n'], ['project', '!s']])
+                self.go(page, 'mail')
+                self.assertEqual(self.tabs(page), ['*Asha Rao2', 'Accounts5'])
+                self.go(page, 'erpnext')
+                self.right(page, '.item-anchor >> nth=0').click()
+                self.settle(page)
+                self.assertEqual(self.tabs(page), ['ERP', '*Stock Entry'])
+
     def test_somebody_with_one_project_is_asked_once(self):
         page = self.begin(one=True)
         self.go(page, 'chat')

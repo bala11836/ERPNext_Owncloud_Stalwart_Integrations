@@ -273,6 +273,13 @@
   </main>
 <script>
 (function () {
+  // A thin client's mark goes on to the Desk; without it the Desk takes the machine for an ordinary PC (no Browser).
+  var asked = new URLSearchParams(location.search), zone = document.querySelector("a.zone");
+  if (zone && zone.origin === location.origin && asked.get("thinclient") === "1") {
+    var to = new URL(zone.href); to.searchParams.set("thinclient", "1");
+    if (asked.get("signed_out") === "other-computer") to.searchParams.set("signed_out", "other-computer");
+    zone.href = to.href;
+  }
   if (/^test[.-]/.test(location.hostname)) { var b = document.createElement("div"); b.className = "test-banner"; b.textContent = "TEST SITE"; document.body.appendChild(b); }
   var el = document.getElementById('soon'), text = el.getAttribute('data-text') || '';
   if (!text) el.hidden = true;

@@ -1143,6 +1143,25 @@ Made against: v16.60.2 (`2df0425`).
 - **Tests:** `tests/test_site_locale.py`.
 - **Workaround to retire:** no.
 
+### FRAPPE-OUTSIDE-READERS An account that opens six calls and nothing else; the name of an account (P409)
+
+- **What:** the last check of who is calling (`custom_hr/administrators.py`, `check_request`, in `auth_hooks`) refuses every address but ours for an outside reader; `has_permission` and `permission_query_conditions` for
+  `*` give such an account no record and no row; `doc_events` for `*` and `before_job` refuse saving and jobs. `User.validate` sets the one role and
+  `Website User` after Frappe chose the kind of account, and refuses a typed name (a new account gets HR's name or its address); `Employee.on_update` writes HR's corrected name into the account.
+- **How:** `outside_access/hooks.py`, `outside_access/door.py`, `outside_access/guards.py`, `custom_hr/account_names.py`, root `hooks.py`.
+- **Relies on:** `auth_hooks` running on every request after keys and tokens; hooks named `*` being asked for every kind of record; `on_trash`,
+  `before_rename` and `before_change` (also for `db_set`) running for `*`. Read in Frappe 16.63.1.
+- **Upgrade:** **re-check** (silent). Run `outside_access.check.every_kind` on the test site, and `tests/test_outside_access.py` with `OUTSIDE_APPS`
+  set to the sources of the new versions.
+- **Tests:** `tests/test_outside_access.py`, `tests/test_account_names.py`.
+
+### ERPNEXT-OUTSIDE-READERS Fields and project of ten kinds of records are read directly (P409)
+
+- **What:** Sales Order, Purchase Order, Sales Invoice, Purchase Invoice, Payment Entry, Purchase Receipt, Delivery Note, their lines, Payment Entry Reference and
+  GL Entry are read by SQL with the field names of `outside_access/rules.py`; whose project a line has: its own, else that of the record.
+- **Upgrade:** **re-check** (a renamed field is loud, a new way to hold pay in one of these is silent). Read what is new in these kinds before adding a field.
+- **Tests:** `tests/test_outside_access.py` with `OUTSIDE_APPS` compares every field with the sources (ERPNext 16.62.0).
+
 ## ERPNext
 
 Made against: v16.60.0 (`886ab6a`). See also FRAPPE-5, -7, -8, -18.
@@ -2811,6 +2830,21 @@ every authentik upgrade.**
   and one window opens and ends. An update could make a group superuser again: `state()` shows `only_way_to_full_rights`.
 - **Workaround to retire:** when authentik can give full rights for a limited time.
 - **Tests:** `tests/test_full_rights.py`, `integrations/authentik/full-rights/test_native.py`.
+
+### AUTHENTIK-26 Outside readers: an own way in, for a time, to the ERP only
+
+- **What and why:** auditors read in the business system with a passkey of their own laptop, which nobody else may use (owner, 28 December 2026; P409). `integrations/authentik/outside-reader/outside_reader.py` makes a group,
+  two flows with their stages and policies, a redirect step right after the name in the ordinary sign-in flow, a policy on every authorization flow, a policy in the place of the staff group on the ERP's applications, a claim and the
+  application `outside-reader-commands`. Every other application without a staff group gets a plain rule "not this group" (mode "all") and a policy with its text. Live objects, with a receipt, a rollback and `everybody_out`. The browser block has an optional setting `outside_readers`.
+- **Relies on (2026.8.7):** the redirect stage's mode `flow` with `keep_context` handing on `pending_user` and the address to go back to; `authentication: require_redirect`; `ReevaluateMarker` dropping a step whose
+  policy says no; a policy changing `flow_plan.context`; the deny stage's text from `deny_message`; an invitation deleted when it is opened and `continue_flow_without_invitation`; `device_type_restrictions` when a key is made and `webauthn_allowed_device_types` per
+  step at the sign-in; `auth_method_args.mfa_devices`; `session_duration` as a fixed end and `terminate_other_sessions`; the login event's `context.http_request.path` naming the flow; `check_access`; `goauthentik.io/user/can-change-*`;
+  authentik's list of kinds (`mds/aaguid.json`) knowing Windows Hello; an external account not opening the user pages; policy results not kept (`AUTHENTIK_CACHE__TIMEOUT_POLICIES=0`);
+  a negated group binding answered by the engine itself (`policies/engine.py`, `compute_static_bindings`), while a policy that raises an error gives the binding's `failure_result` (`policies/process.py`).
+- **Upgrade:** **re-check:** "Real authentik" (`.github/workflows/full-rights-real.yml`) passes with the new version, `check(profile)` is `[]`, then step 6 of the tool's README. **Loud** if a name changes (nobody from outside gets in); a login event without its
+  path refuses too.
+- **Workaround to retire:** the notice on the page of a refused application, when authentik shows a flow policy's text there (`handle_no_permission_authenticated()` without the result).
+- **Tests:** `tests/test_outside_reader_signin.py`, `tests/test_outside_signin.py`, `integrations/authentik/outside-reader/test_native.py`.
 
 ## ownCloud oCIS and ownCloud Web (Drive)
 
@@ -4945,7 +4979,8 @@ read from the trial server that day).
   expiration, aclTags}` answering `{preAuthKey.key}`; an API key as `Authorization: Bearer`. Phones joining (P241,
   built ahead and merged off; the owner decides the switch-on date) also rely on `node.preAuthKey.id` on every node (the person
   behind a phone node); their keys are made by the narrow key service next to Headscale (`preAuthKey.id` in its
-  answer, `POST /api/v1/preauthkey/expire`), never by the ERP.
+  answer, `POST /api/v1/preauthkey/expire`), never by the ERP. Before the first call `GET /version`, open to anyone, must answer `version` and `commit`: without them
+  no key is sent and the page says that the server could not be reached (**loud**).
 - **How:** `erpnext_drive_integrations/private_network/headscale.py` (calls), `rules.py` (the auth id from a stick's
   code: `hskey-authreq-` plus the code without spaces), `api.py`.
 - **Upgrade:** **re-check** at every Headscale upgrade on the test site: list, approve a waiting request, tag, expire,

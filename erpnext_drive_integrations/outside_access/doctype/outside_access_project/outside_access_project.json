@@ -1,0 +1,31 @@
+{
+ "doctype": "DocType",
+ "name": "Outside Access Project",
+ "module": "Outside Access",
+ "engine": "InnoDB",
+ "creation": "2026-12-28 12:00:00.000000",
+ "modified": "2026-12-28 12:00:00.000000",
+ "modified_by": "Administrator",
+ "owner": "Administrator",
+ "states": [],
+ "autoname": "hash",
+ "sort_field": "creation",
+ "sort_order": "DESC",
+ "permissions": [],
+ "description": "A project an outside team may read (P409).",
+ "field_order": [
+  "project"
+ ],
+ "fields": [
+  {
+   "fieldname": "project",
+   "fieldtype": "Link",
+   "label": "Project",
+   "read_only": 1,
+   "options": "Project",
+   "reqd": 1,
+   "in_list_view": 1
+  }
+ ],
+ "istable": 1
+}

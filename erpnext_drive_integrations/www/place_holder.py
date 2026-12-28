@@ -30,9 +30,8 @@ def get_context(context):
         if sso.enabled() and sso.signed_out_elsewhere():
             frappe.local.response['location'] = sso.signin_page()
             raise frappe.Redirect
-        # P219: a thin client's mark (?thinclient=1) survives the sign-in, so the Desk sees it on its first start.
-        back = '/place_holder?thinclient=1' if frappe.form_dict.get('thinclient') == '1' else '/place_holder'
-        frappe.local.response['location'] = get_oauth2_authorize_url('authentik', back)
+        # P219: a thin client's mark (?thinclient=1) survives the sign-in, so the Desk sees it on its first start; so does ?thinclient=0.
+        frappe.local.response['location'] = get_oauth2_authorize_url('authentik', sso.desk_page())
         raise frappe.Redirect
     fullname = frappe.utils.get_fullname() or frappe.session.user
     parts = fullname.split()

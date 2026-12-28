@@ -640,9 +640,9 @@ the lower / upper header) in documents.
 
 **Why:** a photo of the screen taken with a phone cannot be prevented. It then shows whose screen it was, and when: "Ravi Kumar · 27 Dec 2026 · 14:30".
 
-**Which name.** The one in the person's active Employee record, which only HR changes. A person without one can change their own name in the ERP (the
-sign-in writes it only when the account is made), so the sign-in name, which they cannot change, stands beside it: "Ravi Kumar (ravi)". 60 characters
-at most, and the sign-in name is never the part cut off.
+**Which name.** The one in the person's active Employee record, which only HR changes. For an account without one it is the mail
+address and nothing else, 60 characters at most (owner, 28 December 2026). This replaces the name with the sign-in name beside it, "Ravi Kumar (ravi)",
+of 27 December. Nobody can type another name into an account ([reading for people from outside](outside-access.md), section 2).
 
 **What it does.** The line is repeated at a slant over the whole Desk: Home, every application, boxes, menus, the command box, a video or a file on
 the whole screen, and a file in its own window; on each screen where a Desk is open. It takes no click and no key, is not read out, not found by a

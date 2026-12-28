@@ -76,10 +76,10 @@ class Refused(Unavailable):
         self.code = code
 
 
-def _client_call(method, path, data=None):
+def _client_call(method, path, data=None, extra=None):
     from erpnext_drive_integrations.phone_app import signup_authentik
     try:
-        return client().call(method, path, data, ok=(200, 201, 204))
+        return client().call(method, path, data, ok=(200, 201, 204), **({'extra': extra} if extra else {}))
     except signup_authentik.SigninServiceError as error:
         failed = Unavailable(str(error))
         failed.status = getattr(error, 'status', None)

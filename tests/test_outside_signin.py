@@ -1,0 +1,192 @@
+"""P409: outside readers at the ERP's side of the sign-in: the real `portal.outside_signin`, `portal.sso`, `portal.browser_block` and
+`outside_access.readers` on the fake site of `test_browser_block`, and the ERP's calls heard by the real text of the sign-in service's policy.
+
+These checks fail if an outside reader gets a session outside the period, on a phone, a thin client or in our own programs, with a token that says
+something else than the record, or while the record cannot be read; if the browser block lets anybody else through; if an ordinary account is ever
+made into one; if the link gets into a log or an address; or if a lost laptop gets a new link without the administrator's yes. Written with AI
+assistance (Claude).
+"""
+import sys
+import time
+import types
+import unittest
+from pathlib import Path
+from unittest import mock
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import test_browser_block as erp  # noqa: E402
+import test_outside_reader_signin as there  # noqa: E402
+
+from erpnext_drive_integrations.custom_hr import full_rights, signin_service  # noqa: E402
+from erpnext_drive_integrations.outside_access import readers  # noqa: E402
+from erpnext_drive_integrations.portal import browser_block as block, combined, outside_signin, sso  # noqa: E402
+
+fake, MEENA, CASE = erp.fake, there.MEENA, there.CASE
+
+
+class AtTheErp(erp.Case):
+    def setUp(self):
+        super().setUp()
+        self.at, self.now = {}, int(time.time())
+        self.record = {MEENA: [{'case': CASE, 'starts': self.now - 100, 'ends': self.now + 1000, 'on': True}]}
+        for patch in (mock.patch.object(readers, 'everybody', side_effect=lambda: self.record), mock.patch.object(readers, 'clock', side_effect=lambda: self.now),
+                      mock.patch.object(readers, 'setting', return_value=8), mock.patch.object(readers, '_roles', return_value=set())):
+            patch.start()
+            self.addCleanup(patch.stop)
+
+    def come(self, claim=True, **kw):
+        said = {'case': CASE, 'ends': self.now + 1000} if claim is True else claim
+        return self.sign_in(user=kw.pop('user', MEENA), cloud_approved=kw.pop('approved', False), **({'unformat_outside': said} if said else {}), **kw)
+
+    def refused(self, code=None, **kw):
+        with self.assertRaises(fake.AuthenticationError) as caught:
+            self.come(**kw)
+        self.assertEqual(fake.session.user, 'Guest')
+        if code:
+            self.assertEqual(str(caught.exception), code)
+
+    def test_with_the_block_on_only_an_outside_reader_has_a_browser(self):
+        self.assertEqual(self.come(), block.BROWSER)
+        self.assertEqual(fake.session.user, MEENA)
+        self.jar.clear()
+        self.held()                     # everybody else: no session, as before
+        self.record[MEENA][0]['ends'] = self.now
+        self.assertTrue(block.refuses(block.BROWSER, MEENA))
+        self.record[MEENA][0].update(ends=self.now + 1, on=False)
+        self.assertTrue(block.refuses(block.BROWSER, MEENA))
+
+    def test_an_open_session_ends_with_the_period(self):
+        self.come()
+        self.open()
+        self.assertEqual(fake.session.user, MEENA)
+        self.now += 1000
+        try:
+            self.open()
+        except (erp.Page, erp.Redirected, fake.AuthenticationError):
+            pass
+        self.assertEqual(fake.session.user, 'Guest')
+
+    def test_outside_the_period_also_with_the_block_off(self):
+        self.on = 'no'
+        self.record[MEENA][0]['starts'] = self.now + 5
+        self.refused()
+        self.record[MEENA][0].update(starts=self.now - 5, ends=self.now)
+        self.refused()
+
+    def test_only_on_a_computers_own_browser(self):
+        for self.on in ('yes', 'no'):
+            for kw in (dict(agent=erp.ANDROID), dict(agent=erp.IPHONE), dict(to=erp.APP_TARGET), {block.GATE_CLAIM: True}, {block.DESKTOP_GATE_CLAIM: True},
+                       dict(unformat_device='phone'), dict(unformat_device='qr'), dict(unformat_device='apple')):
+                self.refused('outside_device', **kw)
+
+    def test_token_and_record_must_say_the_same(self):
+        good = {'case': CASE, 'ends': self.now + 1000}
+        for claim in ({**good, 'case': 'CASE-2'}, {**good, 'more': 1}, {**good, 'ends': 'x'}, {'case': CASE}, 'x', {**good, 'ends': int(time.time()) - 1}):
+            self.refused(claim=claim)
+        self.refused(claim=None)
+        self.refused(claim=None, approved=True)             # an account of the staff's with a record: not known which it is
+        self.refused(approved=True)
+        self.refused(user='pm@x')                           # the claim without a record
+        self.record = None
+        self.refused()
+
+    def test_what_cannot_be_read_is_no(self):
+        readers.everybody.side_effect = RuntimeError
+        self.assertFalse(outside_signin.reads_now(MEENA))
+        self.assertTrue(block.refuses(block.BROWSER, MEENA))
+        self.refused('outside_not_known')
+
+    def test_a_record_that_cannot_be_read_keeps_no_staff_out(self):
+        self.on = 'no'
+        readers.everybody.side_effect = RuntimeError
+        self.assertEqual(self.sign_in(), block.BROWSER)
+        self.assertEqual(fake.session.user, 'pm@x')
+
+    def test_no_account_is_made_at_the_sign_in(self):
+        claims = {'sub': 's', 'cloud_approved': False, 'unformat_outside': {'case': CASE, 'ends': self.now + 9}}
+        info = {'sub': 's', 'email': MEENA, 'email_verified': True}
+        with mock.patch.object(fake.db, 'exists', return_value=False), self.assertRaises(fake.AuthenticationError):
+            combined.ensure_user(MEENA, info, claims)
+        with mock.patch.object(fake.db, 'exists', return_value=True), mock.patch.object(fake.db, 'get_value', return_value=1):
+            combined.ensure_user(MEENA, info, claims)
+            with self.assertRaises(fake.AuthenticationError):
+                combined.ensure_user(MEENA, info, {**claims, 'unformat_outside': None})
+
+
+class TheCalls(there.Authentik):
+    """The ERP's own code against the tool's own text."""
+    def setUp(self):
+        super().setUp()
+        there.tool.apply(there.PROFILE, self.receipt)
+        self.paths, self.extra, self.down = [], [], False
+        case = self
+
+        class Service:
+            def user(self, name):
+                case.paths.append('user')
+                row = case.t.User.filter(username=name).first()
+                return row and {'pk': row.pk, 'type': row.type, 'is_active': row.is_active, 'attributes': row.attributes}
+
+            def invitation_named(self, name):
+                link = case.t.Link.filter(name=name).first()
+                return link and link.pk
+
+            def call(self, method, path, data=None, ok=(), extra=None):
+                case.paths.append(path)
+                case.now[0] += 1
+                http = case.http(path='/api/v3/' + path.partition('?')[0], user=case.erp, auth='Bearer t')
+                http.META['HTTP_X_UNFORMAT_OUTSIDE'] = extra['X-Unformat-Outside']
+                app = case.app_class(case.t.Application, slug='outside-reader-commands')
+                done, case.said = case.evaluate(there.tool.expression(there.tool.checked(there.PROFILE), 'command'),
+                                                types.SimpleNamespace(user=http.user, http_request=http, context={}, obj=app))
+                return {'passing': done}
+        for patch in (mock.patch.object(signin_service, 'client', return_value=Service()), mock.patch.object(full_rights, '_key', return_value=there.KEY),
+                      mock.patch.object(full_rights, 'site', return_value='erp.example.com'), mock.patch.object(outside_signin, '_address', return_value='https://signin.example.com'),
+                      mock.patch.object(time, 'time_ns', side_effect=lambda: self.now[0] * 10 ** 9)):
+            patch.start()
+            self.addCleanup(patch.stop)
+
+    def let_in(self):
+        outside_signin.admit(MEENA, self.now[0], self.now[0] + 9 * there.DAY, CASE)
+        link = outside_signin.invite(MEENA)
+        self.assertRegex(link, r'\Ahttps://signin\.example\.com/if/flow/outside-reader-passkey/\?itoken=\d+\Z')
+        return link
+
+    def test_the_whole_way(self):
+        self.assertIsNone(outside_signin.state(MEENA))
+        first = self.let_in()
+        self.assertEqual(outside_signin.state(MEENA)['has_key'], False)
+        self.assertIsNone(self.walk('outside-reader-passkey', link=int(first.rpartition('=')[2]))[1])
+        self.assertEqual((outside_signin.state(MEENA)['active'], outside_signin.state(MEENA)['has_key']), (True, True))
+        with self.assertRaises(signin_service.Refused) as caught:
+            outside_signin.invite(MEENA)
+        self.assertEqual((caught.exception.code, len(self.t.Device_)), ('has_key', 1))
+        self.assertNotEqual(outside_signin.invite(MEENA, new_key=True), first)
+        self.assertFalse(self.t.Device_)
+        outside_signin.tidy()
+        outside_signin.dismiss(MEENA)
+        self.assertEqual((outside_signin.state(MEENA)['active'], len(self.t.Link)), (False, 0))
+        outside_signin.dismiss('nobody@auditfirm.example')
+        self.assertFalse(any('@' in path or 'meena' in path for path in self.paths), 'no mail address in an address')
+
+    def test_an_ordinary_account_is_never_made_into_one(self):
+        with self.assertRaises(signin_service.Refused) as caught:
+            outside_signin.admit('staff', self.now[0], self.now[0] + 99, CASE)
+        self.assertEqual(caught.exception.code, 'taken')
+        self.assertEqual(self.staff.type, 'internal')
+        with self.assertRaises(signin_service.Refused):
+            outside_signin.invite('staff')
+
+    def test_what_was_not_done_is_said(self):
+        with self.assertRaises(signin_service.Refused):
+            outside_signin.admit(MEENA, self.now[0], self.now[0] + 200 * there.DAY, CASE)
+        self.let_in()
+        with mock.patch.object(outside_signin, '_command'):
+            with self.assertRaises(signin_service.Unavailable):
+                outside_signin.admit(MEENA, self.now[0], self.now[0] + 5, CASE)
+            with self.assertRaises(signin_service.Unavailable):
+                outside_signin.dismiss(MEENA)
+
+
+if __name__ == '__main__':
+    unittest.main()

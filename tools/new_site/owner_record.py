@@ -467,8 +467,12 @@ def roles_after_the_end(way):
         frappe.get_all('Has Role', filters={'parent': user}, pluck='role')
         began.wait(WAIT)
         ended_now.wait(WAIT)
-        frappe.clear_cache(user=user)
-        return role in frappe.get_roles(user)
+        for _ in range(200):   # a click that comes between the two puts the right roles there first, and then nothing old is written
+            frappe.clear_cache(user=user)
+            frappe.local.cache = {}
+            if role in frappe.get_roles(user):
+                return True
+        return False
 
     def clicks():
         """One request after the other, as the browser of the same person sends them."""

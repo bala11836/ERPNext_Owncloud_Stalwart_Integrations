@@ -32,7 +32,7 @@ ended. **Never** the sites visited, page titles or anything typed (owner, 13 Dec
 - `hooks.py`: the role's two hooks, the daily retention job and the hourly job for sessions no longer heard from.
 - Doctypes (in `cloud_integrations/doctype/`): **Thin Client Profile Settings** (single, System Manager; Frappe's
   version history records who changed what and when), its tables **Thin Client Site**, **Thin Client Device** and
-  **Thin Client Restricted Hours**, **Thin Client Session** (read only; written by the calls), and P329's **LocalSend
+  **Thin Client Restricted Hours**, **Thin Client Office Hours**, **Thin Client Session** (read only; written by the calls), and P329's **LocalSend
   Transfer** (read only, System Manager only; written by the thin clients' reports).
 - `../www/thin-client-sessions.html`, `../www/thin_client_sessions.py`, `../public/thin_client_sessions/sessions.js`: the
   admin page `/thin-client-sessions`.
@@ -73,7 +73,8 @@ Frappe's version history records who changed what and when.
 | `sites` (table: site, Offer Personal here) | none (every site on) | a site name of 1 to 80 characters, each once; on or off | Turn Personal off at a site (a weak connection, for example). |
 | `devices` (table) | none | a thin client's name (`thinclient-…`, as the Devices page shows it), a site of 1 to 80 characters, a company (optional); each thin client once | Which site and company each thin client is at. A thin client not listed has no site (on) and no company. |
 | `restricted_hours` (table: applies to, value, days, from, to) | none | Company or Site; a name; days empty (every day) or a comma list of Mon..Sun (the day a window starts); from and to both times, not equal; to before from runs overnight; several rows per company or site | During these hours Personal is not offered, except short sessions. A thin client follows its site's rows when its site has any, else its company's (the most specific wins). The thin client's own local time. |
-| `short_sessions` | on | on or off | Allow short personal sessions during restricted hours. |
+| `office_hours` (table: applies to, value, `free_time_only`, from, to, `mon` to `sun`, `holidays`) | none (open all day); a new row: limit off, 09:00 to 18:00, Sunday open, holidays on | Company or Site; a name, once per level; both times, not equal; to before from runs overnight | "Limit Personal to free time" (owner, 28 December 2026). While it is on, the office hours are restricted hours on every day that is not ticked under "Open all day on" and is no company holiday. See "Free time" below. |
+| `short_sessions` | on | on or off | Short sessions during office hours, and during the older `restricted_hours`. |
 | `short_minutes` | 5 | 1 to 30 | How long a short session lasts; the thin client warns one minute before its end, then wipes it ("short-session"). |
 | `short_per_day` | 3 | 1 to 20 | Short sessions a person may open a day (the thin client's own day, on any thin client). |
 | `short_gap_minutes` | 30 | 0 to 240 | The least time from the end of one short session (or now, while one is open) to the start of the next. |
@@ -310,6 +311,19 @@ stored with a blocked address. Changes to the list are in the doctype's version 
 - **Daily** `purge`: sessions that started more than `retention_days` ago are deleted.
 - **Daily** `localsend_api.purge` (P329): LocalSend transfer records older than `localsend_retention_days` (365 by
   default) are deleted.
+
+## Free time (`office_hours`; owner, 28 December 2026)
+
+- A row makes the same windows as `restricted_hours` (`rules.office_windows`), so everything after `windows_for` is one
+  rule and the thin client's answers keep their form. Rows of both kinds for the same name add up. A site with any row of
+  its own ignores its company's; a site's row with the limit off means open all day there.
+- A day open all day, or a holiday, is open from midnight to midnight. Overnight hours are two windows, one on each day.
+- **Holidays** (`free_time.py`): the list assigned to the company in Frappe HR for that day (Holiday List Assignment), else
+  the Company's default list. Full days count, weekly days off too; a half day is an ordinary day. A site uses the company
+  of each thin client; one without a company uses the only company there is, when there is just one.
+- No list, or one that ended: ordinary days, and the settings page says so (`holiday_notes`, shown by the page's script).
+  What cannot be read never stops an answer: one line in the Error Log, ordinary days.
+- The page's words are in `rules.TEXTS`, the labels in the doctype Thin Client Office Hours.
 
 ## Tests
 

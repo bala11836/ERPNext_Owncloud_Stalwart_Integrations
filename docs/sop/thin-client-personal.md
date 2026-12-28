@@ -1,6 +1,6 @@
 # Personal on thin clients: a site off or on, restricted hours, taking the role from a person, and a misuse report
 
-**Status:** applies once P236 is on production · **Owner of this SOP:** admin · **Last reviewed:** 13 December 2026
+**Status:** applies once P236 is on production · **Owner of this SOP:** admin · **Last reviewed:** 28 December 2026
 
 ## Purpose
 
@@ -37,19 +37,25 @@ this SOP must not be used to look for more.
    sessions open there end at their next beat (five minutes at most) and are wiped.
 4. **On again:** tick **Offer Personal here**, or remove the row.
 
-### 2. Restricted hours and short sessions
+### 2. Free time, restricted hours and short sessions
 
-1. Table **Restricted hours**: one row per window: **Applies to** Company or Site, the name, the days (empty: every
+1. **Personal without a time limit outside office hours:** add one row for the company, or for one site. Tick **Limit Personal
+   to free time**, set the **Office hours** and the days under **Open all day on**. **Also on company holidays** uses the
+   company's holiday list in ERPNext: enter next year's list before the old one ends. The page says when a list is missing
+   or has ended; until then holidays count as ordinary days. A site with a row of its own follows only that; its row with
+   the limit off means open all day there.
+2. Other hours: table **Restricted hours**: one row per window: **Applies to** Company or Site, the name, the days (empty: every
    day), **From** and **To** (the thin client's own local time; To before From runs overnight, for example 22:00 to
    06:00). Several rows for the same company or site are allowed. A site with its own rows follows only those; other
    sites follow their company's rows.
-2. **Short sessions** (on by default): their length (`short_minutes`, 1 to 30, default 5), how many a person may have a
+3. **Short sessions** (on by default): their length (`short_minutes`, 1 to 30, default 5), how many a person may have a
    day (`short_per_day`, 1 to 20, default 3) and the least time between them (`short_gap_minutes`, 0 to 240, default
-   30). Turn **Allow short personal sessions during restricted hours** off to offer nothing during those hours.
-3. Save. A refusal names what to correct (`tc_bad_time`, `tc_bad_days`, `tc_bad_level`, `tc_setting_out_of_range`).
-4. Check on one thin client of the site, inside the hours: without short sessions it shows only Work; with them,
+   30). Turn **Short sessions during office hours** off to offer nothing during those hours; it counts for both
+   kinds of rows.
+4. Save. A refusal names what to correct (`tc_bad_time`, `tc_bad_days`, `tc_bad_level`, `tc_duplicate_site`, `tc_setting_out_of_range`).
+5. Check on one thin client of the site, inside the hours: without short sessions it shows only Work; with them,
    Personal opens with "Personal ends in" on its bar one minute before its end.
-5. Normal sessions open when restricted hours begin get the five-minute warning and end at their start; hours added
+6. Normal sessions open when restricted hours begin get the five-minute warning and end at their start; hours added
    while a session runs give it five minutes from the next beat.
 
 ### 3. Taking the role from a person (or giving it back)

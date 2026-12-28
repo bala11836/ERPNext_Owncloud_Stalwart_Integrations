@@ -1718,6 +1718,16 @@ Made against: v16.60.0 (`1b2d7e0`). See also FRAPPE-5, -7, -8.
   **Loud** if HRMS renames those fields or approves a leave without saving its status.
 - **Tests:** `tests/test_custom_hr_hr_writes.py`.
 
+### HRMS-12 The company's holidays open Personal on the thin clients (P236)
+
+- **What and why:** "Also on company holidays" reads the company's holidays (owner, 28 December 2026).
+- **How:** read only, `thinclient_sessions/free_time.py`: submitted `Holiday List Assignment` rows (`assigned_to`, `applicable_for`
+  Company, `holiday_list`, `from_date`), else `Company.default_holiday_list`; `Holiday` (`holiday_date`, `is_half_day`) and
+  `Holiday List.to_date`. Before the first assignment its list counts, as in HRMS's `holiday_list.py`.
+- **Made against:** ERPNext v16.62.0, HRMS v16.60.2.
+- **Upgrade:** **re-check** these names. A renamed field is one line in the Error Log, and holidays count as ordinary days.
+- **Tests:** `tests/test_thinclient_sessions.py` (`CompanyHolidays`, with stand-ins).
+
 ## India Compliance
 
 Made against: v16.11.1 (`6898239`). **Upgrade to v16.11.3 (`fe3a98e`, P188, with the December batch): both entries to re-check on the test site; this line changes to v16.11.3 once they pass.**

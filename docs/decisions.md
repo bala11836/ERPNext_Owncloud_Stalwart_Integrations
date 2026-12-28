@@ -4,6 +4,22 @@ What we decided and why, for anyone building a similar setup from scratch.
 Newest first. Each entry: **decision**, **why**, and where it lives. The
 discussion that led to a decision is not repeated here.
 
+### Thin clients: Personal without a time limit in free time (owner, 28 December 2026, P236)
+
+- **Decided (owner):** "let admin give unrestricted usage of personal session during sundays and evening hours after office / build it as a
+  configurable choices". Per company or site: "Limit Personal to free time" (off at the start: open all day, as now), the office hours
+  (9:00 to 18:00), the days open all day (Sunday), and also on the company's holidays (on, from its Holiday List in ERPNext).
+- **What it adds to 13 December 2026:** then an administrator wrote each restricted window with its days by hand. Now the free time is
+  chosen, holidays included. Nothing of 13 December is replaced: short sessions in office hours, the five-minute warning and the wipe when
+  they begin, the site before the company, the block list, the sealed network and the wipe when idle.
+- **One rule underneath** (design): a row makes the same windows as restricted hours, so rows that exist go on unchanged and the thin client's
+  answers keep their form; no new stick. Rows of both kinds for one name add up. Alternative: turn the old rows into new ones; dropped,
+  because a row may hold several windows a day.
+- **Holidays** (design): the list assigned to the company in Frappe HR, else the Company's default list; full days only. Missing or ended: ordinary
+  days, and the settings page says so, without an alert.
+- **Where:** guide `docs/guides/thin-client-personal.md`, 4 and 5; SOP `docs/sop/thin-client-personal.md`, 2; code `thinclient_sessions/rules.py`
+  (`office_windows`, `windows_for`), `free_time.py`; tests `tests/test_thinclient_sessions.py` (`FreeTime`, `CompanyHolidays`).
+
 ### The Windows client's window: no row of its own, Esc twice, popups over a website (owner, 28 December 2026, P198)
 
 - **No row with Close; Esc twice within 2 seconds puts the window away** (owner: "'x' button on app bar on top is wasting screen space"; replaces "only a Close button" of 24 December 2026). Only when nothing used either Esc, and never during a call or a support view.

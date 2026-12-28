@@ -1,0 +1,30 @@
+{
+  "doctype": "DocType",
+  "name": "Thin Client Office Hours",
+  "module": "Cloud Integrations",
+  "istable": 1,
+  "custom": 0,
+  "editable_grid": 1,
+  "field_order": ["applies_to", "value", "free_time_only", "from_time", "to_time", "open_section", "mon", "tue", "wed",
+                  "thu", "fri", "sat", "sun", "holidays_section", "holidays"],
+  "fields": [
+    {"fieldname": "applies_to", "fieldtype": "Select", "label": "Applies to", "options": "Company\nSite",
+     "default": "Company", "in_list_view": 1},
+    {"fieldname": "value", "fieldtype": "Data", "label": "Company or site", "in_list_view": 1, "length": 140},
+    {"fieldname": "free_time_only", "fieldtype": "Check", "label": "Limit Personal to free time", "default": "0",
+     "in_list_view": 1},
+    {"fieldname": "from_time", "fieldtype": "Time", "label": "Office hours from", "default": "09:00:00", "in_list_view": 1},
+    {"fieldname": "to_time", "fieldtype": "Time", "label": "Office hours to", "default": "18:00:00", "in_list_view": 1},
+    {"fieldname": "open_section", "fieldtype": "Section Break", "label": "Open all day on"},
+    {"fieldname": "mon", "fieldtype": "Check", "label": "Mon", "default": "0"},
+    {"fieldname": "tue", "fieldtype": "Check", "label": "Tue", "default": "0"},
+    {"fieldname": "wed", "fieldtype": "Check", "label": "Wed", "default": "0"},
+    {"fieldname": "thu", "fieldtype": "Check", "label": "Thu", "default": "0"},
+    {"fieldname": "fri", "fieldtype": "Check", "label": "Fri", "default": "0"},
+    {"fieldname": "sat", "fieldtype": "Check", "label": "Sat", "default": "0"},
+    {"fieldname": "sun", "fieldtype": "Check", "label": "Sun", "default": "1"},
+    {"fieldname": "holidays_section", "fieldtype": "Section Break"},
+    {"fieldname": "holidays", "fieldtype": "Check", "label": "Also on company holidays", "default": "1"}
+  ],
+  "permissions": []
+}

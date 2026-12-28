@@ -20,7 +20,7 @@ import time
 
 import frappe
 
-from erpnext_drive_integrations.thinclient_sessions import rules
+from erpnext_drive_integrations.thinclient_sessions import free_time, rules
 
 SETTINGS = 'Thin Client Profile Settings'
 SESSION = 'Thin Client Session'
@@ -32,18 +32,25 @@ clock = time.time            # the tests set their own
 # ---------- settings ----------
 
 def stored():
-    """(values, devices, sites, restricted hours) as the settings screen saved them; empty before the first save or
-    the migrate."""
+    """(values, devices, sites, restricted hours, office hours) as the settings screen saved them; empty before the
+    first save or the migrate."""
     try:
         doc = frappe.get_single(SETTINGS).as_dict()
     except Exception:  # noqa: BLE001 - the doctype is not installed yet: the defaults
-        return {}, [], [], []
+        return {}, [], [], [], []
     return (doc, list(doc.get('devices') or []), list(doc.get('sites') or []),
-            list(doc.get('restricted_hours') or []))
+            list(doc.get('restricted_hours') or []), list(doc.get('office_hours') or []))
 
 
 def settings():
-    return rules.clean(*stored())
+    saved = stored()
+    return rules.clean(*saved, holidays=free_time.holidays(saved[1], saved[4], _now_in(None).date()))
+
+
+def holiday_notes():
+    """For the settings page: whose holidays are asked for and cannot be read."""
+    _values, devices, _sites, _restricted, office = stored()
+    return free_time.notes(devices, office, _now_in(None).date())
 
 
 def _system_zone():

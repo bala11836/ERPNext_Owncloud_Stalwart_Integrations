@@ -46,7 +46,8 @@ screen with the next ERP release; the thin client's part with the next thin-clie
 4. **Who may read the log:** **Log reader roles** (System Manager always may).
 5. **Where it is not wanted:** table **Sites**, the site with **Offer Personal here** off (a weak connection, for
    example). Every site not listed offers it.
-6. **When it is not wanted:** table **Restricted hours** (SOP). None by default.
+6. **When it is not wanted:** a row per company or site with **Limit Personal to free time** on (SOP). Off at the start: open
+   all day. The older table **Restricted hours** goes on working for other hours.
 7. Check on a thin client: the start screen shows **Work** and **Personal** within a minute.
 
 ## 3. The workflow
@@ -109,6 +110,12 @@ memory folder (profile, extensions, cache, downloads) is unmounted and removed, 
 | A role, "Personal profile on thin clients", given to everyone by default (new users as they are created, existing users once at the migrate); the admin removes it from anyone | owner, 13 December 2026 ("ya go") | default to allow; one place to keep a person out |
 | A per-site switch, on by default | owner, 13 December 2026 | turn it off at a site with a weak connection |
 | Restricted hours per company or site, several windows and days, none by default; the site's own rows win over the company's; the thin client's local time from its settings; overnight allowed | owner, 13 December 2026; "site's rows win" is the design's reading of "per company or site" | |
+| **Limit Personal to free time**, per company or site, off at the start: office hours (9:00 to 18:00), "Open all day on" (Sunday), "Also on company holidays" (on). In office hours only short sessions, outside them no time limit; the block list, the sealed network and the wipe when idle stay | owner, 28 December 2026 ("let admin give unrestricted usage of personal session during sundays and evening hours after office / build it as a configurable choices") | adds to the restricted hours of 13 December 2026, replaces nothing |
+| It makes the same rule underneath as restricted hours: the same warning and wipe when office hours begin, the same answer to the thin client, so no new stick. Older rows go on unchanged; both kinds for one name add up | design, 28 December 2026 | one rule, two ways to fill it in |
+| The site before the company: a site with any row of its own ignores its company's. A site's row with the limit off means open all day there, even where its company has the limit | owner, 13 December 2026 (site before company); the row that is off: design, 28 December 2026 | |
+| "Open all day" is the calendar day, midnight to midnight, also with overnight office hours | design, 28 December 2026 | |
+| Every full day in the company's holiday list counts, weekly days off too; a half day is an ordinary day. The list assigned in Frappe HR for that day comes first, then the Company's default list | design, 28 December 2026 | the same list as for leave |
+| No holiday list, one that ended, or no company known: holidays are ordinary days, and the settings page says so; no alert | design, 28 December 2026 | |
 | Short sessions during restricted hours: on, 5 minutes (1 to 30), at most 3 a day (1 to 20), 30 minutes between them (0 to 240); a 1-minute warning, then wiped ("short session ended") | owner, 13 December 2026 | a quick personal errand without opening the hours |
 | A normal session when restricted hours begin: a 5-minute warning, then wiped ("restricted hours"). The warning comes before they begin, so Personal never runs inside them; hours added while a session runs give it 5 minutes from then | owner, 13 December 2026; the timing is the design's reading | |
 | This replaces the earlier per-person and per-role allow rules and the company switch that was off by default | owner, 13 December 2026 ("ya go"; replaced the same day, before anything was built on the test site) | |
@@ -133,7 +140,8 @@ history records who changed what and when):
 | `sites` (site, Offer Personal here) | none: every site on | each site once, 1 to 80 characters |
 | `devices` (thin client, site, company) | none | thin client names as on the Devices page |
 | `restricted_hours` (Company or Site, name, days, from, to) | none | days empty or Mon..Sun; both times, not equal; overnight allowed; several rows |
-| `short_sessions` | on | on or off |
+| `office_hours` (Company or Site, name, limit to free time, from, to, Mon to Sun, holidays) | none; a new row: off, 09:00 to 18:00, Sunday, holidays on | each name once per level; both times, not equal; overnight allowed |
+| `short_sessions` ("Short sessions during office hours"; the older rows too) | on | on or off |
 | `short_minutes` | 5 | 1 to 30 |
 | `short_per_day` | 3 | 1 to 20 |
 | `short_gap_minutes` | 30 | 0 to 240 |
@@ -203,7 +211,7 @@ a pull request with an image update.
 - [ ] Devices table: each thin client's site.
 - [ ] Log reader roles named.
 - [ ] Sites with a weak connection switched off (SOP).
-- [ ] Restricted hours and short sessions as the owner decided (SOP).
+- [ ] Free time, restricted hours and short sessions as the owner decided (SOP); the company's holiday list reaches past today.
 - [ ] The role taken from people the owner named (SOP).
 - [ ] Checked on one thin client: Work and Personal shown; Personal opens with its bar and notice; the office
       network and the Desk do not open in Personal; End Personal returns to the start screen; the session shows on the
@@ -213,7 +221,8 @@ a pull request with an image update.
 
 - `tests/test_thinclient_sessions.py` (ERP): the settings and refusals; the role (given at creation and once at the
   migrate, never given back, removing it hides Personal); the site switch; restricted hours (several windows and days,
-  overnight, the site over the company); short sessions (end and warning, the daily limit, the gap); a session crossing
+  overnight, the site over the company); free time (the days, holidays, overnight, a site's own row that is off, older and
+  new rows together, half-filled rows, a missing or ended holiday list); short sessions (end and warning, the daily limit, the gap); a session crossing
   into restricted hours; the ticket, the log, the jobs, the live view, totals, readers only.
 - `tests/test_thinclient_personal.py` (thin client): the machine settings, the start page's choice shown only when
   offered, the session log (resend without duplicates, every end reason, sessions left open), the personal session's

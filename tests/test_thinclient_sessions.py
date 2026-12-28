@@ -183,7 +183,7 @@ def make_frappe():
 
 
 FRAPPE = make_frappe()
-from erpnext_drive_integrations.thinclient_sessions import api, rules, setup  # noqa: E402
+from erpnext_drive_integrations.thinclient_sessions import api, free_time, rules, setup  # noqa: E402
 from erpnext_drive_integrations.thinclient_sessions import localsend, localsend_api, ticket_proof  # noqa: E402
 from erpnext_drive_integrations.private_network import client_renewal, once, thinclient_keys  # noqa: E402
 
@@ -206,11 +206,17 @@ def settings(**values):
     devices = values.pop('devices', [{'device': DEVICE, 'site': 'Head office', 'company': 'Co A'}])
     sites = values.pop('sites', [])
     restricted = values.pop('restricted', [])
-    return rules.clean(values, devices, sites, restricted)
+    office, days_off = values.pop('office', []), values.pop('holidays', None)
+    return rules.clean(values, devices, sites, restricted, office, days_off)
 
 
 def hours(level, value, start, end, days=''):
     return {'applies_to': level, 'value': value, 'days': days, 'from_time': start, 'to_time': end}
+
+
+def office(level, value, start='09:00:00', end='18:00:00', **ticks):
+    """A row of "For each company or site" as a new one is saved, limited to free time."""
+    return {'applies_to': level, 'value': value, 'from_time': start, 'to_time': end, 'free_time_only': 1, **ticks}
 
 
 def unix(text, tz=UTC):
@@ -542,6 +548,194 @@ class Ticket(unittest.TestCase):
         self.assertEqual(rules.clean({'ticket_max_hours': 1000})['ticket_max_hours'], 24)
 
 
+class FreeTime(unittest.TestCase):
+    """"Limit Personal to free time" (owner, 28 December 2026). 14 December 2026 is a Monday."""
+    MONDAY = datetime.date(2026, 12, 14)
+
+    def offered(self, s, when, tz=UTC):
+        return rules.offer(s, DEVICE, at(when, tz))['personal']
+
+    def test_off_at_the_start_and_the_office_hours_once_it_is_on(self):
+        off = settings(short_sessions=0, office=[office('Company', 'Co A', free_time_only=0)])
+        self.assertTrue(self.offered(off, '2026-12-14 10:00'))
+        s = settings(short_sessions=0, office=[office('Company', 'Co A')])
+        for when, yes in (('2026-12-14 08:59', True), ('2026-12-14 09:00', False), ('2026-12-14 17:59', False),
+                          ('2026-12-14 18:00', True), ('2026-12-19 10:00', False), ('2026-12-20 10:00', True)):
+            self.assertEqual(self.offered(s, when), yes, when)       # Saturday is an office day, Sunday is open
+        s = settings(short_sessions=0, office=[office('Company', 'Co A', sat=1, sun=0)])
+        self.assertTrue(self.offered(s, '2026-12-19 10:00'))
+        self.assertFalse(self.offered(s, '2026-12-20 10:00'))
+
+    def test_short_ones_in_office_hours_and_no_limit_outside(self):
+        s = settings(office=[office('Company', 'Co A')])
+        self.assertEqual(rules.decide(s, DEVICE, 'x', PEOPLE, at('2026-12-14 10:00')), {'short': True})
+        self.assertEqual(rules.decide(s, DEVICE, 'x', PEOPLE, at('2026-12-14 20:00')), {'short': False})
+        p = rules.policy(s, DEVICE, 'x', PEOPLE, at('2026-12-14 20:00'))
+        self.assertEqual((p['ends_at'], p['end_reason'], p['warn_seconds'], p['idle_minutes']),
+                         (unix('2026-12-15 09:00'), 'restricted-hours', 300, 10))     # the warning and the wipe as before
+        p = rules.policy(s, DEVICE, 'x', PEOPLE, at('2026-12-19 20:00'))
+        self.assertEqual(p['ends_at'], unix('2026-12-21 09:00'), 'over the Sunday to Monday')
+
+    def test_the_answers_keep_their_form(self):
+        s = settings(office=[office('Company', 'Co A')], holidays={'Co A': {self.MONDAY}})
+        plain = settings()
+        self.assertEqual(set(rules.offer(s, DEVICE, at('2026-12-14 10:00'))), {'personal', 'until'})
+        self.assertEqual(set(rules.policy(s, DEVICE, 'x', PEOPLE, at('2026-12-14 10:00'))),
+                         set(rules.policy(plain, DEVICE, 'x', PEOPLE, at('2026-12-14 10:00'))))
+
+    def test_a_sites_own_row_that_is_off_means_open_all_day_there(self):
+        company = office('Company', 'Co A')
+        self.assertFalse(self.offered(settings(short_sessions=0, office=[company]), '2026-12-14 10:00'))
+        s = settings(short_sessions=0, office=[company, office('Site', 'head office', free_time_only=0)])
+        self.assertTrue(self.offered(s, '2026-12-14 10:00'))
+        self.assertEqual(rules.policy(s, DEVICE, 'x', PEOPLE, at('2026-12-14 10:00'))['ends_at'], None)
+
+    def test_the_older_rows_go_on_and_add_up_with_the_new_ones(self):
+        lunch = hours('Site', 'Head office', '20:00', '21:00')
+        s = settings(short_sessions=0, restricted=[lunch], office=[office('Company', 'Co A')])
+        self.assertTrue(self.offered(s, '2026-12-14 10:00'), 'the site has a row of its own')
+        self.assertFalse(self.offered(s, '2026-12-14 20:30'))
+        s = settings(short_sessions=0, restricted=[lunch], office=[office('Site', 'Head office')])
+        self.assertEqual([self.offered(s, f'2026-12-14 {t}') for t in ('10:00', '19:00', '20:30')], [False, True, False])
+
+    def test_overnight_and_a_day_open_from_midnight_to_midnight(self):
+        s = settings(short_sessions=0, office=[office('Company', 'Co A', '22:00', '06:00')])
+        for when, yes in (('2026-12-14 21:59', True), ('2026-12-14 22:00', False), ('2026-12-15 05:59', False),
+                          ('2026-12-15 06:00', True), ('2026-12-19 23:59', False), ('2026-12-20 00:00', True),
+                          ('2026-12-20 23:59', True), ('2026-12-21 00:00', False)):
+            self.assertEqual(self.offered(s, when), yes, when)
+        # midnight is no new beginning: a session of the evening before ends at 22:00
+        self.assertEqual(rules.offer(s, DEVICE, at('2026-12-14 12:00'))['until'], unix('2026-12-14 22:00'))
+        self.assertEqual(rules.offer(s, DEVICE, at('2026-12-20 12:00'))['until'], unix('2026-12-21 00:00'))
+        s = settings(short_sessions=0, office=[office('Company', 'Co A', '18:00', '00:00')])
+        self.assertEqual([self.offered(s, w) for w in ('2026-12-14 23:59', '2026-12-15 00:00')], [False, True])
+
+    def test_the_companys_holidays_and_the_tick_for_them(self):
+        s = settings(short_sessions=0, office=[office('Company', 'Co A')], holidays={'Co A': {self.MONDAY}})
+        self.assertTrue(self.offered(s, '2026-12-14 10:00'))
+        self.assertFalse(self.offered(s, '2026-12-15 10:00'))
+        self.assertEqual(rules.offer(s, DEVICE, at('2026-12-13 10:00'))['until'], unix('2026-12-15 09:00'))
+        s = settings(short_sessions=0, office=[office('Company', 'Co A', holidays=0)], holidays={'Co A': {self.MONDAY}})
+        self.assertFalse(self.offered(s, '2026-12-14 10:00'))
+        s = settings(short_sessions=0, office=[office('Company', 'Co A')], holidays={'Co B': {self.MONDAY}})
+        self.assertFalse(self.offered(s, '2026-12-14 10:00'), 'another company\'s')
+
+    def test_the_thin_clients_own_time_zone(self):
+        s = settings(short_sessions=0, office=[office('Company', 'Co A')], holidays={'Co A': {self.MONDAY}})
+        moment = at('2026-12-14 20:00')                          # 01:30 on Tuesday in India
+        self.assertEqual(rules.offer(s, DEVICE, moment.astimezone(IST))['until'], unix('2026-12-15 09:00', IST))
+        self.assertFalse(rules.offer(s, DEVICE, at('2026-12-15 04:00').astimezone(IST))['personal'])    # 09:30 there
+
+    def test_half_filled_rows_are_refused(self):
+        def said(*rows):
+            with self.assertRaises(rules.SettingError) as caught:
+                rules.check({}, office=rows)
+            return caught.exception.code, str(caught.exception)
+        t = rules.TEXTS
+        self.assertEqual(said(office('Site', 'X', start='')), ('tc_bad_time', t['time_missing']))
+        self.assertEqual(said(office('Site', 'X', end=None, free_time_only=0)), ('tc_bad_time', t['time_missing']))
+        self.assertEqual(said(office('Site', 'X', '09:00', '09:00'))[0], 'tc_bad_time')
+        self.assertEqual(said(office('Site', 'X', '25:00'))[0], 'tc_bad_time')
+        self.assertEqual(said(office('Site', ' ')), ('tc_bad_level', t['name_missing']))
+        self.assertEqual(said(office('', 'X')), ('tc_bad_level', t['name_missing']))
+        self.assertEqual(said(office('Site', 'X'), office('Site', 'x')),
+                         ('tc_duplicate_site', t['listed_twice'].format(name='x')))
+        rules.check({}, office=[office('Site', 'X'), office('Company', 'X'), office('Site', 'Y', '22:00', '06:00')])
+        # written some other way: left out
+        self.assertEqual(settings(office=[office('Site', 'X', end='')])['office'], {})
+
+    def test_the_screen_matches_the_defaults(self):
+        folder = ROOT / 'erpnext_drive_integrations/cloud_integrations/doctype'
+        row = json.loads((folder / 'thin_client_office_hours/thin_client_office_hours.json').read_text())
+        fields = {f['fieldname']: f for f in row['fields']}
+        self.assertEqual(set(row['field_order']), set(fields))
+        self.assertEqual({k: fields[k]['default'] for k in rules.OFFICE_TICKS},
+                         {k: str(int(v)) for k, v in rules.OFFICE_TICKS.items()})
+        self.assertEqual((fields['from_time']['default'], fields['to_time']['default']), ('09:00:00', '18:00:00'))
+        screen = json.loads((folder / 'thin_client_profile_settings/thin_client_profile_settings.json').read_text())
+        table = [f for f in screen['fields'] if f['fieldname'] == 'office_hours'][0]
+        self.assertEqual((table['fieldtype'], table['options']), ('Table', row['name']))
+        self.assertEqual([f['fieldname'] for f in screen['fields'] if 'short' in f['fieldname']],
+                         ['short_sessions', 'short_minutes', 'short_per_day', 'short_gap_minutes'], 'no second copy')
+
+
+class CompanyHolidays(unittest.TestCase):
+    """What free_time.py reads from ERPNext and Frappe HR."""
+    TODAY = datetime.date(2026, 12, 28)
+
+    def setUp(self):
+        self.companies, self.assigned, self.hr = {'Co A': 'List 26', 'Co B': None}, [], True
+        self.lists = {'List 26': datetime.date(2026, 12, 31), 'List 27': datetime.date(2027, 12, 31)}
+        self.days = [('List 26', '2026-12-29', 0), ('List 26', '2026-12-30', 1), ('List 27', '2027-01-01', 0),
+                     ('List 26', '2026-01-26', 0)]
+        self.devices = [{'device': DEVICE, 'site': 'Head office', 'company': 'Co A'}]
+
+        def get_all(doctype, filters=None, fields=None, order_by=None, limit=None):
+            if doctype == 'Company':
+                return [{'name': n} for n in self.companies][:limit]
+            if doctype == 'Holiday List Assignment':
+                self.assertEqual((filters['applicable_for'], filters['docstatus']), ('Company', 1))
+                return [{'holiday_list': n, 'from_date': d} for c, n, d in sorted(self.assigned, key=lambda r: r[2])
+                        if c == filters['assigned_to']]
+            self.assertEqual((doctype, filters['parenttype']), ('Holiday', 'Holiday List'))
+            low, high = filters['holiday_date'][1]
+            return [{'holiday_date': datetime.date.fromisoformat(d), 'is_half_day': h} for n, d, h in self.days
+                    if n == filters['parent'] and low <= datetime.date.fromisoformat(d) <= high]
+        db = types.SimpleNamespace(
+            exists=lambda doctype, name: self.hr,
+            get_value=lambda doctype, name, field: self.companies.get(name) if doctype == 'Company' else self.lists.get(name))
+        self.logged = []
+        patch = mock.patch.multiple(free_time.frappe, get_all=get_all, db=db, log_error=lambda **kw: self.logged.append(kw))
+        patch.start()
+        self.addCleanup(patch.stop)
+
+    def read(self, *rows):
+        return {c: {str(d) for d in days} for c, days in free_time.holidays(self.devices, rows, self.TODAY).items()}
+
+    def notes(self, *rows, today=None):
+        return free_time.notes(self.devices, rows, today or self.TODAY)
+
+    def test_full_days_of_the_companys_list(self):
+        self.assertEqual(self.read(office('Company', 'Co A')), {'Co A': {'2026-12-29'}}, 'a half day is an ordinary day')
+        self.assertEqual(self.read(office('Site', 'HEAD office')), {'Co A': {'2026-12-29'}}, 'a site: its thin clients\' company')
+        self.assertEqual(self.notes(office('Company', 'Co A')), [])
+
+    def test_nothing_is_read_when_nobody_asks(self):
+        with mock.patch.object(free_time.frappe, 'get_all', side_effect=AssertionError):
+            self.assertEqual(self.read(), {})
+            self.assertEqual(self.read(office('Company', 'Co A', free_time_only=0), office('Site', 'X', holidays=0)), {})
+
+    def test_the_list_assigned_in_frappe_hr_counts_first_and_changes_with_the_year(self):
+        self.assigned = [('Co A', 'List 26', datetime.date(2026, 1, 1)), ('Co A', 'List 27', datetime.date(2027, 1, 1))]
+        self.companies['Co A'] = None
+        self.assertEqual(self.read(office('Company', 'Co A')), {'Co A': {'2026-12-29', '2027-01-01'}})
+        self.hr = False
+        self.assertEqual(self.read(office('Company', 'Co A')), {'Co A': set()}, 'without Frappe HR only the company\'s own')
+
+    def test_no_list_or_one_that_ran_out_counts_as_ordinary_days_and_is_said(self):
+        t = rules.TEXTS
+        self.assertEqual(self.read(office('Company', 'Co B')), {'Co B': set()})
+        self.assertEqual(self.notes(office('Company', 'Co B')), [t['no_list'].format(name='Co B')])
+        late = datetime.date(2027, 1, 1)
+        self.assertEqual(self.notes(office('Company', 'Co A'), today=late),
+                         [t['list_ended'].format(name='Co A', day='31 Dec 2026')])
+        self.assertEqual(self.notes(office('Company', 'Co A', holidays=0), office('Company', 'Co B', free_time_only=0)), [])
+
+    def test_a_thin_client_without_a_company(self):
+        self.devices[0]['company'] = ''
+        row = office('Site', 'Head office')
+        self.assertEqual(self.read(row), {})
+        self.assertEqual(self.notes(row), [rules.TEXTS['no_company'].format(name='Head office')])
+        del self.companies['Co B']
+        self.assertEqual(self.read(row), {'Co A': {'2026-12-29'}, '': {'2026-12-29'}}, 'the only company there is')
+        self.assertEqual(self.notes(row), [])
+
+    def test_a_failure_never_stops_an_answer(self):
+        with mock.patch.object(free_time.frappe, 'get_all', side_effect=RuntimeError):
+            self.assertEqual(self.read(office('Company', 'Co A')), {})
+        self.assertEqual(len(self.logged), 1)
+
+
 # ---------- the calls, end to end on a small Frappe ----------
 
 class CallsBase(unittest.TestCase):
@@ -663,6 +857,18 @@ class Calls(CallsBase):
         FRAPPE.store.rows.pop(f'{1:032x}')
         self.event(first['ticket'], 'end', self.T0 + 300, 'short-session')
         self.assertTrue(self.row(f'{1:032x}')['short'])
+
+    def test_free_time_end_to_end(self):
+        FRAPPE.single.update(office_hours=[office('Company', 'Co A')], short_sessions=0)
+        with mock.patch.object(free_time, 'dates', return_value=frozenset()), \
+                mock.patch.object(free_time, 'only_company', return_value=''):
+            self.assertEqual(api.offer('thinclient-a1b2c3', 'UTC'), {'personal': False, 'until': None, 'ticket_proof': 'off'})
+            self.assertEqual(self.ticket('personal')['error'], 'tc_personal_outside_hours')
+            self.assertTrue(self.ticket('work', SID2)['ok'])
+        with mock.patch.object(free_time, 'dates', return_value=frozenset({datetime.date(2026, 12, 14)})), \
+                mock.patch.object(free_time, 'only_company', return_value=''):
+            answer = self.ticket('personal')
+            self.assertEqual((answer['short'], answer['policy']['ends_at']), (False, unix('2026-12-15 09:00')))
 
     def test_a_session_crossing_into_restricted_hours(self):
         FRAPPE.single['restricted_hours'] = [hours('Site', 'Head office', '12:00', '13:00')]

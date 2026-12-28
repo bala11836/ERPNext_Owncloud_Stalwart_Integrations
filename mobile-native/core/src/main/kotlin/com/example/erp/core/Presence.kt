@@ -159,7 +159,7 @@ object Presence {
         "decision_invalid" -> "Choose Suspend, Clear or Lift."
         "reason_needed" -> REASON_SHORT
         "not_found" -> "This incident is no longer there. Refresh the list."
-        "not_allowed" -> "Only HR decides this, and never the person it concerns." // the owner agreed, 8126980869; the MD's word is asked
+        "not_allowed" -> "Only HR decides this." // the server's own sentence (presence.py)
         "changed" -> "This incident changed after you opened it. Refresh before deciding."
         "decided" -> "This incident is already decided. Refresh the list."
         "signin_service_error" -> "The login service could not do it. Nothing was changed. Try again later."

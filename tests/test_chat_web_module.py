@@ -48,6 +48,16 @@ class Module(unittest.TestCase):
         self.assertIn("store.setValue('use_system_theme', null, 'device', true)", MODULE)
         self.assertNotIn('zoom', MODULE)
 
+    def test_the_desk_s_tabs(self):
+        """P369. Run in the real Element by integrations/chat/tabs-test/trial.py."""
+        for word in ("data.type === 'tabs?'", "data.type === 'tab'", "type: 'tabs', ready, round: tab.round, current:"):
+            self.assertIn(word, MODULE)
+        self.assertEqual(MODULE.count('PEOPLE_IN_PROJECTS'), 2, 'the place of People and Other rooms is one constant')
+        self.assertIn('setTimeout(() => tellTabs(true), 1000)', MODULE, 'at most once a second')
+        shown = MODULE[MODULE.index('function tabsNow()'):MODULE.index('function tellTabs(')]
+        for private in ('getSender', 'getUserId())', 'getContent', 'lastMessage', 'timeline'):
+            self.assertNotIn(private, shown.replace('cli.getUserId()', ''), 'names and counts of the own rooms, nothing else')
+
     def test_element_s_own_search_is_back(self):
         # owner, 30 November 2026: "put back the apps's one search"
         self.assertIn("pane.replaceChildren(searchButton(), ...sections);", MODULE)

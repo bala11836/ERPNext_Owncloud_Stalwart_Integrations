@@ -25,6 +25,8 @@ and what to check, and what the bot does on its own so nobody does it by hand.
   spaces and rooms, invites the right people and removes those whose place ended.
 - **Rooms per site:** a site room for everyone on the site, a room per team (a supervisor's or an engineer's), and a
   room per department at the site (owner, 1 December 2026); they follow approved teams.
+- **The site room stands in the space of its project.**
+- **Office people entered on a project** keep the head-office rooms only when they are also on the office's own field site. Enter them there first.
 - **A disabled site** keeps its rooms with nobody in them; **a disabled person** leaves their rooms.
 - **No room is ever encrypted**; other Matrix servers are off (an admin switch, off by default).
 - **Notices are not in chat:** they are in the Inbox; old Notices rooms are left as they were.

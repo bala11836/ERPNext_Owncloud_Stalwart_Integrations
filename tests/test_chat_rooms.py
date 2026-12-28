@@ -8,6 +8,7 @@ import sys
 import types
 import unittest
 from pathlib import Path
+from unittest import mock
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
@@ -15,7 +16,9 @@ sys.path.insert(0, str(ROOT))
 FRAPPE = sys.modules.setdefault('frappe', types.ModuleType('frappe'))
 if not hasattr(FRAPPE, 'conf'):
     FRAPPE.conf = {}
-from erpnext_drive_integrations.chat_rooms import rules, sync  # noqa: E402
+if not hasattr(FRAPPE, 'whitelist'):
+    FRAPPE.whitelist = lambda **_: (lambda call: call)
+from erpnext_drive_integrations.chat_rooms import desk_tabs, rules, sync  # noqa: E402
 from erpnext_drive_integrations.chat_rooms.matrix import Bot, ChatError  # noqa: E402
 
 SERVER = 'chat.example.net'
@@ -261,6 +264,43 @@ class Membership(unittest.TestCase):
         self.assertEqual(self.where(got, 'lata.p'), ['room-ho-notices', 'space-ho'],
                          'a disabled site row does not count; no Plan room at HO')
 
+    def test_an_office_person_entered_on_a_project_keeps_the_office(self):
+        """Owner, 28 December 2026. The office's own field site has no project; being on it alone is being in the office, as before."""
+        def on(user, *sites, **office):
+            rows = [dict(site, members=[*site['members'], *([{'user': user, 'enabled': True}] if site['name'] in sites else [])]) for site in self.SITES]
+            rows.append(dict({'name': 'OFFICE', 'label': 'Main office', 'enabled': True, 'project': None,
+                              'members': [{'user': user, 'enabled': 'OFFICE' in sites}]}, **office))
+            person = {'user': user, 'chat_name': 'meena.s', 'department': 'Stores - XY', 'projects': set(), 'departments': set(), 'level': 'member'}
+            self.layout = [dict(self.LAYOUT[0], rooms=['Stores', *self.LAYOUT[0]['rooms']]), *self.LAYOUT[1:]]
+            return self.where(rules.space_members(rules.wanted_spaces(self.layout), [person], rows, self.DEPARTMENTS, True), 'meena.s'), rows, person
+        office = ['room-ho-notices', 'room-ho-stores', 'space-ho']
+        north = ['room-north-stores', 'space-north']
+        self.assertEqual(on('x', 'OFFICE')[0], office)
+        self.assertEqual(on('x', 'OFFICE', 'NORTH')[0], sorted(office + north), 'the office and the project')
+        self.assertNotIn('room-north-plan', on('x', 'OFFICE', 'NORTH')[0], 'only the own department')
+        self.assertEqual(on('x', 'OFFICE', enabled=False)[0], office, 'on no site')
+        site_only = ['room-ho-notices', 'room-north-stores', 'space-ho', 'space-north']
+        for more in ({'enabled': False}, {'project': 'PRJ-O'}):
+            self.assertEqual(on('x', 'NORTH', 'OFFICE', **more)[0], site_only, more)
+        self.assertNotIn('room-ho-stores', on('x', 'NORTH', 'OFFICE', label='South Yard')[0], 'a yard with its own space is not the office')
+        self.assertEqual(on('x', 'NORTH')[0], site_only, 'known limit: nothing says that this one belongs to the office')
+        self.assertEqual(on('x', 'OFFICE', 'NORTH', label='HO')[0], sorted(office + north), 'an office site named as its space')
+
+    def test_who_has_exactly_one_project(self):
+        def projects(**person):
+            row = dict({'user': 'x', 'chat_name': 'meena.s', 'department': 'Stores - XY', 'projects': set(), 'departments': set(), 'level': 'member'}, **person)
+            return rules.projects_of(rules.wanted_spaces(self.LAYOUT), row, self.SITES, self.DEPARTMENTS)
+        self.assertEqual(projects(user='sup'), ['space-north'], 'the office is not one, though the notices are there')
+        self.assertEqual(projects(), [], 'the office alone')
+        self.assertEqual(projects(level='pm', projects={'PRJ-N', 'PRJ-S'}), ['space-north', 'space-south'])
+        self.assertEqual(projects(level='pm', projects={'PRJ-S'}), ['space-south'], 'an office person restricted to one')
+        self.assertEqual(projects(level='head', departments={'Stores - XY'}), ['space-north', 'space-south'])
+        self.assertEqual(projects(user='sup', level='none'), [])
+        everywhere = [*self.LAYOUT[:2], dict(self.LAYOUT[2], rooms=[{'name': 'Board', 'everyone': True}])]
+        row = {'user': 'sup', 'chat_name': 'asha.k', 'department': 'Plan - XY'}
+        self.assertEqual(rules.projects_of(rules.wanted_spaces(everywhere), row, self.SITES, self.DEPARTMENTS), ['space-north'],
+                         'a room for everyone makes no project of its space')
+
     def test_the_level_widens_it(self):
         got = self.members({'user': 'boss', 'chat_name': 'raj.d', 'level': 'top'},
                            {'user': 'hrhead', 'chat_name': 'uma.r', 'level': 'head', 'departments': {'Human Resources - XY'},
@@ -373,6 +413,10 @@ class Applying(unittest.TestCase):
     def setUp(self):
         self.logged = []
         self.saved = getattr(FRAPPE, 'log_error', None)
+        self.gone = []
+        gone = mock.patch.object(desk_tabs, 'forget', lambda person, room: self.gone.append((person.split(':')[0][1:], room)))
+        gone.start()
+        self.addCleanup(gone.stop)
         FRAPPE.log_error = lambda title=None, message=None: self.logged.append((title, message))
         self.chat = MemoryChat()
 
@@ -489,8 +533,27 @@ class Applying(unittest.TestCase):
         members['room-north-yard-stores'] = []
         again = sync.apply_spaces(self.chat, spaces, members)
         self.assertEqual((again['invited'], again['removed']), (2, 1))
+        self.assertEqual(self.gone, [('asha.k', '!room-north-yard-stores')], 'and its tab goes')
         self.assertEqual(self.people('room-north-yard-plan'), ['asha.k', 'ravi.m'])
         self.assertEqual(self.people('room-north-yard-stores'), [])
+
+    def test_a_space_lists_the_room_of_its_site(self):
+        spaces, sites = rules.wanted_spaces(LAYOUT), [SITE, dict(SITE, name='Elsewhere', label='Elsewhere')]
+        listed = rules.site_rooms(spaces, sites)
+        self.assertEqual(listed, {'space-head-office': [], 'space-north-yard': ['site-north-yard-phase-2']})
+        kept = {alias: {'departments': set(), 'projects': set(), 'sites': set(), 'group': False} for alias in listed}
+        self.assertEqual(rules.site_rooms(spaces, sites, kept)['space-north-yard'], [], 'a site that was not confirmed for this space')
+        self.assertEqual(sync.apply_spaces(self.chat, spaces, site_rooms=listed)['linked'], 4, 'the site has no room yet')
+        sync.apply(self.chat, rules.wanted_rooms(sites, NAMES))
+        before, left = self.people('site-north-yard-phase-2'), {}
+        self.assertEqual(sync.apply_spaces(self.chat, spaces, {}, left, site_rooms=listed)['linked'], 1)
+        self.assertIn('!site-north-yard-phase-2', self.chat.children('!space-north-yard'))
+        self.assertNotIn('!site-elsewhere', self.chat.children('!space-north-yard'))
+        self.assertEqual(self.people('site-north-yard-phase-2'), before, 'nobody comes in or goes by being listed')
+        self.assertFalse(self.chat.join('site-north-yard-phase-2', 'someone.x'))
+        again = {}
+        self.assertEqual(sync.apply_spaces(self.chat, spaces, {}, again, site_rooms=listed)['linked'], 0)
+        self.assertEqual(set(again['inside']) - again['seen'], set(), 'no alert calls it a room that was left alone')
 
     def test_nobody_joins_a_room_because_they_are_in_its_space(self):
         """Rooms made until 27 December 2026 let every member of the space in, closed ones too: the next run ends it, and nobody who belongs
@@ -571,6 +634,94 @@ class Wiring(unittest.TestCase):
             self.assertRegex(alias, r'^(site|team|notices|space|room)-')
         self.assertIn('chat_spaces', (ROOT / 'tools/prepare_test_profiles.py').read_text(encoding='utf-8'),
                       'the test site keeps its spaces when it is rebuilt')
+
+
+class DeskTabs(unittest.TestCase):
+    """What a person chose for the tabs under Chat (P369)."""
+    A, B = '!abc:' + SERVER, '!Zz-9_new'
+
+    def setUp(self):
+        self.kept, self.cache, self.logged = {}, {}, []
+        this = self
+
+        class Refused(Exception):
+            pass
+
+        def throw(text, kind=None):
+            raise Refused(text)
+        store = types.SimpleNamespace(get_user_default=lambda key, user: this.kept.get((key, user)),
+                                      set_user_default=lambda key, value, user: this.kept.__setitem__((key, user), value))
+        cache = types.SimpleNamespace(get_value=this.cache.get, set_value=lambda key, value, expires_in_sec: this.cache.__setitem__(key, value))
+        names = {'asha.k': 'asha@example.net', 'ravi.m': 'ravi@example.net'}
+        db = types.SimpleNamespace(get_value=lambda doctype, name, field=None: names.get(name[sync.CHAT_NAME_FIELD]) if isinstance(name, dict)
+                                   else {v: k for k, v in names.items()}.get(name))
+        self.refused, self.session = Refused, types.SimpleNamespace(user='asha@example.net')
+        stand_in = types.SimpleNamespace(defaults=store, cache=cache, db=db, session=self.session, throw=throw, PermissionError=PermissionError,
+                                         ValidationError=ValueError, log_error=lambda title=None, message=None: this.logged.append(title))
+        for one in (mock.patch.object(desk_tabs, 'frappe', stand_in), mock.patch.object(sync, 'projects_of', lambda user: this.projects),
+                    mock.patch.object(sync, 'settings', lambda: {'url': 'http://chat', 'server_name': SERVER, 'token': 't'}),
+                    mock.patch.object(Bot, 'room_id', lambda bot, alias: '!' + alias), mock.patch.object(Bot, 'membership', lambda bot, room, person: this.place)):
+            one.start()
+            self.addCleanup(one.stop)
+        self.projects, self.place = ['space-north'], 'join'
+
+    def code(self, **values):
+        with self.assertRaises(self.refused) as caught:
+            desk_tabs.save_chat(**dict({'view': 'rooms', 'rooms': [], 'answered': True}, **values))
+        return str(caught.exception)
+
+    def test_it_begins_with_projects_and_the_suggestion_for_one_project(self):
+        self.assertEqual(desk_tabs.get(), {'chat': {'view': 'projects', 'rooms': [], 'answered': False, 'one_project': True}})
+        self.assertEqual(self.kept, {}, 'looking writes nothing')
+
+    def test_the_choice_is_kept_for_the_person_signed_in(self):
+        chosen = {'view': 'rooms', 'rooms': [self.B, self.A], 'answered': True, 'one_project': False}
+        self.assertEqual(desk_tabs.save_chat('rooms', json.dumps([self.B, self.A]), 'true', cmd='x'), {'chat': chosen})
+        self.assertEqual(desk_tabs.get(), {'chat': chosen})
+        self.session.user = 'ravi@example.net'
+        self.assertEqual(desk_tabs.get()['chat']['rooms'], [])
+        self.session.user = 'Guest'
+        for call in (desk_tabs.get, lambda: desk_tabs.save_chat('rooms', [], True)):
+            with self.assertRaises(self.refused):
+                call()
+
+    def test_what_is_refused(self):
+        many = ['!r%d:x' % n for n in range(51)]
+        self.assertEqual([self.code(user='ravi@example.net'), self.code(view='all'), self.code(view=None), self.code(rooms='['), self.code(rooms={}),
+                          self.code(rooms=['Accounts']), self.code(rooms=['!a b']), self.code(rooms=['!' + 'a' * 255]), self.code(rooms=[1]),
+                          self.code(rooms=[self.A, self.A]), self.code(rooms='[' + ' ' * 20000 + ']'), self.code(rooms=many), self.code(answered='perhaps')],
+                         ['CHAT_TABS_FIELD', 'CHAT_TABS_VIEW', 'CHAT_TABS_VIEW', *['CHAT_TABS_ROOMS'] * 8, 'CHAT_TABS_MANY', 'CHAT_TABS_ANSWERED'])
+        self.assertEqual(self.kept, {})
+        desk_tabs.save_chat('rooms', many[:50], False)
+
+    def test_a_damaged_value_is_the_start(self):
+        for value in ('{', '[]', '{"rooms": 5}', '{"view": "x", "rooms": [1, "<b>"], "answered": "yes"}'):
+            self.kept[(desk_tabs.KEY, 'asha@example.net')] = value
+            self.assertEqual({k: v for k, v in desk_tabs.get()['chat'].items() if k != 'one_project'}, desk_tabs.START, value)
+
+    def test_who_gets_the_suggestion(self):
+        for projects, place, want in ((['space-north'], 'join', True), (['space-north'], 'invite', False), (['space-north'], None, False),
+                                      ([], 'join', False), (['space-north', 'space-south'], 'join', False), (None, 'join', False)):
+            self.cache.clear()
+            self.projects, self.place = projects, place
+            self.assertIs(desk_tabs.get()['chat']['one_project'], want, (projects, place))
+        self.projects = ['space-north']
+        self.assertIs(desk_tabs.get()['chat']['one_project'], False, 'kept for a while')
+
+    def test_the_desk_goes_on_when_the_chat_server_is_away(self):
+        with mock.patch.object(Bot, 'membership', side_effect=ChatError('away')):
+            self.assertIs(desk_tabs.get()['chat']['one_project'], False)
+
+    def test_a_room_somebody_was_taken_out_of_goes(self):
+        desk_tabs.save_chat('rooms', [self.A, self.B], True)
+        desk_tabs.forget('@ravi.m:' + SERVER, self.A)
+        desk_tabs.forget('@nobody.x:' + SERVER, self.A)
+        self.assertEqual(desk_tabs.get()['chat']['rooms'], [self.A, self.B])
+        desk_tabs.forget('@asha.k:' + SERVER, self.A)
+        self.assertEqual(desk_tabs.get()['chat'], {'view': 'rooms', 'rooms': [self.B], 'answered': True, 'one_project': False})
+        with mock.patch.object(desk_tabs, '_keep', side_effect=RuntimeError):
+            desk_tabs.forget('@asha.k:' + SERVER, self.B)
+        self.assertEqual(self.logged, ['A chat tab was not taken away'])
 
 
 if __name__ == '__main__':

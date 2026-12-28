@@ -33,7 +33,7 @@ HARNESS = other.HARNESS
 for old, new in (("url.split('api.computer_')[1].split('?')[0]", "url.split('?')[0].split('.').pop()"),
                  ("  removeAttribute(name)", "  getAttribute(name) { return this.attrs[name]; }\n  querySelectorAll(name) { return [...this.all()].filter((n) => '.' + n.className === name); }\n  removeAttribute(name)"),
                  ("const main = fixed['ac-main']", "fixed['ac-main'].attrs['data-for'] = hash;\nconst main = fixed['ac-main']"),
-                 ("  window: {scrollTo() {}}", "  window: {scrollTo() {}, parent: {__cloudDeskKeys: opened === 'client'}}"),
+                 ("  window: {scrollTo() {}}", "  window: {scrollTo() {}, get top() { if (opened === 'strange') throw new Error('no'); return {__cloudDeskKeys: opened === 'client'}; }}"),
                  ("qr: [...main.all()]", "links: [...main.all()].filter((x) => x.tag === 'a').map((x) => [x.href, x.target]), qr: [...main.all()]")):
     assert HARNESS.count(old) == 1, old
     HARNESS = HARNESS.replace(old, new)
@@ -167,8 +167,10 @@ class TheScript(unittest.TestCase):
         self.assertEqual((seen['main'], self.methods()), (OVER + 'Ask the owner', ['mine', 'finish', 'mine']))
 
     def test_where_full_rights_are_opened(self):
-        for where, target in (('navigate', '_blank'), ('client', '_top')):
-            self.assertEqual(self.last([('wait', 1)], 'administrator', where, mine=[mine(case('Open', OPENED))])['links'], [[ADDRESS, target]])
+        for where, links in (('navigate', [[ADDRESS, '_blank']]), ('client', []), ('strange', [])):
+            seen = self.last([('wait', 1)], 'administrator', where, mine=[mine(case('Open', OPENED))])
+            self.assertEqual(seen['links'], links, 'never in our own window or on a thin client: there it would count as a sign-out')
+            self.assertIn('End full rights now', seen['buttons'])
         self.assertEqual(self.last([('wait', 1)], mine=[dict(mine(case('Open', OPENED)), address=None)])['links'], [], 'no address, no empty link')
 
     def test_the_time_left_runs(self):
@@ -197,8 +199,33 @@ class TheScript(unittest.TestCase):
         self.assertEqual((seen['say'], seen['buttons']), ('Only the admin can do this.', ['Read again']))
         seen = self.last([('wait', 1), ('press', 'Read again')], mine=['down', mine(WAITS)])
         self.assertEqual((seen['say'], seen['buttons']), ('', ['Take it back']))
-        seen = self.last([('wait', 25)], mine=[mine(WAITS), 'down'])
-        self.assertEqual(seen['buttons'], ['Take it back'], 'a look by itself that fails takes nothing away')
+
+    def test_a_look_that_is_refused_clears_the_page(self):
+        used, silent = case('Open', OPENED, left_s=600), 'The company system could not answer just now. Try again later.'
+        paused = {'code': 'administrator_unknown', 'says': 'Only the admin can do this.'}
+        for answer, says in (('down', silent), (paused, 'Only the admin can do this.')):
+            seen = self.last([('wait', 12)], mine=[mine(used), answer])
+            self.assertEqual((seen['main'], seen['links'], seen['say']), ('Read again', [], says), 'no reason, no time, no link')
+        ended = {'frappe': 'Login to access <b>custom_hr.full_rights_api.mine</b>'}
+        typed = [('press', 'Ask the owner'), ('type', 0, WHY), ('wait', 12)]
+        seen = self.last(typed, mine=[mine(), ended])
+        self.assertEqual((seen['main'], seen['say'], seen['unsaved']), ('Read again', silent, False), "the session ended: never Frappe's own words")
+        self.assertEqual(self.last(typed, mine=[mine(), paused])['unsaved'], False, 'who was turned away leaves nothing')
+        seen = self.last(typed + [('wait', 12)], mine=[mine(), 'down', mine()])
+        self.assertEqual((seen['say'], seen['fields']), ('', [WHY]), 'the connection came back by itself')
+
+    def test_asking_without_the_key_phones_sign_in(self):
+        ask = [('press', 'Ask the owner'), ('type', 0, WHY), ('send',)]
+        seen = self.last(ask, ask=[{'code': 'sign_in_again', 'says': 'You signed in a long time ago. Sign in again to go on.'}])
+        self.assertEqual((seen['main'], seen['say']), ('Sign in', 'You signed in a long time ago. Sign in again to go on.'))
+        text = 'This works only on a computer where you signed in with your key phone.'
+        seen = self.last(ask, ask=[{'code': 'computer_only', 'says': text}])
+        self.assertEqual((seen['main'], seen['say']), ('Read again', text))
+
+    def test_a_yes_nobody_can_check_is_not_called_nothing(self):
+        text = "We could not check that Ravi's full rights have ended. Call the person who runs the server."
+        seen = self.last([('press', 'Approve'), ('wait', 5)], 'owner', waiting=[lists([ASKS]), lists([dict(ASKS, line=text)])], computer_change_status=[state('expired')])
+        self.assertEqual((seen['main'], seen['say']), (f'{QUESTION}Reason: "{WHY}".{text}ApproveRefuse', ''))
 
     # ---------- the owner ----------
     def test_the_owner_reads_the_question_and_refuses(self):

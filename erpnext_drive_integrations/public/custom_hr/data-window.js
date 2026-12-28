@@ -62,7 +62,8 @@
     refused.code = data && data.code;
     try {
       const said = JSON.parse(JSON.parse(data._server_messages)[0]).message;
-      if (said && /\s/.test(said.trim())) refused.message = said; // a sentence, never a bare code
+      // A sentence of ours, which always comes with a code; never a bare code, and never Frappe's own words, for example after the session ended.
+      if (refused.code && said && /\s/.test(said.trim())) refused.message = said;
     } catch (e) { /* keep */ }
     throw refused;
   }

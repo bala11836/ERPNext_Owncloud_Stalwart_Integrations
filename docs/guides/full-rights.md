@@ -111,6 +111,9 @@ always (owner, 27 December 2026).
 | `notice_full_rights_link` | owner | once for each window |
 | `notice_full_rights_found`, `notice_full_rights_unknown` | owner | once for each window |
 
+An approval whose answer was lost is closed again, and "Nothing was opened" is said only after the sign-in service showed that nothing is open. Otherwise the
+owner reads that the end could not be checked, the question stays with that sentence, and the next five-minute look ends what was opened.
+
 When ending fails, the page says that the end could not be checked, not "Nothing was opened": the rights may still be open.
 
 **Limits**
@@ -156,7 +159,9 @@ everybody else reads "Only the admin can do this." The server asks again at ever
 - It looks again every ten seconds. That a window is in use, and its time left, comes with the five-minute look at the sign-in service, so up to five minutes
   late; the end itself is kept by the sign-in service.
 - After an answer that was lost the page reads what stands on the server. It never says "nothing was changed" then.
-- In a browser "Open full rights" opens a new window. In our own window and on a thin client it takes the Desk's place, as signing in does.
+- In a browser "Open full rights" opens a new window. **In our own window and on a thin client the button is not there yet:** the sign-in service in the
+  Desk's place counts there as a sign-out, which wipes what is open. A window of its own for it is being designed.
+- A look that is refused, or finds no connection, clears the page: no reason, no time and no link stay. Without a connection it goes on looking.
 - **No words yet, so not shown:** what was done with the rights (`ended` in `waiting()`); a question nobody answered or that was taken back.
 
 ## In the code
@@ -166,12 +171,17 @@ Business system: `custom_hr/full_rights.py`, its calls in `full_rights_api.py`, 
 
 | Call | Who | Refusals |
 |:--|:--|:--|
-| `ask(reason)` | administrator | `administrator_unknown`, `reason_needed`, `case_waits_already` |
+| `ask(reason)` | administrator, on the own computer signed in with the key phone | `administrator_unknown`, `computer_only`, `sign_in_again`, `not_allowed`, `reason_needed`, `case_waits_already` |
 | `mine()` | administrator | `administrator_unknown` |
-| `waiting()`, `owner_full_rights_list()` | owner | `owner_only`, `phone_only` |
+| `waiting()` | owner, on the own computer signed in with the key phone | `computer_only`, `sign_in_again`, `not_allowed`, `owner_only` |
+| `owner_full_rights_list()` | owner, in the app | `phone_only`, `owner_only` |
 | `question(case)` | owner at a computer | `computer_only`, `sign_in_again`, `not_allowed`, `owner_only`, `case_unknown`, `case_closed`, `administrator_unknown`, `signature_needed` |
 | `owner_full_rights_decide(case, approve)` | owner, signed | `phone_only`, `owner_only`, `case_unknown`, `case_closed`, `administrator_unknown`, `window_open_already`, `others_have_full_rights`, `signin_unavailable` |
 | `finish(case)`, `owner_full_rights_end(case)` | that administrator or the owner; an owner who ends somebody else's question has refused it | `case_unknown`, `signin_unavailable`, `phone_only` |
+
+**What needs the own computer, and what does not.** Asking, the owner's list with the reasons and the owner's yes need the person's own computer, signed in
+with the key phone; the owner's phone has a list of its own. `mine` and `finish` stay free on purpose: `finish` only takes rights away, and that must never
+fail because a sign-in is too old; `mine` shows an administrator only their own questions, and without it they could not find what to end.
 
 Notices: `notice_full_rights_asked`, `notice_full_rights_opened`, `notice_full_rights_refused`,
 `notice_full_rights_found`, `notice_full_rights_link`, `notice_full_rights_open_others`, `notice_full_rights_others`, `notice_full_rights_server`, `notice_full_rights_unknown`, `notice_full_rights_not_checked`.

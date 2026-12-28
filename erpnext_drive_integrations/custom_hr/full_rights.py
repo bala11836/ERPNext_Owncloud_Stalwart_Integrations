@@ -47,6 +47,7 @@ UNTIL = 'full_rights_until'     # in the database: full rights are open without 
 KEPT = 'full_rights_kept'       # in the database: warnings the owner did not get yet, and what the others were told instead
 KEEPS = 20                      # so many of each kind
 LATE = 'full_rights_late'       # in the database: when the owner was last told of an end nobody saw, of a window without a record here
+UNSURE = 'full_rights_unsure'   # in the cache, which a refusal does not undo: the approval whose answer was lost, while nobody knows whether it opened
 TOLD = 'full_rights_others'     # in the database: whom the owner was told of (`ownership.tell_once`)
 
 
@@ -242,9 +243,9 @@ def _rules():
 # ---------- the administrator ----------
 
 def ask(reason):
-    """An administrator asks. Nothing opens; the owner is told."""
+    """An administrator asks on their own computer, signed in there with the key phone, as the owner does for the yes. Nothing opens; the owner is told."""
     from erpnext_drive_integrations.custom_hr import personal_window
-    user, reason = personal_window._administrator(frappe.session.user), personal_window._reason(reason)
+    user, reason = personal_window._at_the_computer(), personal_window._reason(reason)
     if any(row.state in (WAITING, OPEN) for row in _rows({'administrator': user})):
         refuse('case_waits_already', frappe.ValidationError)
     doc = frappe.get_doc({'doctype': DOCTYPE, 'state': WAITING, 'administrator': user, 'reason': reason})
@@ -309,7 +310,7 @@ def waiting():
     if not access.is_owner():
         ownership.refuse('owner_only')
     own = lambda r: {'own': bool(r.administrator) and owner_rules.one_account(r.administrator, frappe.session.user)}
-    return {'waiting': [_public(r) | {'question': _question(r)} | own(r) for r in _rows({'state': WAITING})],
+    return {'waiting': [_public(r) | {'question': _question(r), 'line': _not_known(r) if _unsure(r.name) else None} | own(r) for r in _rows({'state': WAITING})],
             'open': [_public(r) | _left(r) | own(r) | {'line': texts.line('notice_full_rights_open_others', name=_name(r), minutes=r.minutes)} for r in _rows({'state': OPEN})],
             'ended': [_public(r) for r in _rows({'state': ENDED})[:20]], 'minutes': minutes(), 'texts': dict(texts.SCREEN)}
 
@@ -364,17 +365,55 @@ def _open(row, user):
         if _shown(kept) != row.name:
             raise signin_service.Unavailable('Another window stands there.')
     except signin_service.Unavailable:       # also when it refused, for example a person without a passkey
-        if sent:
-            try:
-                _command('close', 'any')     # the answer says that nothing is open; what this misses, `tick` ends
-            except signin_service.Unavailable:
-                pass
+        if sent and not _closed_again():
+            # It may have arrived and only its answer was lost: "Nothing was opened" is said only after a look.
+            _mark_unsure(row.name)
+            refuse('signin_unavailable', frappe.ValidationError, _not_known(row))
         refuse('signin_unavailable', frappe.ValidationError)
     _set(row.name, before_digest=_digest(kept.get('before')))
     _note('open', row.name)
     _say([user], 'notice_full_rights_opened', minutes=lasts)
     _tell_the_others(user, ownership.full_name(user), lasts)
     return {'code': 'done', 'case': row.name, 'state': OPEN, 'minutes': lasts}
+
+
+def _closed_again():
+    """Ends what an approval without an answer may have opened, and looks: True only when the sign-in service itself says that nothing is open.
+    An account that is not found any more says nothing."""
+    try:
+        _command('close', 'any')
+    except signin_service.Unavailable:
+        pass                                 # what stands there decides
+    try:
+        kept = standing()
+    except signin_service.Unavailable:
+        return False
+    return kept is not None and not _on(kept)
+
+
+def _not_known(row):
+    return texts.line('notice_full_rights_not_checked', name=ownership.full_name(row.administrator))
+
+
+def _mark_unsure(case):
+    try:
+        frappe.cache.set_value(UNSURE, case, expires_in_sec=(START_MINUTES + MOST) * 60)
+    except Exception:  # noqa: BLE001 - without it the next look ends the window all the same, and warns the owner of it
+        pass
+
+
+def _unsure(case):
+    try:
+        return bool(case) and frappe.cache.get_value(UNSURE) == case
+    except Exception:  # noqa: BLE001
+        return False
+
+
+def _sure_again():
+    try:
+        frappe.cache.delete_value(UNSURE)
+    except Exception:  # noqa: BLE001 - it runs out by itself
+        pass
 
 
 def _tell_the_others(user, name, lasts):
@@ -394,6 +433,11 @@ def finish(case):
     own = owner_rules.one_account(row.administrator, frappe.session.user)
     if not access.is_owner() and not own:
         refuse('case_unknown')
+    if row.state == WAITING and _unsure(row.name):
+        try:
+            _close(standing() or {})             # an approval without an answer: perhaps it did open
+        except signin_service.Unavailable:
+            refuse('signin_unavailable', frappe.ValidationError, _not_known(row))
     if row.state == WAITING and not own:
         _decide(row.name, False)
     elif row.state == WAITING:
@@ -403,7 +447,7 @@ def finish(case):
             _end(row, 'finished')
         except signin_service.Unavailable:
             # "Nothing was opened" would be wrong here: they may still be open.
-            refuse('signin_unavailable', frappe.ValidationError, texts.line('notice_full_rights_not_checked', name=ownership.full_name(row.administrator)))
+            refuse('signin_unavailable', frappe.ValidationError, _not_known(row))
     return {'code': 'done', 'case': row.name, 'state': _row(row.name).state}
 
 
@@ -536,6 +580,7 @@ def _go_round(opened):
             if kept is None:
                 return
     if not _on(kept):
+        _sure_again()
         if well and frappe.db.get_global(LATE):
             frappe.db.set_global(LATE, None)
         if there and _moved():
@@ -602,6 +647,7 @@ def _close(kept):
     now = standing() or {}
     if _on(now):
         raise StillOpen('Full rights are still open.')
+    _sure_again()
     frappe.db.set_global(UNTIL, None)
     frappe.db.set_global(LATE, None)                  # the next window that does not end is another one
     return now
@@ -652,8 +698,11 @@ def _from_the_server(kept):
                 kept = _end(row, 'limits')
         elif not _runs(kept) or not any(row.state == OPEN and _number(row) == number for row in _rows({'state': OPEN})):
             name = str(kept.get('name') or '')
+            # The owner did say yes to this one and its answer was lost: ended like any other, but no warning when nobody used it.
+            known_yes = _unsure(number) and kept.get('state') == 'open'
             kept = _close(kept)                       # no record here, one that ended here already, or the account is on and no window says so
-            _warn('notice_full_rights_unknown', f'unknown:{number}:{ownership.now().isoformat()}', [name], again=True, name=name)
+            if not known_yes:
+                _warn('notice_full_rights_unknown', f'unknown:{number}:{ownership.now().isoformat()}', [name], again=True, name=name)
     for each in reversed(kept.get('done') or []):
         number = _shown(each)
         if number.startswith('server-') and not known(number):

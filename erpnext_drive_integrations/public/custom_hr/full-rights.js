@@ -20,13 +20,15 @@
   };
   const main = document.getElementById('ac-main'), note = document.getElementById('ac-say');
   const who = main.getAttribute('data-for').split(' '), administers = who.includes('administrator'), owns = who.includes('owner');
-  // Our own window and the thin client open no second one: there the sign-in service takes the Desk's place, as when a person signs in.
-  const oneWindow = (() => { try { return Boolean(window.parent.__cloudDeskKeys); } catch (e) { return false; } })();
+  // Our own window and the thin client: no way to the sign-in service from here yet. In the Desk's place it counts there as a sign-out, which wipes
+  // what the person has open. What cannot be told counts as one of them.
+  const oneWindow = (() => { try { return Boolean(window.top.__cloudDeskKeys); } catch (e) { return true; } })();
+  const NOT_HERE = ['sign_in_again', 'computer_only', 'not_allowed', 'owner_only', 'administrator_unknown'];   // this person, or this sign-in, gets nothing here
   let words = {}, own = null, theirs = null;   // what the server said last
   let seen = '', readAt = 0;                   // what is drawn, and when it was read
   let why = null;                              // the field for the reason, while it is open: it stays through every look
   let change = null;                           // the owner's question whose code is shown
-  let turn = 0, busy = false, looking = false, askAt = 0, lookAt = 0;
+  let turn = 0, busy = false, looking = false, lost = false, askAt = 0, lookAt = 0;
 
   function el(tag, props, ...children) {
     const node = Object.assign(document.createElement(tag), props);
@@ -48,18 +50,21 @@
       options.headers['X-Frappe-CSRF-Token'] = document.querySelector('meta[name=csrf-token]').content;
       options.body = JSON.stringify(args);
     } else url += '?' + new URLSearchParams(args);
-    let data = null, ok = false;
+    let data = null, ok = false, turnedAway = false;
     try {
       const answer = await fetch(url, options);
       ok = answer.ok;
+      turnedAway = answer.status === 401 || answer.status === 403;   // also signed out, which has no code of ours
       data = await answer.json();
     } catch (e) { /* no connection, no answer in time, or not our server's answer */ }
     if (ok && data && data.message) return data.message;
     const refused = new Error(data && data.code ? SAY.noAnswer : SAY.silent);
     refused.code = data && data.code;
+    refused.turnedAway = turnedAway;
     try {
       const said = JSON.parse(JSON.parse(data._server_messages)[0]).message;
-      if (said && /\s/.test(said.trim())) refused.message = said; // a sentence, never a bare code
+      // A sentence of ours, which always comes with a code; never a bare code, and never Frappe's own words, for example after the session ended.
+      if (refused.code && said && /\s/.test(said.trim())) refused.message = said;
     } catch (e) { /* keep */ }
     throw refused;
   }
@@ -79,22 +84,28 @@
       readAt = Date.now();
       // The seconds change at every look: they alone draw nothing anew, so nobody loses the button they are about to press.
       const drawn = JSON.stringify(found, (key, value) => (key === 'left_s' ? value !== null : value));
+      if (lost) say('');
+      lost = false;
       if (drawn !== seen || !quiet) show();
       seen = drawn;
       left();
     } catch (error) {
-      if (now === turn && !quiet) failed(error);
+      if (now === turn) failed(error);
     } finally {
       looking = false;
       lookAt = Date.now() + LOOK_MS;
     }
   }
 
+  /** Nothing of before stays: no reason, no time, no way to the sign-in service. Without an answer the page goes on looking, and what somebody typed comes
+      back with it; who was turned away loses that too. */
   function failed(error) {
     turn += 1;
     change = null;
     seen = '';
     own = theirs = null;
+    lost = !error.code && !error.turnedAway;
+    if (!lost) why = null;
     main.replaceChildren(error.code === 'sign_in_again' ? el('a', {className: 'ac-button ac-main', href: SIGN_IN, target: '_top', textContent: 'Sign in'})
       : button('Read again', again, 'ac-main'));
     say(error.message, 'ac-bad');
@@ -118,7 +129,7 @@
       why = null;
       return el('section', {className: 'ac-box'}, now.line && el('p', {textContent: now.line}), clock(now), because(now), row(
         // Never in this frame: the sign-in service lets nobody show it inside another page.
-        now.line && own.address ? el('a', {className: 'ac-button ac-main', href: own.address, target: oneWindow ? '_top' : '_blank', rel: 'noopener noreferrer', textContent: words.open}) : null,
+        now.line && own.address && !oneWindow ? el('a', {className: 'ac-button ac-main', href: own.address, target: '_blank', rel: 'noopener noreferrer', textContent: words.open}) : null,
         button(words.end, () => act('finish', {case: now.name}))));
     }
     if (why) return why.form;
@@ -142,7 +153,7 @@
   function answers() {
     const mineToo = (each) => own && each.own; // it stands above already, with what its administrator can do
     return [
-      ...theirs.waiting.map((each) => el('section', {className: 'ac-box'}, el('p', {textContent: each.question}), because(each),
+      ...theirs.waiting.map((each) => el('section', {className: 'ac-box'}, el('p', {textContent: each.question}), because(each), each.line ? el('p', {className: 'ac-line ac-bad', textContent: each.line}) : null,
         row(button(words.approve, () => approve(each), 'ac-main'), mineToo(each) ? null : button(words.refuse, () => act('finish', {case: each.name}))))),
       ...theirs.open.filter((each) => !mineToo(each)).map((each) => el('section', {className: 'ac-box'}, el('p', {textContent: each.line}), clock(each), because(each),
         row(button(words.end, () => act('finish', {case: each.name}))))),
@@ -154,21 +165,22 @@
     if (busy) return;
     busy = true;
     turn += 1; // a look that is under way knows less
-    let text = '', lost = false;
+    let text = '', unanswered = false;
     const before = seen;
     try {
       await call('full_rights_api.' + method, args, true);
       if (method === 'ask') why = null;
     } catch (error) {
       text = error.message;
-      lost = !error.code;
+      unanswered = !error.code;
       if (error.code === 'case_waits_already') why = null;
+      if (NOT_HERE.includes(error.code)) { failed(error); return; }
     } finally { busy = false; }
     const now = turn;
     say(text, 'ac-bad');
     looking = false;
     await look();
-    if (now === turn && text) say(lost && seen !== before ? '' : text, 'ac-bad'); // it did arrive: the page shows it
+    if (now === turn && text) say(unanswered && seen !== before ? '' : text, 'ac-bad'); // it did arrive: the page shows it
   }
 
   // ---------- the owner's yes ----------
@@ -188,7 +200,7 @@
       askAt = Date.now() + ASK_MS;
       left();
     } catch (error) {
-      if (['sign_in_again', 'computer_only', 'not_allowed', 'owner_only'].includes(error.code)) failed(error);
+      if (NOT_HERE.includes(error.code)) failed(error);
       else { looking = false; await look(); say(error.message, 'ac-bad'); }
     } finally { busy = false; }
   }
@@ -219,6 +231,8 @@
       await look();
       // After a yes the window itself stands in the list, also after one signed in the code's last second.
       if (theirs && theirs.open.some((each) => each.name === window)) return;
+      // Whether anything was changed is not known then: the question itself says so.
+      if (theirs && theirs.waiting.some((each) => each.name === window && each.line)) return;
       if (found.state === 'expired') say(SAY.expired, 'ac-bad');
       else if (found.state !== 'done') say(SAY[found.because] || SAY.cancelled, found.because === 'cancelled' ? '' : 'ac-bad');
     } catch (error) {
@@ -235,7 +249,7 @@
   window.cloudUnsaved = () => Boolean(why && why.text.value.trim());
   setInterval(() => {
     left();
-    if (change) { if (Date.now() >= askAt) ask('api.computer_change_status'); } else if (!busy && (own || theirs) && !document.hidden && Date.now() >= lookAt) look(true);
+    if (change) { if (Date.now() >= askAt) ask('api.computer_change_status'); } else if (!busy && (own || theirs || lost) && !document.hidden && Date.now() >= lookAt) look(true);
   }, 1000);
   look();
 }());

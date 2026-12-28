@@ -214,6 +214,12 @@ class Approvals(unittest.TestCase):
                      {'document': {'user': rules.key_mark({'spki': other.spki})}}):
             self.assertEqual(ask(phone.send(rules.RELEASE, shown, **more)), 'approval_other', more)
         self.assertIsNone(ask(phone.send(rules.RELEASE, shown, document={'user': rules.key_mark({'spki': phone.spki})})))
+        # The time as the phone app writes it (SignedDecision.kt, `signedAt`), and what else the PCs' reader takes; Python alone takes more.
+        for at, good in (('2027-01-10T17:30:00+05:30', True), ('2027-01-10T12:00:00Z', True), ('2027-01-10T12:00:00.123+00:00', True),
+                         ('2027-01-10 17:30:00+05:30', False), ('2027-01-10T17:30:00+0530', False), ('2027-01-10T17:30+05:30', False),
+                         ('20270110T173000+05:30', False), ('2027-W01-7T17:30:00+05:30', False), ('2027-01-10T24:00:00Z', False),
+                         ('2027-02-30T12:00:00Z', False), ('2027-01-10T12:00:00z', False), ('2027-01-10T12:00:00Z\n', False), (5, False)):
+            self.assertEqual(ask(phone.send(rules.RELEASE, shown, document={'signed_at': at})), None if good else 'approval_other', at)
 
     def test_when_a_new_phone_counts(self):
         """The later signature, and the later reading of each clock: nobody who answers the phones can make it earlier."""

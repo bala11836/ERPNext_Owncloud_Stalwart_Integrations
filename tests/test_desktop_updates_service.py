@@ -1086,6 +1086,39 @@ class TheOwnersPhoneIsLost(Site):
         self.approve(started)
         self.assertEqual(self.out()[1]['helper'], key(self.THIRD))
 
+    def test_phones_whose_serial_is_more_than_a_day_after_the_approval(self):
+        """The PCs refuse such a step for good. It comes about when the server's clock was ahead as the list was made; a serial is the clock's
+        seconds, and never lower than the one before."""
+        made, minute = service._serial, 60
+
+        def ahead(more):
+            return mock.patch.object(service, '_serial', lambda *rows: made(*rows) + 86400 + more)
+        self.lose()     # so the owner's new phone can be put in too
+        self.computer(ADMIN2)
+        for more, end in ((2 * minute, self.too_early), (-2 * minute, self.approve)):
+            with ahead(more):
+                started = self.request(updates.start_owner_phone, 'windows', WHY)
+            end(started, ADMIN2)
+        self.computer(self.THIRD)
+        started = self.request(updates.start_owner_phone, 'windows', WHY)
+        self.slow = datetime.timedelta(seconds=118)      # the second signature is looked at by itself; here its clock decides
+        with mock.patch.object(rules, 'SERIAL_AHEAD_HOURS', 24 - 1 / 30):
+            self.too_early(started, self.THIRD)
+            self.slow = datetime.timedelta()
+            self.approve(started, self.THIRD)
+        self.later(hours=24, minutes=1)
+        self.computer(ADMIN)
+        with ahead(2 * minute):
+            started = self.request(updates.start_phones, 'windows', WHY, remove=self.code(self.THIRD))
+        self.too_early(started)
+
+    def test_a_late_signature_is_refused_before_whatever_the_hours_are(self):
+        self.computer(ADMIN)
+        started = self.request(updates.start_phones, 'windows', WHY, remove=self.code(self.THIRD))
+        self.slow = datetime.timedelta(days=1, minutes=2)
+        with mock.patch.dict(gates.SETTINGS, decision_resend_hours=72):
+            self.refused('decision_too_old', started)
+
     def second_new_phone(self, slow_one, slow_other, good):
         """The two put in yet another phone in the minute in which the first one begins to count; the later of the two decides."""
         self.new_phone_counts()

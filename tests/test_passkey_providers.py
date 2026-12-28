@@ -22,6 +22,15 @@ class PasskeyProviders(unittest.TestCase):
         self.assertEqual({p["aaguid"] for p in providers}, APPROVED)
         self.assertTrue(all(p["name"].strip() for p in providers))
 
+    def test_a_laptops_own_key_is_only_for_outside_readers(self):
+        """P409. The marks are from the published list named in the file."""
+        hello = {"08987058-cadc-4b81-b6e1-30de50dcbe96", "9ddd1817-af5a-4672-a2b9-3e3dd95000a9", "6028b017-b1d4-4c02-b4b3-afcdafc96bb2"}
+        outside = {p["aaguid"] for p in json.loads(SETTING.read_text())["outside_readers"]}
+        self.assertEqual(outside, hello | {"fbfc3007-154e-4ecc-8c0b-6e020557d7bd", "dd4ec289-e01d-41c9-bb89-70fa845d4bf2", "adce0002-35bc-c60a-648b-0b25f1f05503"})
+        found = {p.relative_to(ROOT).as_posix() for folder in ("integrations", "erpnext_drive_integrations", "deployment", "tools") for p in (ROOT / folder).rglob("*")
+                 if p.is_file() and p.suffix in {".py", ".json", ".mjs", ".js"} and not p.name.startswith("test_") and any(mark in p.read_text(errors="ignore") for mark in hello)}
+        self.assertEqual(found, {"integrations/authentik/passkey-providers.json", "integrations/authentik/outside-reader/outside_reader.py"})
+
     def test_every_copy_matches_the_setting(self):
         result = subprocess.run([sys.executable, str(ROOT / "tools/sync_passkey_providers.py"), "--check"],
                                 capture_output=True, text=True)
@@ -31,10 +40,11 @@ class PasskeyProviders(unittest.TestCase):
         # Literal provider lists belong only in the setting and the files the sync tool maintains.
         allowed = {"integrations/authentik/passkey-providers.json", "integrations/authentik/configuration.json",
                    "integrations/authentik/invite-recovery/native_recovery.py",
+                   "integrations/authentik/outside-reader/outside_reader.py",
                    "integrations/authentik/invite-recovery/provider_policy.py",
                    "integrations/authentik/invite-recovery/install_native.py"}
         marker = "adce0002-35bc-c60a-648b-0b25f1f05503"
-        found = {str(p.relative_to(ROOT)) for p in (ROOT / "integrations").rglob("*")
+        found = {p.relative_to(ROOT).as_posix() for p in (ROOT / "integrations").rglob("*")
                  if p.is_file() and p.suffix in {".py", ".json", ".mjs", ".js"} and marker in p.read_text(errors="ignore")}
         self.assertEqual(found - allowed, set())
 

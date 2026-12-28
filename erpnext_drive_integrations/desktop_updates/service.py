@@ -673,6 +673,8 @@ def approve(row, user, note):
     except rules.RuleError as error:
         _refuse(error)
     said, now = json.dumps(rules.approval(signed, signature, body)), frappe.utils.now_datetime()
+    if key in (rules.PHONES, rules.RECOVERY) and not _begins(waiting) and rules.serial_ahead(waiting.serial, signed):
+        _again()        # every PC would refuse the step, and with it every later file
     if key == rules.PHONES or waiting.state == HALF:
         _not_too_early(product, waiting, said, signed)
     if key == rules.STOP:
@@ -705,7 +707,11 @@ def _not_too_early(product, waiting, said, signed):
     steps = [dict(waiting, approval=said) if waiting.state == WAITING else dict(
         waiting, approval=waiting.approval or said, second_approval=waiting.second_approval or said)]
     if rules.chain_moment(*_steps([*_chain(product, True), *steps]))[1]:
-        presence.refuse(presence._expired_sentence(1), 'signature_expired', frappe.ValidationError)
+        _again()
+
+
+def _again():
+    presence.refuse(presence._expired_sentence(1), 'signature_expired', frappe.ValidationError)
 
 
 def _steps(rows):

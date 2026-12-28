@@ -10,6 +10,7 @@ import base64
 import datetime
 import hashlib
 import json
+import math
 import re
 
 from erpnext_drive_integrations.custom_hr import presence_rules
@@ -242,12 +243,28 @@ def page_of(body):
         return None
 
 
+# As the PCs' reader takes a time (RFC 3339) and as the phone app writes it, 2027-01-10T17:30:00+05:30. Python alone would also take a space for the T, or +0530.
+SIGNED_AT = re.compile(r'[0-9]{4}-[0-9]{2}-[0-9]{2}T(?:[01][0-9]|2[0-3]):[0-5][0-9]:[0-5][0-9](?:\.[0-9]{1,9})?(?:Z|[+-](?:[01][0-9]|2[0-3]):[0-5][0-9])')
+SERIAL_AHEAD_HOURS = 24     # the reader's `serialAhead`
+
+
+def _times(signed):
+    """(the phone's own clock, the same corrected by what it was told of the server's), in UTC."""
+    document = json.loads(presence_rules.signed_document(signed)[0])
+    at = datetime.datetime.fromisoformat(document['signed_at'].replace('Z', '+00:00')).astimezone(datetime.timezone.utc)
+    return at, at + datetime.timedelta(seconds=document.get('clock_offset_s') or 0)
+
+
+def serial_ahead(serial, signed):
+    """Whether the PCs would call this list invalid for good: its serial, the seconds of the server's clock, lies more than a day after the
+    time in the signature (the reader's `inTime`). For `check`ed documents only."""
+    return int(serial) > math.floor((_times(signed)[1] + datetime.timedelta(hours=SERIAL_AHEAD_HOURS)).timestamp())
+
+
 def moments(signed):
     """(the earlier, the later) of the two times a signed document may mean: the phone's own clock, and the same corrected by what
     the phone was told of the server's. For `check`ed documents only."""
-    document = json.loads(presence_rules.signed_document(signed)[0])
-    at = datetime.datetime.fromisoformat(document['signed_at'].replace('Z', '+00:00')).astimezone(datetime.timezone.utc)
-    other = at + datetime.timedelta(seconds=document.get('clock_offset_s') or 0)
+    at, other = _times(signed)
     return min(at, other), max(at, other)
 
 
@@ -288,10 +305,12 @@ def check(signed, signature, body, keys, key, shown):
     try:
         document = json.loads(raw.decode('utf-8'), object_pairs_hook=_once)
         sent = json.loads(body.decode('utf-8'), object_pairs_hook=_once)
-        at = datetime.datetime.fromisoformat(document['signed_at'].replace('Z', '+00:00'))
+        if not SIGNED_AT.fullmatch(document['signed_at']):
+            raise ValueError
+        datetime.datetime.fromisoformat(document['signed_at'].replace('Z', '+00:00'))     # a day there is
         good = (document['method'] == CALL and document['body_sha256'] == digest(body) and sent['page'] == PAGE
                 and sent['key'] == key and sent['value'] == shown and sent['computer_request']
-                and sent['request_id'] and sent['request_id'] == document['request_id'] and at.tzinfo is not None
+                and sent['request_id'] and sent['request_id'] == document['request_id']
                 and type(document.get('clock_offset_s') or 0) in (int, float) and abs(document.get('clock_offset_s') or 0) <= 86400
                 # a sign-in name, or the mark of this very phone
                 and document['user'] and isinstance(document['user'], str)

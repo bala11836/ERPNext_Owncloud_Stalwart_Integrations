@@ -183,6 +183,8 @@ def made():
             'an object inside the request': resigned(body[:-1] + b',"x":{}}'), 'broken UTF-8 in the request': resigned(body.replace('ö'.encode(), b'\xff')),
             'a name twice in the signed document': signed_bytes(A, body, b'{"method":"x",' + document[1:]),
             'a signing time without a zone': approve(A, offer(), document={'signed_at': '2027-01-10T12:00:00'}),
+            'a signing time with a space for the T': approve(A, offer(), document={'signed_at': '2027-01-10 17:30:00+05:30'}),
+            'a signing time whose zone has no colon': approve(A, offer(), document={'signed_at': '2027-01-10T17:30:00+0530'}),
             'a request over 32 KiB': approve(A, offer(), reason='x' * 33000),
             'body is no base64': dict(approve(A, offer()), body='*')}.items():
         case(name, 'approval_damaged', file(approval=approval))
@@ -196,6 +198,9 @@ def made():
             'a key that is none': dict(admin='AAAA')}.items():
         changed = dict(BOTH, **change)
         case(name, 'chain_broken', file(chain=[link(changed, A, value='x' if name == 'a key that is none' else text_of(changed))]))
+    signed = datetime.datetime.fromtimestamp(BOTH['serial'], datetime.timezone.utc) - DAY - 2 * HOUR / 3600      # the phone says 2 seconds more
+    case('phones whose serial is 24 hours after the approval', 'ok', file(chain=[link(BOTH, A, at=signed)]), phones=BOTH)
+    case('phones whose serial is a second later than that', 'list_invalid', file(chain=[link(BOTH, A, at=signed - HOUR / 3600)]))
     case('a space in a list of phones', 'chain_broken', file(chain=[link(BOTH, A, raw=rules.written(BOTH) + b' ')]))
     with_thief = rules.phones_list('stand-in', SERIAL - 3600, A.spki, STRANGE.spki, before=FIRST)
     by_b = rules.phones_list('stand-in', SERIAL - 1800, A.spki, B.spki, STRANGE.spki, BOTH)

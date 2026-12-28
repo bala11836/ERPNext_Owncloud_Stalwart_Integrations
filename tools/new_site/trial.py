@@ -249,6 +249,10 @@ def over_the_web(stamp):
     import makers
     makers.tried(first, check, in_the_site)
 
+    print('What Guest keeps: a deletion Frappe refuses, a leaving that is taken back, a rename')
+    import guest_boxes
+    guest_boxes.tried(check, in_the_site)
+
     print('More companies, over the web: the first of another country, and a second in India')
     for country, currency, short in (('United Arab Emirates', 'AED', 'EU'), ('South Africa', 'ZAR', 'EZ'), ('Italy', 'EUR', 'EI'), ('India', 'INR', 'E2')):
         answer = first.rest('POST', 'Company', company_name=f'Example {country}', abbr=short, country=country, default_currency=currency,

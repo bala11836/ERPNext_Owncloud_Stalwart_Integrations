@@ -131,7 +131,7 @@ memory folder (profile, extensions, cache, downloads) is unmounted and removed, 
 | ~~Nothing saved: memory only, wiped at sign-out, idle (default 10 minutes, 2 to 60), a planned end, every restart~~ | owner, 13 December 2026; replaced by the next row, 28 December 2026 | the next person finds nothing |
 | What a person does in Guest stays on that thin client, in a locked box only their own passkey opens. The next person finds nothing. Nothing is kept beside Windows, on a stick without room, or where it is switched off; then all is wiped as before. Guest still ends when idle | owner, 28 December 2026 | people had to sign in to their own sites every time |
 | The key of the box is only at the server and given for one session: after a new passkey sign-in, to a thin client that proved itself. One sign-in gives one key | design, 28 December 2026 | a stolen stick, a login that is still open or a false device name opens nothing |
-| Deleted: at "Start fresh"; when the person has left or their account is deleted; after 90 days without use; by an administrator. An account that is only switched off loses nothing | owner (90 days), design, 28 December 2026 | a lost phone or a suspension lasts days |
+| Deleted: at "Start fresh"; when the person has left (the staff record says Left) or their account is deleted; after 90 days without use; by an administrator. An account that is only switched off loses nothing | owner (90 days), design, 28 December 2026 | a lost phone or a suspension lasts days |
 | A passkey the box does not know gets no key and deletes nothing. What happens later is **not decided yet** (`guest_box.new_passkey`) | open | it may be the person's new phone, or somebody who had the account recovered |
 | A thin client that keeps its own key in the clear keeps no box; "Keep only on PCs with a TPM" is off | design, 28 December 2026 | see the limits in section 5 |
 | A public block list (adult, gambling, malware) in a DNS filter | owner, 13 December 2026; DNS filter and list chosen in the decision log | the company's connection and name |
@@ -306,9 +306,11 @@ Never a box that is in neither list, never one that is open, and nothing without
 - **Where the key is:** encrypted, bound to its person, machine and room, in the sign-in registry, not in the business system's database. So it is in no list, report, export or version, and Frappe's own
   call for reading passwords does not reach it. No screen or call shows it to an administrator.
 - **Recorded:** person, PC and time of each key given, in the Activity Log, without the key.
-- **The key goes** at "Start fresh"; when the person has left (their staff record) or their account is deleted; after the days without use (90 by default, the server's own time); at an administrator's "empty".
+- **The key goes** at "Start fresh"; when the person has left (every staff record of theirs says Left; a leaving date alone gives no key and deletes nothing) or their account is deleted, each only once
+  that is saved for good; after the days without use (90 by default, the server's own time); at an administrator's "empty".
   Each deletion stays on record for 400 days: the box's number and the day, no person.
-- **Not a reason to delete:** an account that is switched off, an approval that ended, a site where keeping was switched off, a new passkey, a key the server cannot read at the moment. No key is given then.
+- **A renamed account** keeps its boxes: each key is locked up again under the new name. Of two accounts made into one, the box the new name already has on that PC counts.
+- **Not a reason to delete:** an account whose name is only missing, without a deletion on record; an account that is switched off, an approval that ended, a site where keeping was switched off, a new passkey, a key the server cannot read at the moment. No key is given then.
 
 #### Limits to know
 - **Without a TPM:** somebody who copied the stick and knows the PC's own numbers can open the copied box, but only if its owner signs in to Guest on that copy with their own passkey.
@@ -320,6 +322,7 @@ Never a box that is in neither list, never one that is open, and nothing without
 - Somebody who controls one thin client and also has a script in the person's session at another one is not stopped by the ticket.
 - A PC that never comes on again keeps an unreadable file.
 - A thin client whose proof changes from its TPM to an approval (or back) is another machine to the server: a new box; the old one becomes `unknown`.
+- The two servers' clocks count: when the sign-in service's is behind the ERP's, Guest keeps nothing, and the Error Log says so ("the sign-in service's clock is behind the ERP's").
 - The passkey's fingerprint comes from the sign-in service. Tried on a throwaway authentik of the pinned release on 28 December 2026 (`login-claim/test_native.py`), not on ours.
 
 #### Old with new

@@ -90,7 +90,8 @@ this SOP must not be used to look for more.
 
 1. **Space and days:** **Space per person on a stick (MB)**, **Space per person on a hard disk (MB)** and **Delete after no use for (days)** in Thin
    Client Profile Settings.
-2. **Somebody leaves:** set their staff record to Left, as always. Their boxes go by themselves. Switching the account off alone deletes nothing.
+2. **Somebody leaves:** set their staff record to Left, as always. Their boxes go by themselves. Switching the account off, or a leaving date alone,
+   closes them and deletes nothing.
 3. **A thin client without a TPM** that was approved before this came keeps nothing until it is approved again once.
 4. **A new phone:** the person's old box does not open with the new passkey and is not deleted. What happens then is not decided yet.
 

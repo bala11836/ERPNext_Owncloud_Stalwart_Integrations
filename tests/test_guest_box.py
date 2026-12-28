@@ -90,9 +90,15 @@ class Case(base.CallsBase):
             return (f'passkey of {FRAPPE.session.user}', f'signin {self.number}', self.now - 30) if self.signin == 'fresh' else self.signin
 
         portal = types.ModuleType('erpnext_drive_integrations.portal')
-        portal.sso = types.SimpleNamespace(registry=registry, enabled=lambda: True, computer_session=lambda: 'key-1', guest_signin=guest_signin,
+        portal.sso = types.SimpleNamespace(registry=registry, enabled=lambda: self.enabled_here, computer_session=lambda: 'key-1', guest_signin=guest_signin,
                                            computer_session_current=lambda *a: True)
-        real_doc, real_exists = FRAPPE.get_doc, FRAPPE.db.exists
+        real_doc, real_exists, real_all = FRAPPE.get_doc, FRAPPE.db.exists, FRAPPE.get_all
+        self.waiting, self.deleted, self.still, self.enabled_here = [], set(), set(), True
+
+        def exists(doctype, name):
+            if doctype == 'Deleted Document':
+                return name['deleted_name'] in self.deleted
+            return name not in self.gone if doctype == 'User' else real_exists(doctype, name)
 
         def get_doc(data):
             if data.get('doctype') == 'Activity Log':
@@ -107,7 +113,8 @@ class Case(base.CallsBase):
         for patch in (mock.patch.dict(sys.modules, {'erpnext_drive_integrations.portal': portal}),
                       mock.patch.object(FRAPPE, 'get_doc', get_doc), mock.patch.object(FRAPPE, 'cache', cache, create=True),
                       mock.patch.object(FRAPPE, 'log_error', lambda *a, **k: self.errors.append((a, k))),
-                      mock.patch.object(FRAPPE.db, 'exists', lambda doctype, name: name not in self.gone if doctype == 'User' else real_exists(doctype, name)),
+                      mock.patch.object(FRAPPE.db, 'exists', exists), mock.patch.object(FRAPPE.db, 'after_commit', types.SimpleNamespace(add=self.waiting.append), create=True),
+                      mock.patch.object(FRAPPE, 'get_all', lambda doctype, **k: [1] * (k['filters']['user_id'] in self.still) if doctype == 'Employee' else real_all(doctype, **k)),
                       mock.patch.object(FRAPPE, 'conf', {}, create=True),
                       mock.patch.object(guest_box, 'frappe', FRAPPE), mock.patch.object(ticket_proof, 'mode', lambda: 'off'),
                       mock.patch.object(ticket_proof, 'check', lambda *a: self.proof),
@@ -118,6 +125,12 @@ class Case(base.CallsBase):
             patch.start()
             self.addCleanup(patch.stop)
         self.mine = self.machine(base.DEVICE)
+
+    def saved(self, good=True):
+        """The ERP's database keeps the change, or refuses it and forgets what waited for it."""
+        waiting, self.waiting[:] = list(self.waiting), []
+        for run in waiting if good else ():
+            run()
 
     def machine(self, device, which=None, kept='vault'):
         private = Ed25519PrivateKey.generate()
@@ -333,6 +346,25 @@ class TheKey(Case):
         self.assertNotIn('SECRET', repr(self.errors))
         self.key_of(self.open(ticket))          # nothing was given, so it can be asked again
 
+    def test_the_erps_database_is_written_without_the_registrys_lock(self):
+        """Every sign-in waits for that lock; and what is not on record is not given."""
+        def write(*a):
+            with contextlib.closing(sqlite3.connect(self.file, timeout=0)) as db:
+                db.execute('BEGIN IMMEDIATE')
+            seen.append(a[0])
+            if len(seen) == 1:
+                raise OSError
+        ticket, seen = self.guest(), []
+        with mock.patch.object(guest_box, '_log', write):
+            self.assertEqual(self.open(ticket), {'ok': False, 'code': 'not_available'})
+            again = self.call(guest_box.open_box, **self.sent)
+            self.key_of(again)
+            self.assertEqual(self.fresh(ticket), {'ok': True})
+            other = self.open(self.guest(session='b' * 32), 'b' * 32)['box']
+            FRAPPE.session.user = 'boss@example.com'
+            guest_box.empty(other)
+        self.assertEqual([word.split(' ')[0] for word in seen], ['key', 'key', 'started', 'key', 'emptied'])
+
     def test_too_many(self):
         ticket = self.guest()
         with mock.patch.object(guest_box, 'ASKS_PER_HOUR', 1):
@@ -416,24 +448,76 @@ class WhatEndsIt(Case):
 
     def test_left_by_the_staff_record(self):
         guest_box.employee_saved({'user_id': ANN, 'status': 'Left'})     # another record of theirs goes on
+        self.saved()
         self.assertEqual(self.said(), 'keep')
         self.left.add(ANN)
-        guest_box.employee_saved({'user_id': ANN, 'status': 'Left'})
-        self.assertEqual(self.said(), 'delete')
+        for good, then in ((False, 'keep'), (True, 'delete')):            # a later step refuses the first save
+            guest_box.employee_saved({'user_id': ANN, 'status': 'Left'})
+            self.assertEqual(self.said(), 'keep')
+            self.saved(good)
+            self.assertEqual(self.said(), then)
 
     def test_the_daily_job_finds_whoever_was_missed(self):
-        self.left.add(ANN)                                               # by the leaving date alone
+        self.left.add(ANN)
         self.assertEqual(guest_box.purge(), 1)
         self.assertEqual(self.said(), 'delete')
 
+    def test_a_leaving_date_alone_gives_no_key_and_deletes_nothing(self):
+        self.left.add(ANN)
+        self.still.add(ANN)                                              # the record's state does not say so
+        self.assertEqual(self.open(self.guest(session='b' * 32), 'b' * 32)['code'], 'not_open')
+        guest_box.employee_saved({'user_id': ANN, 'status': 'Left'})
+        self.saved()
+        self.assertEqual(guest_box.purge(), 0)
+        self.assertEqual(self.said(), 'keep')
+
     def test_a_deleted_account(self):
-        guest_box.user_deleted(types.SimpleNamespace(name=ANN))
-        self.assertEqual(self.said(), 'delete')
+        for good, then in ((False, 'keep'), (True, 'delete')):            # refused the first time
+            guest_box.user_deleted(types.SimpleNamespace(name=ANN))
+            self.assertEqual(self.said(), 'keep')
+            self.gone.update([ANN] * good)
+            self.saved(good)
+            self.assertEqual(self.said(), then)
 
     def test_a_deleted_account_that_was_missed(self):
         self.gone.add(ANN)
+        self.assertEqual(guest_box.purge(), 0, 'only missing: it may have been renamed')
+        self.assertEqual(self.said(), 'keep')
+        self.deleted.add(ANN)
         guest_box.purge()
         self.assertEqual(self.said(), 'delete')
+
+    def renamed(self):
+        guest_box.user_renamed(None, 'after_rename', ANN, BOB, False)
+        self.gone.add(ANN)
+        self.saved()
+
+    def test_a_renamed_account_keeps_its_box(self):
+        self.signin = ('p', 'i1', self.now)
+        ticket = self.guest(session='b' * 32)                            # a second box, with a passkey that has a name of its own
+        first = self.open(ticket, 'b' * 32, room=ROOM2)
+        key = self.key_of(first)
+        self.renamed()
+        self.assertEqual(guest_box.purge(), 0)
+        self.signin = ('p', 'i2', self.now)
+        got = self.open(self.guest(BOB, 'c' * 32), 'c' * 32, room=ROOM2)
+        self.assertEqual((got['box'], got['new'], self.key_of(got)), (first['box'], False, key))
+
+    def test_two_accounts_made_into_one(self):
+        theirs = self.open(self.guest(BOB, 'b' * 32), 'b' * 32)
+        self.renamed()
+        self.assertEqual(guest_box.purge(), 0)
+        self.assertEqual(self.open(self.guest(BOB, 'c' * 32), 'c' * 32)['box'], theirs['box'])
+        self.assertEqual(self.said(), 'keep')
+        self.assertEqual(self.errors, [])
+
+    def test_a_site_without_the_registry(self):
+        self.enabled_here = False
+        with mock.patch.object(guest_box, '_keys', side_effect=OSError):
+            self.assertEqual(guest_box.purge(), 0)
+            guest_box.user_deleted(types.SimpleNamespace(name=ANN))
+            guest_box.employee_saved({'user_id': ANN, 'status': 'Left'})
+        self.assertEqual((self.waiting, self.errors), ([], []))
 
     def test_days_without_use(self):
         self.now += 80 * DAY

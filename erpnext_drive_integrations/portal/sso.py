@@ -398,10 +398,10 @@ def on_session_creation(login_manager):
                 db.execute("UPDATE sessions SET gate=1 WHERE site=? AND hash=?", row[:2])
             db.execute("UPDATE sessions SET signin_name=?, acting=? WHERE site=? AND hash=?",   # same_person
                        (signin_username(claims), None if claims.get(ACTING_CLAIM) is None else 0, *row[:2]))
-            db.execute("UPDATE sessions SET passkey=?, asked=? WHERE site=? AND hash=?",
-                       (claim_passkey(claims), frappe.flags.get("cloud_guest_asked"), *row[:2]))
             db.execute("UPDATE sessions SET kind=? WHERE site=? AND hash=?",
                        (browser_block.kind_here(), *row[:2]))
+            db.execute("UPDATE sessions SET passkey=?, asked=? WHERE site=? AND hash=?",      # the newest columns last
+                       (claim_passkey(claims), frappe.flags.get("cloud_guest_asked"), *row[:2]))
         except sqlite3.OperationalError as error:
             if "no such column" not in str(error).lower():
                 raise
@@ -856,7 +856,13 @@ def guest_signin():
     record = current_record()
     keys = record.keys()
     if not all(name in keys and record[name] for name in ("passkey", "asked", "login_at", "idp", "way")) \
-            or record["way"] != THIN or record["login_at"] < record["asked"]:
+            or record["way"] != THIN:
+        return None
+    if record["login_at"] < record["asked"]:
+        early = int(record["asked"]) - int(record["login_at"])
+        if early <= 60:      # an older one is a login that was held, as it can happen
+            frappe.log_error(title="P236: Guest keeps nothing: the sign-in service's clock is behind the ERP's", defer_insert=True,
+                             message=f"The passkey was used {early} s before Guest asked for it, by the two clocks. Compare their time.")
         return None
     return record["passkey"], digest(f"{record['idp']}:{record['login_at']}"), record["login_at"]
 

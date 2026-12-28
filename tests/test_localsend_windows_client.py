@@ -326,6 +326,12 @@ class WindowsClient(one.Rule):
                            'no way': dict(way=None), 'no passkey': dict(unformat_login=None), 'which one is not said': dict(unformat_passkey=None),
                            'an odd one': dict(unformat_passkey='AB' * 32), 'no session name': dict(unformat_session=None), 'no time': dict(login_at=None)}.items():
             self.assertIsNone(signed_in(**wrong), why)
+        for early, lines in ((3, 1), (60, 1), (61, 0), (-1, 0)):          # two clocks that differ, or a login that was held
+            told = []
+            with one.mock.patch.object(fake, 'log_error', lambda **k: told.append(k)):
+                signed_in(login_at=now - early)
+            self.assertEqual(len(told), lines, early)
+            self.assertNotIn('pm@x', repr(told))
 
     def test_a_registry_from_before_the_migrate(self):
         """The new column is missing: the sign-in, its device and P172's rule work as before; it renews nothing."""

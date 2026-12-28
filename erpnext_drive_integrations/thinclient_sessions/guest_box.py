@@ -208,6 +208,7 @@ def _session(claim, s, known):
 def _log(what, user, pc):
     frappe.get_doc({'doctype': 'Activity Log', 'subject': f'{LOG_SUBJECT}: {what}: {pc}'[:140], 'status': 'Success', 'user': user,
                     'operation': '', 'content': ''}).insert(ignore_permissions=True)
+    frappe.db.commit()
 
 
 def _call(fn):
@@ -292,8 +293,7 @@ def open_box(ticket=None, device=None, room=None, medium=None, free=None, kept=N
         space = s[MEDIA[medium]]
         answer = {'ok': True, 'keep': True, 'box': box, 'new': not row, 'space_mb': space,
                   'sealed': seal_answer(secret, seal, claim['s'], device, room, box, not row, space)}
-        _log('key given', user, pc)       # not on record: not given
-        frappe.db.commit()
+    _log('key given', user, pc)       # not on record: not given; after the registry's lock, for which every sign-in waits
     return answer
 
 
@@ -331,9 +331,9 @@ def start_fresh(ticket=None, device=None, room=None, key=None, signature=None, p
         given = db.execute('SELECT box FROM guest_given WHERE site=? AND session=?', (_site(), claim['s'])).fetchone()
         if not given:
             raise No('not_open')
-        if _delete(db, now, 'box=? AND user=? AND room=?', (given['box'], claim['u'], room)):
-            _log('started fresh', claim['u'], _pc(device))
-            frappe.db.commit()
+        gone = _delete(db, now, 'box=? AND user=? AND room=?', (given['box'], claim['u'], room))
+    if gone:
+        _log('started fresh', claim['u'], _pc(device))
     return {'ok': True}
 
 
@@ -379,41 +379,88 @@ def boxes(device=None, room=None, at=None, boxes=None, key=None, signature=None)
 
 # ---------- what ends a box here ----------
 
-def forget(users):
-    """These people's keys go, on every PC."""
+def _registry_here():
+    """A site without our single sign-on has no registry, and so no boxes."""
+    from erpnext_drive_integrations.portal import sso
+    return sso.enabled()
+
+
+def _once_saved(what, fn, *args):
+    """The registry can't be undone with the ERP's database, so it is written when the change there is saved for good: an account Frappe
+    refuses to delete keeps its boxes. The change goes on whatever happens here."""
+    def run():
+        try:
+            fn(*args)
+        except Exception:  # noqa: BLE001
+            frappe.log_error(title=f'P236: the Guest boxes after {what} were not looked at', defer_insert=True)
+    if _registry_here():
+        frappe.db.after_commit.add(run)
+
+
+def forget(user):
+    """This person's keys go, on every PC."""
     with _keys() as db:
-        return sum(_delete(db, int(api.clock()), 'user=?', (user,)) for user in users)
+        return _delete(db, int(api.clock()), 'user=?', (user,))
 
 
 def user_deleted(doc, method=None):
-    """User on_trash. The daily job does it again for whatever was missed."""
-    try:
-        forget([doc.name])
-    except Exception:  # noqa: BLE001
-        frappe.log_error(title='P236: the Guest boxes of a deleted account wait for the daily job')
+    """User after_delete."""
+    name = doc.name
+    _once_saved('a deleted account', lambda: None if frappe.db.exists('User', name) else forget(name))
+
+
+def user_renamed(doc, method=None, old=None, new=None, merge=False):
+    """User after_rename."""
+    if old and new and old != new:
+        _once_saved('a renamed account', _follow, old, new)
+
+
+def _follow(old, new):
+    """The boxes go with the person. A key is locked up for one name, so each is locked up again; where the new name has a box on that PC
+    already (two accounts made into one) the old one stays as it is, opens no more, and goes after the days without use."""
+    if frappe.db.exists('User', old) or not frappe.db.exists('User', new):
+        return
+    with _keys() as db:
+        for row in db.execute('SELECT box, machine, room, sealed FROM guest_boxes WHERE site=? AND user=?', (_site(), old)).fetchall():
+            if db.execute('SELECT 1 FROM guest_boxes WHERE site=? AND user=? AND machine=? AND room=?',
+                          (_site(), new, row['machine'], row['room'])).fetchone():
+                continue
+            whose = row['machine'], row['room']
+            db.execute('UPDATE guest_boxes SET user=?, sealed=? WHERE box=?',
+                       (new, _lock_up(_read(row['sealed'], row['box'], old, *whose), row['box'], new, *whose), row['box']))
 
 
 def employee_saved(doc, method=None):
-    """Employee on_update: whoever has left by the staff record; an account that is only switched off keeps its boxes."""
-    try:
-        user = doc.get('user_id')
-        if user and doc.get('status') == 'Left' and _left(user):
-            forget([user])
-    except Exception:  # noqa: BLE001
-        frappe.log_error(title='P236: the Guest boxes of somebody who left wait for the daily job')
+    """Employee on_update: whoever has left; an account that is only switched off keeps its boxes."""
+    user = doc.get('user_id')
+    if user and doc.get('status') == 'Left':
+        _once_saved('a staff record', lambda: forget(user) if _has_left(user) else None)
 
 
 def _left(user):
+    """For giving a key: the staff record's state, or the leaving date alone."""
     from erpnext_drive_integrations.custom_hr import access
     return access.gone_by_record(user)
 
 
+def _has_left(user):
+    """For deleting: only the state says so, in every staff record they have. A leaving date may be out of date, and nothing brings a key back."""
+    return _left(user) and not frappe.get_all('Employee', filters={'user_id': user, 'status': ['!=', 'Left']}, limit=1)
+
+
+def _account_deleted(user):
+    """Gone, and by a deletion on record. A name that is only missing may have been renamed: those boxes wait for the days without use."""
+    return not frappe.db.exists('User', user) and bool(frappe.db.exists('Deleted Document', {'deleted_doctype': 'User', 'deleted_name': user}))
+
+
 def purge():
     """Daily: boxes unused for the days of the setting, of people who left and of deleted accounts; old marks."""
+    if not _registry_here():
+        return 0
     now, days = int(api.clock()), api.settings()['guest_keep_days']
     with _keys() as db:
         users = [row['user'] for row in db.execute('SELECT DISTINCT user FROM guest_boxes WHERE site=?', (_site(),))]
-    gone = [user for user in users if not frappe.db.exists('User', user) or _left(user)]
+    gone = [user for user in users if _account_deleted(user) or _has_left(user)]
     with _keys() as db:
         count = _delete(db, now, 'MAX(given, used)<?', (now - days * 86400,))
         count += sum(_delete(db, now, 'user=?', (user,)) for user in gone)
@@ -448,7 +495,7 @@ def empty(box=None):
         frappe.throw('tc_bad_request')
     with _keys() as db:
         row = db.execute('SELECT user, pc FROM guest_boxes WHERE site=? AND box=?', (_site(), box)).fetchone()
-        if row and _delete(db, int(api.clock()), 'box=?', (box,)):
-            _log(f'emptied by {frappe.session.user}', row['user'], row['pc'])
-            frappe.db.commit()
+        gone = row and _delete(db, int(api.clock()), 'box=?', (box,))
+    if gone:
+        _log(f'emptied by {frappe.session.user}', row['user'], row['pc'])
     return {'ok': True}

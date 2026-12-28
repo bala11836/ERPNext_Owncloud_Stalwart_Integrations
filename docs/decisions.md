@@ -13,8 +13,8 @@ discussion that led to a decision is not repeated here.
   lock (whoever has the stick has them).
 - **Who gets the key** (design): the person, after a passkey sign-in made anew for this Guest session, through the thin clients' gate, at an approved
   thin client that proves itself. One sign-in, one key. The box belongs to the machine, not to its name.
-- **What deletes it:** "Start fresh"; the person has left or the account is deleted; 90 days without use (owner); an administrator. A switched-off
-  account deletes nothing, and what the server does not know is never "delete": a server put back from a backup would otherwise empty every PC.
+- **What deletes it:** "Start fresh"; the person has left (the record says Left) or the account is deleted; 90 days without use (owner); an administrator. A switched-off
+  account, a leaving date alone or a renamed account deletes nothing, and what the server does not know is never "delete": a server put back from a backup would otherwise empty every PC.
 - **Outside the ERP's database** (design): Frappe's `get_password` shows a System Manager any stored password, so the keys are encrypted in the sign-in registry.
 - **Open:** what happens with a passkey the box does not know; whether only PCs with a TPM keep things (a switch, off). Limits: the guide, section 5.
 - **State:** the server's side is built; the sign-in's claim and the new sign-in were tried on a throwaway authentik of our release. Not tried: the thin

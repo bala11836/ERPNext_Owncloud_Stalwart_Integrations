@@ -48,10 +48,12 @@
       body.append(tr);
     }
   }
+  // The owner's name for it on every screen (28 December 2026); the record's own word stays.
+  const NAMES = {Personal: 'Guest'};
   async function live() {
     const data = await call('live');
     fill('tc-live', (data.sessions || []).map((s) => [`${s.full_name} (${s.user})`, s.device, s.site || '—',
-      when(s.started)]), 4, 'Nobody is on Personal now.');
+      when(s.started)]), 4, 'Nobody is on Guest now.');
   }
   async function totals() {
     const data = await call('totals', {period: $('tc-period').value});
@@ -60,7 +62,7 @@
   }
   async function sessions() {
     const data = await call('sessions', {limit: 200});
-    fill('tc-sessions', (data.sessions || []).map((s) => [`${s.full_name} (${s.user})`, s.short ? `${s.profile} (short)` : s.profile, s.device,
+    fill('tc-sessions', (data.sessions || []).map((s) => [`${s.full_name} (${s.user})`, (NAMES[s.profile] || s.profile) + (s.short ? ' (short)' : ''), s.device,
       s.site || '—', when(s.started), s.status === 'open' ? 'open' : when(s.ended),
       s.status === 'open' ? '—' : span(s.duration), REASONS[s.reason] || '—']), 8, 'No sessions yet.');
   }

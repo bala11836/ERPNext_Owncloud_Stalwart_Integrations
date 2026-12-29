@@ -3481,9 +3481,9 @@ not away). The owner's own calls do not hang on them, so nobody can lock the own
 
 | Screen | Call | Takes | Answers |
 |---|---|---|---|
-| Profile: what am I | `owner_state` (GET) | | `owner`, `administrator`, `named` (asked to become the owner), `has_owner`, `owner_name`; for the owner also `to_confirm`, `master_password` (true once made), `recovery_mail`, `face_ready`; `named_user`, `named_name` for who may take a naming back; `list_to_confirm` (27 December 2026). For the person who may confirm, before the first owner confirmed (27 December 2026): `roles_to_go` (a list of `user`, `full_name`, `roles`: which administrators lose which roles by it; `line`: the agreed sentence for this row, to be shown as it is) and `no_hr_head_then` (true: nobody is HR Head after it) with `no_hr_head_line` (its agreed sentence, null when it is false). Show the lines before `owner_confirm` |
+| Profile: what am I | `owner_state` (GET) | | `owner`, `administrator`, `named` (asked to become the owner), `has_owner`, `owner_name`; for the owner also `to_confirm`, `master_password` (true once made), `master_password_at` (28 December 2026: when it was last set, the site's own time without a zone; null: none, or set before this field came), `recovery_mail`, `face_ready`; `named_user`, `named_name` for who may take a naming back; `list_to_confirm` (27 December 2026). For the owner and the person named: `signin_administrator` (28 December 2026; true: this person also administers the sign-in service, so no way of "Getting ownership back" can give them a new phone; false; null: not known at the moment). For the person who may confirm, whenever there is no confirmed owner now (27 December 2026; since 28 December also when there was one before and the record was rebuilt or the ownership taken back on the server), also when it is empty: `roles_to_go` (a list of `user`, `full_name`, `roles`: which administrators lose which roles by it; `line`: the agreed sentence for this row, to be shown as it is) and `no_hr_head_then` (true: nobody is HR Head after it) with `no_hr_head_line` (its agreed sentence, null when it is false). Show the lines before `owner_confirm`. Not sent when a confirmed owner passes the ownership on, although `owner_confirm` takes the same steps then |
 | An administrator names the owner (only while there is none) | `owner_name` (approval) | `user` | `code`, `user`; ends by itself after 7 days |
-| Take the naming back (an administrator, the owner, or the person named) | `owner_name_withdraw` | | `code` |
+| Take the naming back (an administrator, the owner, or the person named) | `owner_name_withdraw` | `user` (28 December 2026, the app must send it: the person whose naming is taken back; `named_user`, or oneself) | `code`; `request_too_old` when somebody else is named by now. A call without `user` takes back whichever naming stands, as before |
 | "Make your master password" (text `make_password`), for the person named, and for the owner of the site config (`to_confirm`) | `owner_confirm` | `master_password` | `code` and the fields of `owner_state` |
 | The owner passes it on; the next one confirms with `owner_confirm` | `owner_pass_on` | `user` | `code`, `user` |
 | The owner: a new master password | `owner_password_set` | `master_password` | `code` |
@@ -3493,7 +3493,7 @@ not away). The owner's own calls do not hang on them, so nobody can lock the own
 | The owner adds or removes one | `administrator_add`, `administrator_remove` | `user` | `code`, `user`; remove also `owner_is_administrator` |
 | Step down | `administrator_leave` (approval) | | `code`, `owner_is_administrator` |
 | Emergency pause | `administrator_pause` (approval) | `user`, `reason` (5 to 1,000 characters) | as `person_block`, with `paused` |
-| The owner lifts it | `administrator_lift` | `user` | `code`, `user` |
+| The owner lifts it | `administrator_lift` | `user` | `code`, `user`. After `signin_service_error` the owner's decision is stored all the same: the person stays paused for now, and the lift finishes by itself once the sign-in service answers. An app must not say "nothing was changed" for this answer |
 
 ### Getting ownership back
 
@@ -3511,13 +3511,16 @@ not away). The owner's own calls do not hang on them, so nobody can lock the own
    (`master_password`): then 24 hours (`waiting`, with `text`; since 26 December 2026, at once before; `request_running`
    while another way runs); five wrong ones close it for an hour. `owner_recover_code_send`, then
    `owner_recover_code` (`code`, 8 digits, 15 minutes, five tries, five mails a day): then 24 hours.
-   `owner_recover_vote_ask`: the administrators are asked; enough votes start the 24 hours. After a lost answer the app
+   `owner_recover_vote_ask`: the administrators are asked; enough votes start the 24 hours. From the start of the 24 hours the request
+   lives until a day after their end (`accepted_from`), also when that is later than the `expires_at` of `rekey_request` or `status`: go by `owner_recover_state`. An
+   owner who also administers the sign-in service is refused at the first step of every way: `signin_admin_account` (28 December 2026); so is one
+   without an active account there under their mail address: `no_signin_account`. While that service does not answer, or shows us nobody at all, the way begins. After a lost answer the app
    asks `owner_recover_state` first and never sends a password or a code again by itself.
 4. **An administrator, or the owner's old phone:** `owner_recovery_pending` (GET): `running`, `state`, `text`,
    `accepted_from`, `votes`, `needed`, `may_vote`, `may_stop`, and always `stops`, the last ten stops, newest first
    (`by`, `by_name`, `at`): show them, so nobody stops the owner unseen. For an administrator `running` is also false
    while a phone waits that the old phone accepted. `owner_recovery_vote` (approval): `votes`, `needed`,
-   `reached`. `owner_recovery_stop`: `code` `stopped`, `text`; also between the acceptance and the new phone's key. An
+   `reached`; `not_found` when nothing waits for a vote, or the request has ended. `owner_recovery_stop`: `code` `stopped`, `text`; also between the acceptance and the new phone's key. An
    administrator stops only a request with 24 hours; one the old phone accepted at once answers `nothing_to_stop` to everybody but the
    owner. No administrator, project manager or HR refuses or undoes the owner's re-key (`actions` is empty).
    Nothing here names the way, nor that there is a master password.
@@ -3637,6 +3640,28 @@ approval. `message_decide`: `phone_only`, `signature_*`, `owner_only`, `case_unk
 `owner_only`, `own_request`, `administrator_no_approval`, `case_unknown`, `case_closed` (somebody answered already, or it is over: read the list again),
 `record_not_found`, `administrator_unknown`, `reason_needed`, `signin_service_error`, `server_only`, and those of every approval (`no_check_in`,
 `away_today`). `owner_data_end`: `phone_only`, `case_unknown`. `hr_head_only`, `own_request` and `no_hr_head` have their agreed text; the message of the others here can be only the code.
+
+**On the computer.** The calls of an administrator for one record. `ask`, `mine` and `read` answer only on the administrator's own computer, signed in there with
+the key phone (`computer_only`, `sign_in_again`); `finish` answers from anywhere, because it only takes away. No page uses them yet.
+
+| Call | Takes | Answers |
+|:--|:--|:--|
+| `ask` (POST, 20 an hour) | `record_type`, `record_name` (the record's own ID), `reason` (5 to 1,000 characters) | `code`, `case`. A try with an ID that does not exist is written in the record of what administrators do |
+| `mine` (GET) | | `cases`, newest first: the administrator's own questions and windows, with the fields above but `whose`, `person_is` and `may_end`, and those below |
+| `read` (POST, 120 an hour) | `case` | `code`, `case`, `record_type`, `record_name`, `whose` (the person's name; null for several people or somebody unknown), `until`, `left_s`, `fields`: each `label` with `value`, or with `rows` for a table. No files, pictures or passwords. Every read is written down, and the first one tells the person |
+| `finish` (POST) | `case` | `code`, `case`, `state`. The question is taken back, or the record closes |
+| `waiting` (GET) | | as `owner_data_list` without `code`, for the owner or an HR Head, on the own computer signed in with the key phone |
+| `question` (POST, 30 an hour) | `case` | the yes of who answers it as a QR code, as `computer_change_start`; `computer_only`, `sign_in_again` |
+
+| Field of `mine` | What it is |
+|:--|:--|
+| `state` | `Waiting`, `Open`, `Refused` or `Ended` |
+| `until`, `left_s` | of what is open now: the end with its time zone, and the seconds left (count with these: the computer's clock may be wrong); else null |
+| `closed_by`, `closed_by_name` | `you`; `other`, with the name of who refused or ended it; `system`: nobody answered for 7 days, the time was over, or the record became the owner's to answer for. Null while it waits or is open |
+
+Refusals: `ask`: `administrator_unknown`, `computer_only`, `sign_in_again`, `answers_not_ready` (the phone app cannot answer yet), `reason_needed`, `record_type_not_personal`,
+`record_not_found`, `case_waits_already` (this record waits for an answer, or is open for this person already), `no_hr_head`, `no_owner`, `own_request`, `signin_service_error`,
+`server_only`, `limit_reached`. `mine`: `administrator_unknown`, `computer_only`, `sign_in_again`. `read`: those of `mine`, `record_not_found`, `case_closed`, `limit_reached`. `finish`: `case_unknown`.
 
 ### Refusals
 
@@ -3782,7 +3807,7 @@ names another document or field than the table says.
 
 No late resend (`decision_too_old`; these name no document; a test finds them in the code and compares this list, and
 the phone's own list with it): `custom_hr.api.admin_role_set`, `custom_hr.api.admin_setting_set`,
-`custom_hr.api.admin_user_enable`, `custom_hr.api.create_shifts`, `custom_hr.api.person_block`,
+`custom_hr.api.admin_user_enable`, `custom_hr.api.create_shifts`, `custom_hr.api.person_block`, `custom_hr.api.person_unblock`,
 `custom_hr.api.pn_join`, `custom_hr.api.review_many`, `custom_hr.api.save_site`, `custom_hr.api.tablet_allow`,
 `custom_hr.content_guard.content_change_decide`,
 `custom_hr.full_rights_api.owner_full_rights_decide`,
@@ -3803,7 +3828,7 @@ the phone's own list with it): `custom_hr.api.admin_role_set`, `custom_hr.api.ad
 `custom_hr.personal_api.owner_window_open`, `custom_hr.personal_api.message_hold`,
 `custom_hr.personal_api.message_decide`,
 `custom_hr.site_zones.decide_zone`, `custom_hr.site_zones.propose_circle`, `custom_hr.site_zones.retire_zone`,
-`custom_hr.site_zones.zone_settings`, `phone_app.api.number_check_in_person`,
+`custom_hr.site_zones.zone_settings`, `outside_access.api.release`, `phone_app.api.number_check_in_person`,
 `phone_app.api.number_check_receiver_add`, `phone_app.api.number_check_receiver_remove`,
 `team_tasks.areas.area_answer`, `team_tasks.areas.area_let_in`, `team_tasks.areas.area_room`, `team_tasks.areas.area_take_back`,
 `private_network.api.approve`, `private_network.api.expire`, `private_network.api.one_time_key`,
@@ -4029,7 +4054,7 @@ Log (subject `kill-switch`).
 
 ### The admin's phone: block a person now and the lists (owner, 6 December 2026)
 
-All four are for the admin (System Manager or Administrator) on their key phone (`phone_only` otherwise; an Apple
+All are for the admin (System Manager or Administrator) on their key phone (`phone_only` otherwise; an Apple
 sign-in never counts; others `not_allowed`). Lists are capped at 500. No names go into any push.
 
 #### `person_block` (POST)
@@ -4038,15 +4063,16 @@ Takes `user`, `reason` (5 to 1,000 characters) and `request_id`. Also needs the 
 Answers `code` (`done`, or `partly` when a step failed), `user` and `steps`: `face_phones` (`outcome`, `phones`,
 and `failed` names when some phone was not revoked), `phone_key` and `sessions` (`outcome`, and for sessions
 `ended_here`). `outcome` is `done`, `nothing_to_do` or `failed`; a failed step carries `code`
-(`face_phone_not_revoked`, `signin_service_error`, `send_token_not_ended`: the person's send-only token is still live).
+(`face_phone_not_revoked`, `signin_service_error`, `mark_not_kept`: the key is suspended, but the block's mark was not written, so block again; `send_token_not_ended`: the person's send-only token is still live).
+The step `phone_key` also writes the block's own mark (`Key Mark`: who, when, why), first, and it stays when the sign-in service fails (28 December 2026).
 `ended_here` is false while a send-only token is live, whatever the code. One failing step never stops the others.
 When the database undid the block, the answer is `in_progress`, never `done` or `partly`: the suspended key and the
 ended sign-ins stay so, but the send-only token is live again (its end was undone too). The same request sent again
 within `decision_signature_seconds` of the first fingerprint does the whole block. Later it is refused (`decision_too_old`, a block names no document) and the admin blocks the person again,
 with a new request ID. One critical admin alert without a name
 ("A block of a person was not finished. ...") stays open until a block of that person is `done`. Recorded in the
-Activity Log (subject `block-person`); a critical alert when a step failed. Lifting: `face_phone_lift`, the
-sign-in service's lift, `tablet_allow`. `user` is matched as the database stores it, in any case (`HR@X` is
+Activity Log (subject `block-person`); a critical alert when a step failed. Lifting: `face_phone_lift`,
+`tablet_allow`, and for the key `person_unblock` below ([SOP](../../docs/sop/block-a-person-now.md)). `user` is matched as the database stores it, in any case (`HR@X` is
 `hr@x`), and every check and step uses the stored name. **Since P398 (owner, 25 December 2026):** the owner is never
 blocked (`owner_only`; it replaces P242 of 14 December), and a block of another administrator is the emergency pause
 (`administrator_pause` below: the answer also has `paused: true` and the step `api_key`), which only the owner lifts.
@@ -4054,6 +4080,40 @@ While a site has no owner at all, an administrator is blocked as before. Refusal
 `already_paused`. Refusals: `not_allowed`, `own_request`, `reason_needed`, `not_found`,
 `last_admin` (the person is an admin and no other admin with an enrolled phone key is left), `signin_service_error`
 (the sign-in service could not be read for that check), `phone_only`, `no_check_in`, `away_today`, `key_suspended`.
+
+#### `person_block_state` (GET) and `person_unblock` (POST): let a blocked person in again (P411, owner and MD, 28 December 2026)
+
+Both for the admin on their key phone, as the other calls here.
+
+`person_block_state` takes `user`, changes nothing and answers `user` and `blocked`. When `blocked` is true also `blocked_by` (the
+administrator's name), `blocked_at`, `reason` (null when it is not known: the page leaves it out), `block` (text, what `person_unblock`
+takes; it stands for all blocks that count now) and `may_unblock` (false for one's own account and while an administrator is paused). With
+several blocks it shows the newest. It reads the marks of blocks only (`Key Mark`), and it never says that HR suspended the person: an
+administrator does not read incidents. Refusals: `not_allowed`, `phone_only`, `not_found`.
+
+`person_unblock` takes `user`, `block`, `reason` (5 to 1,000 characters) and `request_id`. It is an approval (the day's check-in, the
+signature) and counts **only with signal**: later than `decision_signature_seconds` it is refused, with no setting. Send a second try with
+the same `request_id` **and the same `block`**.
+
+| Situation | Answer |
+|---|---|
+| The person is let in again | `code: done`, `user` |
+| ... and HR's suspension for an incident stays | the same, with `key_still_suspended: true`; HR's Lift then opens the key |
+| No block stands | `code: nothing_to_do`; nothing is done |
+| The same `request_id` after an answer | that answer with `repeated: true`; nothing is done, also when the person was blocked again |
+| A block came in since `block` was read | refused, `newer_block`; that block stays |
+| One's own account | refused, `own_request` |
+| An administrator is paused | refused, `admin_paused`: only the owner lifts that |
+| The sign-in service did not answer | refused, `signin_service_error`: the block stands; send the same again |
+| Someone decides about this person at the same moment, or the database undid it | refused, `in_progress`: the block stands; send the same again |
+
+Refusals also: `not_allowed`, `phone_only`, `reason_needed`, `not_found`, `no_check_in`, `away_today`, `key_suspended`, the codes of the
+signature and `request_id_mismatch` (the same `request_id` with other content). A refusal changes nothing and keeps nothing. When the key may have been opened although
+the block stands, the server suspends it once more and ends the person's sign-ins; when that is not confirmed either, the admins get one critical alert without a name, and
+the Activity Log says who it is (subject `unblock-person: ... not finished`). Every five minutes the server also looks whether the key of each
+blocked person is suspended, and suspends it where it is not (`unblock-person: ... closed again`, with the same alert). `person_unblock` lets neither a face phone nor a tablet in again
+and does not enable a disabled account. Recorded in the Activity Log (`block-person: ... let in again`).
+The sentences of `newer_block`, `own_request`, `admin_paused` and `signin_service_error` are not final: go by the code.
 
 #### `admin_face_phones` (GET)
 
@@ -4242,6 +4302,19 @@ owner only, 5, 2 to 10); one nobody confirmed is deleted after `computer_change_
 A try from another person's phone, or with other values, is written in the Activity Log once an hour for the same person
 and change.
 
+#### Full rights in the sign-in service, on a computer (P28)
+
+The page `/full-rights`; [guide](../../docs/guides/full-rights.md). `texts`: the page's agreed words.
+
+| Call (`custom_hr.full_rights_api.`) | Who | Answer |
+|:--|:--|:--|
+| `mine` (GET) | administrator | `cases` (newest first; `state`, `reason`, `line`: the sentence for it or null, `left_s`: seconds left once it is in use), `address`: where an approved one is opened, `texts` |
+| `ask` (POST: `reason`) | administrator, on the own computer signed in with the key phone | `case` |
+| `waiting` (GET) | owner, on the own computer signed in with the key phone | `waiting` (with `question`; `line`: null, or that nobody could check whether an approval without an answer opened them), `open` (with `line`, `left_s`), each with `own`: whether it is their own; `ended`, `minutes`, `texts` |
+| `question` (POST: `case`) | owner, on the own computer signed in with the key phone | the QR code, as the other changes from a computer; `computer_change_status` and `computer_change_cancel` follow it |
+| `space` (POST: `case`) | that administrator's Desk in the Windows client, every minute while the space is open | `state` (anything but `Open`: the space closes), `left_s`: null until somebody has signed in there. Refusal: `case_unknown` |
+| `finish` (POST: `case`) | that administrator or the owner | `state`: `Ended`, or `Refused` when the owner ended somebody else's question |
+
 #### Site setup: `save_site`, `create_shifts` (POST) and `setup_options` (GET)
 
 From the admin's key phone, `save_site` (`payload` as before) and `create_shifts` also take `reason` and `request_id`
@@ -4332,6 +4405,11 @@ The incidents (a person away today who acted) for HR: the HR Head, or the HR Exe
 `decided_at`, `decision_reason`, `version`. `presence_incident_decide` takes `name`, `decision` (`Suspend`: HR
 confirms and the key is suspended; `Clear`: the activity was legitimate, the rest of the day passes; `Lift`: a
 suspension ends), `reason` (5 to 1,000 characters; spaces and invisible characters do not count towards the 5), `version` and `request_id`; on the key phone; never by the person.
+It answers `name`, `state` and `version`, and at a `Lift` also `key_still_suspended: true` when another incident of the same person is still Suspended:
+this incident is lifted, the key stays locked until that one is lifted too (28 December 2026).
+A `Lift` also answers `key_kept_by_admin: true` when an administrator's block of the person stands (its `Key Mark` has not ended): this incident is lifted,
+nothing is sent to the sign-in service and the key stays as it is. Without such a block the field is not there. Both fields may be there; the app then says
+this one. When an administrator decides at the same moment, a `Lift` may be answered `in_progress`: the app sends it again. The app's line, word for word (owner, 28 December 2026): "Lifted. An admin's block stays."
 Refusals: `decision_invalid`, `reason_needed`, `not_found`, `not_allowed`, `changed`, `decided`,
 `signin_service_error`, and the refusals above.
 

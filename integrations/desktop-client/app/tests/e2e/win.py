@@ -129,7 +129,7 @@ class Input(ctypes.Structure):
     _fields_ = [("kind", w.DWORD), ("is_", Either)]
 
 
-CODES = {"ctrl": 0x11, "alt": 0x12, "shift": 0x10, "tab": 9, "pageup": 0x21, "pagedown": 0x22, "home": 0x24, "enter": 13, "escape": 27, "f4": 0x73, "f5": 0x74, "space": 0x20, "grave": 0xC0, "place": 0xDC, "plus": 0xBB, "f11": 0x7A, "f12": 0x7B}
+CODES = {"left": 0x25, "up": 0x26, "right": 0x27, "down": 0x28, "ctrl": 0x11, "alt": 0x12, "shift": 0x10, "tab": 9, "pageup": 0x21, "pagedown": 0x22, "home": 0x24, "enter": 13, "escape": 27, "f4": 0x73, "f5": 0x74, "space": 0x20, "grave": 0xC0, "place": 0xDC, "plus": 0xBB, "f11": 0x7A, "f12": 0x7B}
 
 
 def text_of(window):
@@ -188,7 +188,7 @@ def press(combo):
     codes = [CODES.get(k) or ord(k.upper()) for k in combo.split("+")]
     for flags, order in ((0, codes), (2, codes[::-1])):
         for code in order:
-            extended = 1 if code in (0x21, 0x22, 0x24) else 0
+            extended = 1 if code in (0x21, 0x22, 0x24, 0x25, 0x26, 0x27, 0x28) else 0
             scan = 0x29 if code == CODES["place"] else user32.MapVirtualKeyW(code, 0)      # "place": the key above Tab with another sign, as in Germany
             _send(Input(1, Either(key=Key(code, scan, flags | extended, 0, None))))
             kernel32.Sleep(40)
@@ -225,6 +225,23 @@ def click(x, y, button=2):
     _send(Input(0, Either(mouse=Mouse(0, 0, 0, button, 0, None))))
     kernel32.Sleep(40)
     _send(Input(0, Either(mouse=Mouse(0, 0, 0, button * 2, 0, None))))
+
+
+def mouse(down):
+    """The left button at the place where the pointer is, held or let go."""
+    _send(Input(0, Either(mouse=Mouse(0, 0, 0, 2 if down else 4, 0, None))))
+    kernel32.Sleep(40)
+
+
+def pixel(x, y):
+    """What the screen shows at one place, as (r, g, b)."""
+    gdi = ctypes.windll.gdi32
+    user32.GetDC.argtypes, user32.GetDC.restype, user32.ReleaseDC.argtypes = [c_void_p], c_void_p, [c_void_p, c_void_p]
+    gdi.GetPixel.argtypes, gdi.GetPixel.restype = [c_void_p, ctypes.c_int, ctypes.c_int], w.DWORD
+    dc = user32.GetDC(None)
+    colour = gdi.GetPixel(dc, x, y)
+    user32.ReleaseDC(None, dc)
+    return colour & 255, colour >> 8 & 255, colour >> 16 & 255
 
 
 def wheel(x, y, by):

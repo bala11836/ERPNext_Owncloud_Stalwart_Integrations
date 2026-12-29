@@ -203,6 +203,10 @@ PERSON_MAIL = {
     'rekey_asked': ('A new phone key was asked for on your account',
                     'Someone asked for a new ERP Mobile key on your account. It needs a live check of your face and '
                     'your project manager\'s confirmation. If this was not you, tell HR at once.'),
+    # The owner's (P398): nobody confirms it.
+    'rekey_asked_owner': ('A new phone key was asked for on your account',
+                          'Someone asked for a new ERP Mobile key on your account. It needs a live check of your face. '
+                          'If this was not you, tell HR at once.'),
     'rekey_locked': ('The face check for a new phone key stopped for today',
                      'The face check for a new ERP Mobile key on your account failed more often today than allowed. '
                      'Your project manager and HR register your face again in person. If this was not you, tell HR at '
@@ -803,15 +807,18 @@ def lock(name):
     return frappe.get_doc(DOCTYPE, name, for_update=True)
 
 
-def close(doc, state, why=None):
+def close(doc, state, why=None, later=None):
     """Close a request as Expired: its photo, Inbox items and invitation go (an invitation that cannot be removed now
-    is kept by name and removed by the sweep)."""
+    is kept by name and removed by the sweep). `later(name)`: the caller removes the invitation once this is stored."""
     doc.state = state
     if state == rules.EXPIRED:
         doc.expired_at = now_datetime()
         doc.closed_because = why
     drop_photo(doc)
-    remove_invitation(doc)
+    if later and doc.get('invitation_name'):
+        later(doc.name)
+    else:
+        remove_invitation(doc)
     save(doc)
     settle(doc)
 
@@ -1561,7 +1568,7 @@ def bootstrap_founding(name, check_code, id_document, issued_by, role=FIRST_ADMI
     return dict(answer, bootstrap=True, bootstrap_role=role)
 
 
-def supersede(doc):
+def supersede(doc, later=None):
     """One phone per person: the person's other open or approved requests close when one is approved."""
     users = person_users(doc)
     filters = {'name': ['!=', doc.name], 'state': ['in', list(rules.OPEN) + [rules.APPROVED]]}
@@ -1572,7 +1579,7 @@ def supersede(doc):
         names |= set(frappe.get_all(DOCTYPE, filters=dict(filters, user=user), pluck='name'))
         names |= set(frappe.get_all(DOCTYPE, filters=dict(filters, account=user), pluck='name'))
     for name in sorted(names):
-        close(lock(name), rules.EXPIRED, f'Replaced by {doc.name}')
+        close(lock(name), rules.EXPIRED, f'Replaced by {doc.name}', later)
 
 
 def refuse_request(name, reason, version):
@@ -1766,7 +1773,8 @@ def make_rekey(person, signup_id, install_digest, mail, number, why, version, ho
             'rekey_reason': rules.REKEY_REASONS[why], **(extra or {})})
         doc.flags.signup_service = True
         doc.insert(ignore_permissions=True)
-        tell_person(doc, 'rekey_asked')
+        from erpnext_drive_integrations.custom_hr import owner_recovery
+        tell_person(doc, 'rekey_asked_owner' if owner_recovery.handles(user) else 'rekey_asked')
         return doc
     except Exception:  # noqa: BLE001
         log('Phone re-key: a request could not be made')
@@ -1791,13 +1799,19 @@ def _rekey_id(signup_id, install_id, limit_key, passed_ok=False):
     install_digest = rules.install_hash(install)
     limited(limit_key, install_digest, 3600, values['status_per_install_hour'])
     expires_epoch = rules.read_signup_id(secret(), signup_id, install_digest)
-    if expires_epoch is None or not rules.is_rekey_id(signup_id) or time.time() > expires_epoch:
+    if expires_epoch is None or not rules.is_rekey_id(signup_id):
         refuse('This re-key was not found. Ask for a new key again.', 'not_found', frappe.DoesNotExistError)
     digest = rules.signup_hash(signup_id)
     name = frappe.db.get_value(DOCTYPE, {'signup_hash': digest}, 'name')
     doc = lock(name) if name else None
     if doc is not None and not secrets.compare_digest(str(doc.install_hash or ''), install_digest):
         doc = None
+    if time.time() > expires_epoch:
+        # P398: only the owner's own request may outlive the time written in its ID, while its 24 hours run
+        # (`owner_recovery._in_a_day`).
+        from erpnext_drive_integrations.custom_hr import owner_recovery
+        if doc is None or now_datetime() > get_datetime(doc.expires_at) or not owner_recovery.handles(doc.get('account')):
+            refuse('This re-key was not found. Ask for a new key again.', 'not_found', frappe.DoesNotExistError)
     if doc is not None:
         refresh(doc)
         if doc.state != rules.FACE_NEEDED:
@@ -2067,6 +2081,47 @@ def _signin_administrator(existing, account):
     return bool(existing.get('is_superuser') or named or full_rights.administers(account))
 
 
+SIGNIN_ADMIN = "An administrator's phone key is issued by a sign-in administrator, not here."
+
+
+def _may_have_key(existing, account):
+    """Refuses a re-key for who has no active account there, or administers the sign-in service."""
+    if not existing or existing.get('is_active') is False:
+        refuse('This person has no active account in the sign-in service. Ask the admin to check it.',
+               'no_signin_account')
+    if _signin_administrator(existing, account):
+        refuse(SIGNIN_ADMIN, 'signin_admin_account', frappe.PermissionError)
+
+
+def before_rekey(account):
+    """What `_approve_rekey` asks about the account, long before it. Without an answer of the sign-in service only what is known here counts;
+    so too when it shows us nobody at all, because then it is our own account there that may see nobody."""
+    from erpnext_drive_integrations.custom_hr import administrators, full_rights
+    if full_rights.administers(account):
+        refuse(SIGNIN_ADMIN, 'signin_admin_account', frappe.PermissionError)
+    try:
+        existing = client(config()).user(account.lower())
+    except (authentik.SigninServiceError, frappe.ValidationError):
+        quiet()
+        return
+    if existing or administrators._sees_somebody(account):
+        _may_have_key(existing, account)
+
+
+def signin_administrator(account):
+    """The same question long before an approval: True, False, or None when the sign-in service cannot be asked."""
+    from erpnext_drive_integrations.custom_hr import full_rights, signin_service
+    if full_rights.administers(account):
+        return True
+    try:
+        return bool(_signin_administrator(signin_service.account(account), account))
+    except signin_service.NoAccount:
+        return False
+    except (signin_service.Unavailable, authentik.SigninServiceError, frappe.ValidationError):
+        quiet()
+        return None
+
+
 def _approve_rekey(doc, user, role):
     """The checks and the approval of a re-key whose face matched, for the confirmer's `confirm_rekey` and for the
     server's own accept of a new phone (P217, S10: `user` None, `role` auto). Nothing on the request changes until
@@ -2092,12 +2147,7 @@ def _approve_rekey(doc, user, role):
     try:
         service.flow_pk(rules.invitation_flow(cfg['flow'], True))
         existing = service.user(doc.account.lower())
-        if not existing or existing.get('is_active') is False:
-            refuse('This person has no active account in the sign-in service. Ask the admin to check it.',
-                   'no_signin_account')
-        if _signin_administrator(existing, doc.account):
-            refuse("An administrator's phone key is issued by a sign-in administrator, not here.",
-                   'signin_admin_account', frappe.PermissionError)
+        _may_have_key(existing, doc.account)
         before = rules.mobile_keys(service.keys(existing['pk']), cfg['aaguid'])
     except authentik.SigninServiceError as error:
         refuse(f'The sign-in service could not be used: {error}', 'signin_service_error')
@@ -2432,6 +2482,19 @@ def first_seen(key):
     return get_datetime(first)
 
 
+def taken_back(**filters):
+    """The re-keys whose phone may still finish an enrolment it had begun: the undone ones, and the owner's own that was stopped after its
+    acceptance (P398, `owner_recovery.stop`). A key that comes of one counts for nothing here and is removed."""
+    from erpnext_drive_integrations.custom_hr import owner_recovery
+    return [name for state in ({'state': rules.UNDONE}, {'state': rules.REFUSED, 'refused_in_state': rules.APPROVED,
+                                                         'rekey_confirmer_role': owner_recovery.CONFIRMED_BY})
+            for name in frappe.get_all(DOCTYPE, filters={'kind': rules.REKEY, **state, **filters}, pluck='name') or []]
+
+
+def taken_back_at(doc):
+    return doc.get('undone_at') or (doc.get('refused_at') if doc.get('state') == rules.REFUSED else None)
+
+
 def watch_until(doc, values):
     """Until when an undone re-key is watched for a late key (M2): its invitation's end (or the Undo, when it had none)
     plus `rekey_undo_watch_hours`. Seventh review, Q1: the watch may close while it still spares a proven key, and an
@@ -2439,7 +2502,7 @@ def watch_until(doc, values):
     flow already opened before could still add a key, and that flow lives at most the sign-in service's flow session
     lifetime, which `rekey_undo_watch_hours` is set to (24 by default, after the invitation's end, itself at most
     `invitation_valid_hours` after the approval)."""
-    end = doc.get('invitation_expires_at') or doc.get('undone_at')
+    end = doc.get('invitation_expires_at') or taken_back_at(doc)
     end = get_datetime(end) if end else now_datetime()
     return add_to_date(end, hours=values['rekey_undo_watch_hours'])
 
@@ -2461,7 +2524,7 @@ def watch_open(doc, values):
 def confirmed_after_undo(doc):
     """The person's later requests that a person (never the accept-at-once path) approved or confirmed after this
     Undo (fourth review, 1): only their keys are proper ones."""
-    person, undone = erp_user(doc), doc.get('undone_at')
+    person, undone = erp_user(doc), taken_back_at(doc)
     if not person or not undone:
         return []
     found = []
@@ -2487,8 +2550,7 @@ def open_watches(doc):
 
 def watches_of(person, other_than=None):
     values = settings()
-    names = frappe.get_all(DOCTYPE, filters={'account': person, 'kind': rules.REKEY, 'state': rules.UNDONE},
-                           pluck='name')
+    names = taken_back(account=person)
     found = [frappe.get_doc(DOCTYPE, name) for name in names if name != other_than]
     return [undone for undone in found if watch_open(undone, values)]
 
@@ -2503,8 +2565,7 @@ def key_on_hold(user, key_pk):
     proved signs nothing (no check-in, no decision); the sign-in service's phone key is refused. Anything that cannot
     be checked holds the key too, which touches only a person with an undone new phone."""
     try:
-        if not frappe.get_all(DOCTYPE, filters={'account': user, 'kind': rules.REKEY, 'state': rules.UNDONE},
-                              pluck='name', limit=1):
+        if not taken_back(account=user):
             return False
         for undone in watches_of(user):
             before = set(json.loads(undone.get('keys_before') or '[]'))
@@ -2517,17 +2578,16 @@ def key_on_hold(user, key_pk):
         return True
 
 
-def watch_undone():
-    """Every sweep (M2): an undone re-key still watched (`watch_open`) has every key of the app not there at its
-    approval removed, so an enrolment that was under way at the Undo keeps nothing; the admin is told of each one
+def watch_undone(**only):
+    """Every sweep, and for one request (`name`) right after the owner's was stopped (M2): an undone re-key still
+    watched (`watch_open`) has every key of the app not there at its approval removed, so an enrolment that was under way at the Undo keeps nothing; the admin is told of each one
     removed. Fifth review, 2: spared are only the keys proven by a later new phone that a person confirmed after the
     Undo (`prove_key`); while such a phone still waits, a key it may yet prove is left `rekey_prove_minutes`."""
     values = settings()
     # A watch lasts its hours past the invitation's end, and longer while a phone confirmed inside it waits for its
     # own invitation (at most `invitation_valid_hours`).
     since = add_to_date(now_datetime(), hours=-(values['rekey_undo_watch_hours'] + values['invitation_valid_hours']))
-    names = frappe.get_all(DOCTYPE, filters={'kind': rules.REKEY, 'state': rules.UNDONE,
-                                             'invitation_expires_at': ['>=', since]}, pluck='name')
+    names = taken_back(invitation_expires_at=['>=', since], **only)
     for name in names:
         doc = frappe.get_doc(DOCTYPE, name)
         if not watch_open(doc, values):

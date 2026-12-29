@@ -139,7 +139,10 @@ def key_kind(renew_key):
     return '' if not renew_key else CHIP_KEY if renew_key.startswith('p256:') else WINDOWS_KEY
 
 
-def announced(code, machine_key, name, tpm=None, device=None, renew_key=None):
+KEPT = ('vault', 'clear', 'memory')       # how a thin client without a TPM proof keeps its session key (P236)
+
+
+def announced(code, machine_key, name, tpm=None, device=None, renew_key=None, kept=None):
     """The thin client's message, checked: {code, machine_key, name} and, from a PC with a TPM 2.0 (P366), tpm: the
     six characters its screen adds to the code. A Windows client's (P198) may carry device, the PC's own name,
     and no tpm; both a signing key (renew_key; a thin client's: P394). Refused `not_a_thin_client` otherwise."""
@@ -161,6 +164,8 @@ def announced(code, machine_key, name, tpm=None, device=None, renew_key=None):
     out = {'code': code, 'machine_key': machine_key, 'name': name}
     if renew_key:
         out['renew_key'] = renew_key
+        if not is_desktop(name):
+            out['kept'] = kept if isinstance(kept, str) and kept in KEPT else 'clear'
     if tpm:
         out['tpm'] = tpm
     device = CONTROL.sub('', device or '').strip() if is_desktop(name) else ''
@@ -176,6 +181,8 @@ def one_renew_key(entry, fields):
             or (fields.get('renew_key') or '') != (entry.get('renew_key') or ''):
         entry.pop('renew_key', None)
         entry['renew_mixed'] = True
+    if fields.get('kept') != entry.get('kept'):        # two words for it: the worst counts
+        entry['kept'] = 'clear'
 
 
 def entry_id(fields):

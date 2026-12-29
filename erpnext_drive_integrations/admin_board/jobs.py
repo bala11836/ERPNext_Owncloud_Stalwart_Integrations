@@ -40,7 +40,7 @@ GROUPS = (
         _job('zones', 'Site zones', 'Where a check-in counts as at the site.', KEY_PHONE),
         _job('office_computers', 'Office computers: who used them', 'The sessions on the shared computers.', PAGE,
              '/thin-client-sessions'),
-        _job('office_computer_rules', 'Office computers: rules', 'Personal use and its hours, for each site.', DESK,
+        _job('office_computer_rules', 'Office computers: rules', 'Guest and its hours, for each site.', DESK,
              doctype='Thin Client Profile Settings'),
     )),
     ('approvals', 'Approvals', 'Who approves what, attendance problems', (

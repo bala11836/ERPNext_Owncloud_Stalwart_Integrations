@@ -20,7 +20,8 @@
     noAnswer: 'No answer. Nothing was changed. Try again.',
   };
   // After these what was chosen still stands. After any other refusal the lists on the form may be old: they are read again.
-  const STANDS = ['window_open_already', 'reason_needed', 'text_not_allowed', 'in_progress', 'limit_reached', 'signature_needed', 'qr_unavailable'];
+  const LIMIT = 'limit_reached';   // our code, but Frappe's words
+  const STANDS = ['window_open_already', 'reason_needed', 'text_not_allowed', 'in_progress', LIMIT, 'signature_needed', 'qr_unavailable'];
   const main = document.getElementById('ac-main'), note = document.getElementById('ac-say');
   let turn = 0;            // counts the screens, so a late answer never draws over a newer one
   let change = null;       // the question whose code is shown
@@ -62,7 +63,8 @@
     refused.code = data && data.code;
     try {
       const said = JSON.parse(JSON.parse(data._server_messages)[0]).message;
-      if (said && /\s/.test(said.trim())) refused.message = said; // a sentence, never a bare code
+      // A sentence of ours, which always comes with a code; never a bare code, and never Frappe's own words, for example after the session ended.
+      if (refused.code && refused.code !== LIMIT && said && /\s/.test(said.trim())) refused.message = said;
     } catch (e) { /* keep */ }
     throw refused;
   }

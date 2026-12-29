@@ -27,12 +27,14 @@ Doors: `face_matched`, `handles`, `enrolled` (called by signup.py), `cancel`, `k
 `guard_employee` (called by ownership.py, face_service.py and hooks), and the calls in `owner_api.py`.
 """
 import datetime
+import functools
 import json
+import secrets
 
 import frappe
 
 from erpnext_drive_integrations.custom_hr import owner_rules as rules
-from erpnext_drive_integrations.custom_hr import ownership
+from erpnext_drive_integrations.custom_hr import ownership, request_log
 
 ENROLMENT = 'Field Face Enrolment'
 REQUEST = 'Phone Sign-up Request'
@@ -40,6 +42,9 @@ BY_PHONE, BY_PASSWORD, BY_MAIL, BY_VOTE = 'old_phone', 'master_password', 'recov
 AT_ONCE = (BY_PHONE,)   # the way without 24 hours: nobody but the owner stops it
 CONFIRMED_BY = 'owner'   # what the request keeps as the role that confirmed it
 refuse = ownership.refuse
+MAILS_KEPT = 20          # mails to the recovery address that wait; the oldest goes first
+MAIL_AGAIN = (5, 10, 20, 40, 80, 160, 240)   # minutes until the next try
+MAIL_HOURS = 24
 
 
 # ---------- the owner's face ----------
@@ -232,6 +237,25 @@ def _request(signup_id, install_id, limit_key='status'):
     return doc
 
 
+def _first_step(doc):
+    """Before the 24 hours of any way begin: somebody without an active account in the sign-in service, or who administers it, is refused
+    now, not at their end (`_grant` asks the same again). When that service does not answer, the way goes on."""
+    from erpnext_drive_integrations.phone_app import signup
+    signup.before_rekey(doc.account)
+
+
+def signin_administrator(user, ask=True):
+    """Whether this person administers the sign-in service too: then no way back gives them a new phone key (`_first_step`).
+    None: not known now. Kept for ten minutes, because the page asks often. `ask=False`: only what is kept."""
+    from erpnext_drive_integrations.phone_app import signup
+    key = 'p398:signin_administrator:' + str(user).lower()
+    kept = frappe.cache.get_value(key)
+    if kept is None and ask:
+        kept = {True: 'yes', False: 'no'}.get(signup.signin_administrator(user), 'unknown')
+        frappe.cache.set_value(key, kept, expires_in_sec=60 if kept == 'unknown' else 600)
+    return {'yes': True, 'no': False}.get(kept)
+
+
 def _fresh(doc, state):
     passed = state['private'].get('face_at')
     return bool(passed and passed['request'] == doc.name
@@ -275,11 +299,22 @@ def _grant(doc, state, way):
     signup._approve_rekey(doc, None, CONFIRMED_BY)
     signup.save(doc)
     signup.settle(doc)
-    signup.supersede(doc)
+    signup.supersede(doc, later=_invitation_goes_later)
     state['recovery'] = {'request': doc.name, 'way': way, 'at': ownership.now().isoformat(), 'granted': True,
                          'votes': [], 'voters': [], 'from': None}
     # Administrators read the Activity Log: it does not say which way.
     ownership.record('a new phone for the owner was accepted')
+
+
+def _open_call(call):
+    """An open call of the new phone, without a request ID: what waits until it is stored (`request_log.after_stored`) follows here."""
+    @functools.wraps(call)
+    def called(*secret_values):   # so named, because Frappe hides variables with `secret` in their name where it logs them
+        ownership.hide_secrets()
+        answer = call(*secret_values)
+        request_log.then()
+        return answer
+    return called
 
 
 # ---------- 1. the old phone ----------
@@ -300,12 +335,14 @@ def by_old_phone():
 
 # ---------- 2. the master password ----------
 
+@_open_call
 def by_password(signup_id, install_id, master_password):
     """The master password on the new phone: then 24 hours, in which everybody is told and the old phone or any
     administrator stops it, as with the code and the vote. That it was the password is told only to the old phone and the
     recovery email. Five wrong ones close this way for an hour and tell the administrators that somebody is trying, not
     how. The count is kept even though the call is refused."""
     doc = _request(signup_id, install_id, 'owner-password')
+    _first_step(doc)
     wrong = None
     with ownership.change() as state:
         _open(doc, state)
@@ -314,9 +351,9 @@ def by_password(signup_id, install_id, master_password):
         until = ownership.when(private.get('locked_until'))
         if until and until > ownership.now():
             refuse('password_locked', frappe.ValidationError)
-        if rules.password_matches(master_password, private.get('password')):
+        if rules.quietly(rules.password_matches, master_password, private.get('password')):
             private.update(tries=0, locked_until=None)
-            state['recovery'] = _asked(doc, BY_PASSWORD, start=_in_a_day())
+            state['recovery'] = _asked(doc, BY_PASSWORD, start=_in_a_day(doc))
             _tell_all(state, 'asked')
             _tell_owner(state, 'notice_new_phone_reason', mail=False)
         else:
@@ -340,7 +377,7 @@ def set_password(master_password):
     with ownership.change() as state:
         if not state['owner']:
             refuse('no_owner')
-        state['private'].update(password=kept, tries=0, locked_until=None)
+        state['private'].update(password=kept, password_at=ownership.now().isoformat(), tries=0, locked_until=None)
     return {'code': 'done'}
 
 
@@ -375,18 +412,31 @@ def _send(address, subject, body):
 
 
 def _new_code(private, purpose, address):
-    """Make a code, keep a keyed mark of it, and send it."""
+    """Make a code, keep a keyed mark of it, and send it once that is stored. A code that could not be sent is as if it was never asked for."""
     today = ownership.now().date().isoformat()
     count = (private.get('codes_sent') or {}).get(today, 0) + 1
     if count > rules.CODES_A_DAY:
         refuse('code_limit', frappe.ValidationError)
     code = rules.make_code()
     until = ownership.now() + datetime.timedelta(minutes=rules.CODE_MINUTES)
+    before = private.get('code')
     private['codes_sent'] = {today: count}
     private['code'] = {'mark': _code_mark(purpose, address, code), 'for': purpose, 'address': address, 'tries': 0,
                        'until': until.isoformat()}
-    if not _send(address, rules.text('mail_code_subject'), rules.text('mail_code', code=code)):
-        refuse('mail_not_sent', frappe.ValidationError)
+    mark = private['code']['mark']
+
+    def goes():
+        if not _send(address, rules.text('mail_code_subject'), rules.text('mail_code', code=code)):
+            refuse('mail_not_sent', frappe.ValidationError)
+
+    def back():
+        with ownership.change() as state:
+            kept = state['private']
+            if (kept.get('code') or {}).get('mark') == mark:
+                kept['code'] = before
+            if (kept.get('codes_sent') or {}).get(today):
+                kept['codes_sent'][today] -= 1
+    request_log.after_stored(goes, back)
 
 
 def _code_mark(purpose, address, code):
@@ -441,8 +491,10 @@ def confirm_mail(code):
     return {'code': 'done'}
 
 
+@_open_call
 def send_code(signup_id, install_id):
     doc = _request(signup_id, install_id, 'owner-code')
+    _first_step(doc)
     with ownership.change() as state:
         _open(doc, state)
         _slow_way(doc, state)
@@ -452,6 +504,7 @@ def send_code(signup_id, install_id):
     return {'code': 'mail_code_sent', 'text': rules.text('mail_code_sent')}
 
 
+@_open_call
 def by_code(signup_id, install_id, code):
     doc = _request(signup_id, install_id, 'owner-code')
     with ownership.change() as state:
@@ -459,7 +512,7 @@ def by_code(signup_id, install_id, code):
         _slow_way(doc, state)
         problem = _code_problem(state['private'], doc.name, code)
         if not problem:
-            state['recovery'] = _asked(doc, BY_MAIL, start=_in_a_day())
+            state['recovery'] = _asked(doc, BY_MAIL, start=_in_a_day(doc))
             _tell_all(state, 'asked')
     if problem:
         _counted(problem)
@@ -471,7 +524,16 @@ def _asked(doc, way, start=None, voters=()):
             'voters': list(voters), 'votes': [], 'granted': False}
 
 
-def _in_a_day():
+def _in_a_day(doc):
+    """The end of the 24 hours that begin now. The request (locked by the caller) lives on until a day after it, whenever the last vote came,
+    so that the owner still finds it."""
+    from frappe.utils import get_datetime
+
+    from erpnext_drive_integrations.phone_app import signup
+    until = frappe.utils.now_datetime() + datetime.timedelta(hours=rules.WAIT_HOURS + rules.TAKE_HOURS)
+    if get_datetime(doc.expires_at) < until:
+        doc.expires_at = until
+        signup.save(doc)
     return (ownership.now() + datetime.timedelta(hours=rules.WAIT_HOURS)).isoformat()
 
 
@@ -500,8 +562,10 @@ def _voters(state):
             and not (owner['employee'] and work_from_home.same_human(user, owner['employee']))]
 
 
+@_open_call
 def ask_vote(signup_id, install_id):
     doc = _request(signup_id, install_id, 'owner-vote')
+    _first_step(doc)
     with ownership.change() as state:
         _open(doc, state)
         _slow_way(doc, state)
@@ -520,6 +584,13 @@ def _can_vote(user, state):
     return not rules.among(user, state['paused']) and access.works_here(user)
 
 
+def _alive(doc):
+    from frappe.utils import get_datetime
+
+    from erpnext_drive_integrations.phone_app import signup_rules
+    return doc.state in (signup_rules.FACE_NEEDED, signup_rules.FACE_MATCHED) and get_datetime(doc.expires_at) >= frappe.utils.now_datetime()
+
+
 def _needed(state):
     """Of the larger of the administrators at the start and now, so removing or pausing one makes no vote smaller."""
     return rules.votes_needed(max(len(state['recovery']['voters']), len(_voters(state))))
@@ -530,9 +601,13 @@ def vote():
     from erpnext_drive_integrations.custom_hr import administrators, presence
     presence.guard('approve')
     user = administrators.require_admin()
+    from erpnext_drive_integrations.phone_app import signup
+    asked = (ownership.current() or {}).get('recovery')
+    doc = signup.lock(asked['request']) if asked and asked['way'] == BY_VOTE else None   # before the record, as in every step
     with ownership.change() as state:
         running = state['recovery']
-        if not running or running['way'] != BY_VOTE or running['from'] or running['granted']:
+        if not running or running['way'] != BY_VOTE or running['from'] or running['granted'] or not doc \
+                or running['request'] != doc.name or not _alive(doc):
             refuse('not_found', frappe.DoesNotExistError)
         if not rules.among(user, running['voters']) or not rules.among(user, _voters(state)) \
                 or not _can_vote(user, state):
@@ -543,7 +618,7 @@ def vote():
         given = len([u for u in running['votes'] if rules.among(u, state['admins']) and _can_vote(u, state)])
         needed = _needed(state)
         if given >= needed:
-            running['from'] = _in_a_day()
+            running['from'] = _in_a_day(doc)
             _tell_all(state, 'asked')
     ownership.record("an administrator approved the owner's request")
     return {'code': 'done', 'votes': given, 'needed': needed, 'reached': given >= needed}
@@ -560,25 +635,136 @@ def _tell_all(state, code):
 def _tell_owner(state, code, mail=True):
     ownership.tell([state['owner']['user']], code, mail=mail)   # their old phone, whoever has it
     if state['private'].get('mail'):
-        _send(state['private']['mail'], rules.text(code), rules.text(code))
+        _mail_later(state, state['private']['mail'], code)
+
+
+def _mail_later(state, address, code):
+    """The mail waits in the sealed record, stored with the change it tells of: never before it, and not lost when the mail server is away."""
+    waiting = [*(state.get('mails') or []), {'id': secrets.token_hex(8), 'to': address, 'text': code, 'at': ownership.now().isoformat(),
+                                             'tries': 0, 'next': None}]
+    if len(waiting) > MAILS_KEPT:
+        frappe.log_error(title='The recovery email was not sent', message='too many wait')
+    state['mails'] = waiting[-MAILS_KEPT:]
+    frappe.enqueue('erpnext_drive_integrations.custom_hr.owner_recovery.send_mails', queue='short', enqueue_after_commit=True)
+
+
+def send_mails():
+    """Right after the change, and every five minutes: what waits for the recovery address. Each is taken under the lock first, so two of these
+    jobs do not send the same one, and sent without any lock. One that cannot be sent comes again, for a day."""
+    for _ in range(MAILS_KEPT):
+        mail = _next_mail()
+        if not mail:
+            return
+        if _send(mail['to'], rules.text(mail['text']), rules.text(mail['text'])):
+            frappe.db.commit()
+            with ownership.change() as state:
+                state['mails'] = [each for each in state.get('mails') or [] if each['id'] != mail['id']]
+            frappe.db.commit()
+
+
+def _next_mail():
+    def due(state):
+        return next((each for each in (state or {}).get('mails') or [] if not each['next'] or ownership.when(each['next']) <= ownership.now()), None)
+    frappe.db.commit()
+    ownership.forget()
+    if not due(ownership.readable()):
+        return None
+    frappe.db.commit()   # so that the lock is the first thing the next transaction does
+    old = ownership.now() - datetime.timedelta(hours=MAIL_HOURS)
+    with ownership.change() as state:
+        waiting = state.get('mails') or []
+        state['mails'] = [each for each in waiting if ownership.when(each['at']) > old]
+        gone, mail = len(waiting) - len(state['mails']), due(state)
+        if mail:
+            mail['next'] = (ownership.now() + datetime.timedelta(minutes=MAIL_AGAIN[min(mail['tries'], len(MAIL_AGAIN) - 1)])).isoformat()
+            mail['tries'] += 1
+            mail = dict(mail)
+    if gone:
+        frappe.log_error(title='The recovery email was not sent', message=f'{gone} given up after {MAIL_HOURS} hours')
+    frappe.db.commit()
+    return mail
+
+
+def _stoppable(state, user):
+    """(The request that `user` may stop now, None), or (None, the refusal)."""
+    from erpnext_drive_integrations.custom_hr import access, administrators
+    owner = access.is_owner(user)
+    if not state or not (owner or (administrators.is_admin(user, state) and not rules.among(user, state['paused']))):
+        return None, 'not_allowed'
+    found = state['recovery']
+    if not found or (found['granted'] and found['way'] in AT_ONCE and not owner):
+        return None, 'nothing_to_stop'
+    return found['request'], None
+
+
+def hold_for_stop():
+    """Before the call `owner_recovery_stop` is looked at: its locks, in the order of every step (the request, then the record), as the first
+    statements of a transaction. Then the database gives them in the order of asking and with the newest rows, however often others change the
+    record; a call that has read anything before is refused by `innodb_snapshot_isolation` as soon as somebody was faster. Nothing of the call is
+    written yet, so the commit keeps nothing of it. Who has nothing to stop gets no lock."""
+    from erpnext_drive_integrations.custom_hr import signin_service
+    user = ownership.require_app()
+    try:
+        signin_service.phone_public_key(user)   # kept from here on: the signature is checked under the locks, and nobody waits there for that service
+    except signin_service.Unavailable:
+        return   # the call itself refuses
+    for _ in range(3):
+        state = ownership.at_the_start()
+        name = isinstance(state, dict) and _stoppable(state, user)[0]
+        if not name:
+            return
+        frappe.db.commit()
+        ownership.forget()
+        try:
+            frappe.db.sql(f'SELECT name FROM `tab{REQUEST}` WHERE name=%s FOR UPDATE', (name,))
+            frappe.db.sql(f'SELECT name FROM `tab{ownership.DOCTYPE}` WHERE name=%s FOR UPDATE', (ownership.ROW,))
+        except ownership._busy():
+            request_log.in_progress()
+        if _stoppable(ownership.current(), user)[0] == name:
+            return
+    request_log.in_progress()
+
+
+def _invitation_goes_later(name):
+    request_log.after_stored(lambda: _invitation_goes(name))
+
+
+def _invitation_goes(name):
+    """The closed request already gives its invitation no way in here (`signup.key_on_hold`); now it goes at the sign-in service too. When that
+    fails, `remove_invitation` keeps its name and tells the operator, and `signup.sweep` tries again every five minutes."""
+    from erpnext_drive_integrations.phone_app import signup
+    try:
+        doc = signup.lock(name)
+        signup.remove_invitation(doc)
+        signup.save(doc)
+    except Exception as error:  # noqa: BLE001 - the stop stands whatever happens here
+        frappe.db.rollback()
+        frappe.log_error(title='An invitation of a closed request was not removed yet', message=type(error).__name__)
+
+
+def _late_key_goes(name):
+    """A key that came of the stopped request meanwhile goes now; `signup.sweep` looks again every five minutes."""
+    from erpnext_drive_integrations.phone_app import signup
+    try:
+        signup.watch_undone(name=name)
+    except Exception as error:  # noqa: BLE001 - the stop stands whatever happens here
+        frappe.db.rollback()
+        frappe.log_error(title='A stopped new phone could not be checked for a late key yet', message=type(error).__name__)
 
 
 def stop():
     """The old phone or any administrator stops a request with 24 hours, also in the moment between its acceptance and
     the new phone's key. What the old phone accepted at once is the owner's alone to stop. No check-in is asked for: it
     only takes something away. Who stopped it is kept and shown to all of them (`pending`)."""
-    from erpnext_drive_integrations.custom_hr import access, administrators
+    from erpnext_drive_integrations.custom_hr import signin_service
     from erpnext_drive_integrations.phone_app import signup, signup_rules
     user = ownership.signed()
 
     def running_now(state):
-        owner = access.is_owner(user)
-        if not state or not (owner or (administrators.is_admin(user, state) and not rules.among(user, state['paused']))):
-            refuse('not_allowed')
-        found = state['recovery']
-        if not found or (found['granted'] and found['way'] in AT_ONCE and not owner):
-            refuse('nothing_to_stop', frappe.ValidationError)
-        return found['request']
+        name, refusal = _stoppable(state, user)
+        if refusal:
+            refuse(refusal, frappe.ValidationError if refusal == 'nothing_to_stop' else None)
+        return name
     # The request is locked first and the record after it, as in every other step: the other way round two of them could
     # wait for each other. So which request it is, is read before the lock and looked at again under it.
     name = running_now(ownership.current())
@@ -589,8 +775,12 @@ def stop():
         if running_now(state) != doc.name or doc.state not in (
                 signup_rules.FACE_NEEDED, signup_rules.FACE_MATCHED, signup_rules.APPROVED):
             refuse('nothing_to_stop', frappe.ValidationError)
-        if doc.state == signup_rules.APPROVED and not signup.remove_invitation(doc):
-            signup.refuse('The sign-in service could not be used.', 'signin_service_error')
+        if doc.state == signup_rules.APPROVED:
+            # Once the stop is stored; a sign-in service that is away stops no stop. First the kept key is forgotten, which asks nobody; one that
+            # another call keeps again signs nothing (`signup.key_on_hold`, asked at every use).
+            request_log.after_stored(lambda: signin_service.forget_key(doc.get('account')))
+            _invitation_goes_later(doc.name)
+            request_log.after_stored(lambda: _late_key_goes(doc.name))
         doc.refused_in_state, doc.refusal_reason = doc.state, 'Stopped'
         doc.state, doc.refused_by, doc.refused_at = signup_rules.REFUSED, user, frappe.utils.now_datetime()
         signup.save(doc)
@@ -603,6 +793,7 @@ def stop():
     return {'code': 'stopped', 'text': rules.text('stopped')}
 
 
+@_open_call
 def state_of(signup_id, install_id):
     """The new phone asks what comes next, and at the end of the 24 hours this call accepts it (with a fresh face)."""
     from erpnext_drive_integrations.phone_app import signup, signup_rules
@@ -674,7 +865,7 @@ def pending():
 
 def enrolled(doc):
     """signup.check_enrolment, once the new phone's key is there: the administrators, the owner's phone and the recovery
-    email hear the agreed text."""
+    email hear the agreed text. When the database undid the call, the enrolment is undone with it: it is refused, and the next look finds it anew."""
     if not handles(doc.get('account')):
         return
     from erpnext_drive_integrations.custom_hr import administrators
@@ -682,7 +873,7 @@ def enrolled(doc):
         with ownership.change() as state:
             state['recovery'] = None
             _tell_all(state, 'new_phone')
-    except ownership._busy():
-        raise
-    except Exception:  # noqa: BLE001 - the phone is enrolled; the notice is not worth undoing it
+    except Exception as error:  # noqa: BLE001 - the phone is enrolled; the notice is not worth undoing it
+        if request_log.undone(error):
+            raise
         frappe.log_error(title='The new phone of the owner could not be told')

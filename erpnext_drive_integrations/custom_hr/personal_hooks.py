@@ -9,6 +9,7 @@ D = "erpnext_drive_integrations.custom_hr.personal_data."
 P = "erpnext_drive_integrations.custom_hr.permissions."
 W = "erpnext_drive_integrations.custom_hr.personal_window."
 M = "erpnext_drive_integrations.custom_hr.personal_people."
+X = "erpnext_drive_integrations.custom_hr.personal_doors."
 T = "erpnext_drive_integrations.custom_hr.personal_templates."
 R = "erpnext_drive_integrations.custom_hr.record_maker."
 # Copies and logs about other records (the same names as personal_data.KEPT; a test keeps them equal).
@@ -49,17 +50,23 @@ joined_has_permission = {**dict.fromkeys(KEPT, D + "kept_permission"), **dict.fr
                          "File": D + "file_permission", **dict.fromkeys(BY_PERSON, M + "has_permission"),
                          **dict.fromkeys(PARTIES, M + "party_permission"),
                          "*": R + "may"}   # who made a record is never written again; Frappe asks "*" before the record type's own rules
-extend_doctype_class = {"File": D + "FileGuard", "Employee": D + "OwnRecord", "User": D + "OwnRecord", "Report": M + "ReportGuard"}
+extend_doctype_class = {"File": D + "FileGuard", "Employee": D + "OwnRecord", "User": D + "OwnRecord", "Report": M + "ReportGuard",
+                        "Document Naming Settings": X + "NamingPreview", "Notification": X + "NotificationPreview", "Webhook": X + "WebhookPreview",
+                        "Audit Trail": X + "Comparison", "RQ Job": X + "Jobs"}
 doc_events = {"*": _on(R + "keep", "before_validate", "before_cancel", "before_update_after_submit"),
               **{kind: _on(D + "guard_about", "validate") for kind in ("Notification", "Webhook", "Print Format", "Auto Email Report", "Auto Repeat",
                                                                     "Web Form", "Assignment Rule", "Milestone Tracker")},
               **{kind: _on(D + "guard_script", "validate") for kind in ("Client Script", "Custom HTML Block")},
               # Every personal type and Employee (the same names as personal_rules; a test keeps them equal).
               **{each: {"before_insert": W + "guard_new_site", "validate": W + "guard_import"} for each in (*TYPES, *WORK)},
+              "Document Naming Rule": _on(X + "guard_naming_rule", "validate", "on_trash"), "Workflow": _on(X + "guard_workflow", "validate"),
+              "Personal Data Download Request": _on(X + "guard_download", "before_insert"),
               "Data Import": {"before_insert": W + "guard_new_site"}}
 auth_hooks = [T + "install", W + "before_work", D + "watch_forms"]
 before_job = [T + "before_job", W + "before_job"]
-after_migrate = [D + "setup", W + "setup", T + "remember"]
+after_migrate = [D + "setup", W + "setup", T + "remember", X + "tell_stored"]
 scheduler_events = {"cron": {"*/10 * * * *": [W + "tick"]}}
 admin_record_window = [W + "window_of"]
-override_whitelisted_methods = {"frappe.core.doctype.data_import.data_import.download_template": W + "download_template"}
+override_whitelisted_methods = {"frappe.core.doctype.data_import.data_import.download_template": W + "download_template",
+                                "frappe.desk.form.utils.get_next": X + "next_record",
+                                "frappe.desk.doctype.dashboard_chart.dashboard_chart.get": X + "chart"}

@@ -1,13 +1,16 @@
-# Thin clients: Work and Personal, and the session log (P236)
+# Thin clients: Work and Guest, and the session log (P236)
 
 ## Purpose
 
-A thin client offers two profiles at its start screen: **Work** (the Desk, as always) and **Personal**, a separate
-browser for the person's own use that reaches only the internet and is wiped at sign-out, at idle and at restart.
+A thin client offers two profiles at its start screen: **Work** (the Desk, as always) and **Guest**, a separate
+browser for the person's own use that reaches only the internet. What they do there is kept in their own locked box on that thin client, or
+nothing is saved (below, "What Guest keeps"). On screens it is **Guest** since 28 December 2026 (owner: "lets call this 'guest' instead of
+'personal'"); the code, the record and the role still say Personal.
+
 Either way the person signs in with their company account first, only so the company knows who used its connection
-and when. This module is the server's side: who may open Personal, where and when (the admin's settings; the final
+and when. This module is the server's side: who may open Guest, where and when (the admin's settings; the final
 design, owner, 13 December 2026: "ya go"), and one
-session log for both profiles, with a page for the admin. The thin client's side (the start screen, the Personal
+session log for both profiles, with a page for the admin. The thin client's side (the start screen, the Guest
 browser, its firewall and wipe, the events it sends) is in `integrations/thinclient/`. Development is assisted by AI
 agents (Claude Code).
 
@@ -16,7 +19,7 @@ ended. **Never** the sites visited, page titles or anything typed (owner, 13 Dec
 
 ## Contents
 
-- `rules.py`: the settings with their defaults and ranges, the checks of a save, who may open Personal where and when
+- `rules.py`: the settings with their defaults and ranges, the checks of a save, who may open Guest where and when
   (`offer`, `decide`, `policy`), the ticket, and the session log's arithmetic (events, stale sessions, totals,
   retention). No Frappe; unit-tested.
 - `api.py`: the calls (below) and the two jobs.
@@ -27,12 +30,13 @@ ended. **Never** the sites visited, page titles or anything typed (owner, 13 Dec
 - `desktop_client_api.py`: what our Windows client asks for itself (P198): `settings` (GET, signed in) answers
   `{screen_copies_blocked: true|false}` from Phone App Settings; only the owner changes it.
 - `localsend.py` (no Frappe) and `localsend_api.py`: P329, the LocalSend transfer record (below).
+- `guest_box.py`: the keys of what Guest keeps (below).
 - `setup.py`: the role "Personal profile on thin clients": given to each new user (User `before_insert`) and, once, to
   everyone at the first migrate (`install`).
 - `hooks.py`: the role's two hooks, the daily retention job and the hourly job for sessions no longer heard from.
 - Doctypes (in `cloud_integrations/doctype/`): **Thin Client Profile Settings** (single, System Manager; Frappe's
   version history records who changed what and when), its tables **Thin Client Site**, **Thin Client Device** and
-  **Thin Client Restricted Hours**, **Thin Client Session** (read only; written by the calls), and P329's **LocalSend
+  **Thin Client Restricted Hours**, **Thin Client Office Hours**, **Thin Client Session** (read only; written by the calls), and P329's **LocalSend
   Transfer** (read only, System Manager only; written by the thin clients' reports).
 - `../www/thin-client-sessions.html`, `../www/thin_client_sessions.py`, `../public/thin_client_sessions/sessions.js`: the
   admin page `/thin-client-sessions`.
@@ -50,7 +54,7 @@ ended. **Never** the sites visited, page titles or anything typed (owner, 13 Dec
 Everything is in the admin screen below; the one site_config key is P374's `cloud_thinclient_settings_publisher`
 (below). The feature can be switched off with `cloud_features.thinclient_sessions: false`.
 
-## Who may use Personal: the role
+## Who may use Guest: the role
 
 **Personal profile on thin clients** (no Desk access, so a website user stays one). Everyone has it by default:
 
@@ -59,7 +63,7 @@ Everything is in the admin screen below; the one site_config key is P374's `clou
   users except Guest and Administrator, disabled ones too so a re-enabled person has it as everyone else does). The
   settings then remember `role_backfill_done`, so a later migrate never gives it back to someone the admin took it
   from;
-- the admin removes it from a person (their user's roles) to keep them out of Personal: their next ticket is refused
+- the admin removes it from a person (their user's roles) to keep them out of Guest: their next ticket is refused
   (`tc_personal_not_for_you`) and a running session ends at its next beat (`allowed: false`).
 
 ## Settings (Thin Client Profile Settings; System Manager)
@@ -69,16 +73,21 @@ Frappe's version history records who changed what and when.
 
 | Setting | Default | Allowed | What it does |
 |:--|:--|:--|:--|
-| `idle_minutes` | 10 | 2 to 60 | No key or mouse input in Personal for this long ends it and wipes it. |
-| `sites` (table: site, Offer Personal here) | none (every site on) | a site name of 1 to 80 characters, each once; on or off | Turn Personal off at a site (a weak connection, for example). |
+| `idle_minutes` | 10 | 2 to 60 | No key or mouse input in Guest for this long ends it. |
+| `sites` (table: site, Offer Guest here, `keep`: Keep Guest here) | none (every site on, and keeping) | a site name of 1 to 80 characters, each once; on or off | Turn Guest off at a site (a weak connection, for example), or let it save nothing there. |
+| `guest_stick_mb` | 500 | 100 to 5000 | The most a person can keep on a thin client that starts from a stick, in MB. |
+| `guest_disk_mb` | 5000 | 500 to 50000 | The same on a hard disk. |
+| `guest_keep_days` | 90 | 7 to 365 | What nobody opened for this long is deleted. |
+| `guest_only_tpm` | off | on or off | Keep things only on a thin client with a TPM. |
 | `devices` (table) | none | a thin client's name (`thinclient-…`, as the Devices page shows it), a site of 1 to 80 characters, a company (optional); each thin client once | Which site and company each thin client is at. A thin client not listed has no site (on) and no company. |
-| `restricted_hours` (table: applies to, value, days, from, to) | none | Company or Site; a name; days empty (every day) or a comma list of Mon..Sun (the day a window starts); from and to both times, not equal; to before from runs overnight; several rows per company or site | During these hours Personal is not offered, except short sessions. A thin client follows its site's rows when its site has any, else its company's (the most specific wins). The thin client's own local time. |
-| `short_sessions` | on | on or off | Allow short personal sessions during restricted hours. |
+| `restricted_hours` (table: applies to, value, days, from, to) | none | Company or Site; a name; days empty (every day) or a comma list of Mon..Sun (the day a window starts); from and to both times, not equal; to before from runs overnight; several rows per company or site | During these hours Guest is not offered, except short sessions. A thin client follows its site's rows when its site has any, else its company's (the most specific wins). The thin client's own local time. |
+| `office_hours` (table: applies to, company or site, `free_time_only`, from, to, `mon` to `sun`, `holidays`) | none (open all day); a new row: limit off, 09:00 to 18:00, Sunday open, holidays on | Company or Site; a company that exists, or a site of `devices` or `sites` (the page offers only these), once each; both times, not equal; to before from runs overnight | "Limit Guest to free time" (owner, 28 December 2026). While it is on, the office hours are restricted hours on every day that is not ticked under "Open all day on" and is no company holiday. See "Free time" below. |
+| `short_sessions` | on | on or off | Short sessions during office hours, and during the older `restricted_hours`. |
 | `short_minutes` | 5 | 1 to 30 | How long a short session lasts; the thin client warns one minute before its end, then wipes it ("short-session"). |
 | `short_per_day` | 3 | 1 to 20 | Short sessions a person may open a day (the thin client's own day, on any thin client). |
 | `short_gap_minutes` | 30 | 0 to 240 | The least time from the end of one short session (or now, while one is open) to the start of the next. |
-| `extensions_allowed` | empty (every extension) | at most 200 extension IDs (32 letters a to p) | Only these extensions in Personal. |
-| `extensions_blocked` | empty | at most 200 extension IDs; none also in the allowed list | Never these extensions in Personal. |
+| `extensions_allowed` | empty (every extension) | at most 200 extension IDs (32 letters a to p) | Only these extensions in Guest. |
+| `extensions_blocked` | empty | at most 200 extension IDs; none also in the allowed list | Never these extensions in Guest. |
 | `retention_days` | 90 | 30 to 365 | Session rows that started earlier are deleted every day. |
 | `log_reader_roles` | empty | existing role names, one per line | Who may read the session log, besides System Manager. |
 | `localsend_retention_days` | 365 | 30 to 3650 | P329: LocalSend transfer records older than this are deleted every day. |
@@ -92,6 +101,14 @@ that does not pass the checks is left out. Refusals when
 saving: `tc_setting_out_of_range`, `tc_setting_not_a_number`, `tc_bad_time`, `tc_bad_days`, `tc_bad_level`,
 `tc_bad_site`, `tc_duplicate_site`, `tc_bad_extension_id`, `tc_bad_role`, `tc_bad_device`.
 
+## What Guest keeps (`guest_box.py`)
+
+The box is a locked file on the thin client, its key only here. The rules and the bytes on the wire are in the guide
+[Work and Guest](../../docs/guides/thin-client-personal.md), section 5. Calls: `open_box`, `start_fresh`, `boxes` (the thin client, by its
+approved key), `kept`, `empty` (System Manager; no screen yet). Refusals: `bad_request`, `bad_ticket`, `not_proven`, `too_late`, `already_given`,
+`not_open`, `too_many`, `not_available`, `clock`. Reasons for keeping nothing: `off`, `not_passkey`, `new_passkey`, `key_in_clear`, `no_tpm`,
+`no_room`, `in_use`. Daily job: `purge`.
+
 ## Who, where, when
 
 - **Offered at a thin client** (its start screen, before anyone signs in, `offer`): when its site is on, and either no
@@ -102,7 +119,7 @@ saving: `tc_setting_out_of_range`, `tc_setting_not_a_number`, `tc_bad_time`, `tc
   sessions off (`tc_personal_outside_hours`); the person's short sessions today reach `short_per_day`
   (`tc_short_limit`); the last one ended (or is still open) less than `short_gap_minutes` ago (`tc_short_gap`, with the
   time the next may start); otherwise a **short** session (the row's `short` is set, and the ticket carries it).
-- **A running Personal session** learns at its ticket, its start and every beat (5 minutes) its `policy`:
+- **A running Guest session** learns at its ticket, its start and every beat (5 minutes) its `policy`:
   - the role removed or the site switched off: `allowed: false`, `ends_at: null`; the thin client ends it now;
   - a short session: `ends_at` = its start + `short_minutes`, `end_reason` `short-session`, `warn_seconds` 60;
   - a normal session: `ends_at` = when restricted hours next begin (searched 8 days ahead; `null` when none),
@@ -116,11 +133,11 @@ saving: `tc_setting_out_of_range`, `tc_setting_not_a_number`, `tc_bad_time`, `tc
 | Call | Who | Answer |
 |:--|:--|:--|
 | `offer` GET `device`, `tz` | anyone (the thin client, before sign-in) | `{personal, until}` and nothing else |
-| `ticket` POST `profile` (`work`, `personal`), `session_id` (32 hex), `device`, `tz` | the person signed in (the Desk page on a thin client) | `{ok, ticket, user, full_name, profile}`, and for Personal also `short` and `policy`; the session's row is written now; any other open session on that thin client is closed as `unknown` |
+| `ticket` POST `profile` (`work`, `personal`), `session_id` (32 hex), `device`, `tz` | the person signed in (the Desk page on a thin client) | `{ok, ticket, user, full_name, profile}`, and for Guest also `short` and `policy`; the session's row is written now; any other open session on that thin client is closed as `unknown` |
 | `ticket_proof.challenge` POST `session_id`, `device`, `profile` | the person signed in | P394: `{ok, challenge}`, or `not_needed` while the setting is off |
-| `event` POST `ticket`, `kind` (`start`, `beat`, `end`), `at` (unix seconds), `reason` (for `end`: `sign-out`, `idle`, `restart`, `short-session`, `restricted-hours`, `unknown`) | the thin client, with the ticket | `{ok, policy}`: `{}` for Work; for Personal `{allowed, idle_minutes, ends_at, end_reason, warn_seconds, extensions_allowed, extensions_blocked}` |
-| `live` GET | readers | open Personal sessions heard from in the last 15 minutes |
-| `totals` GET `period` (`day`, `week`) | readers | seconds per person, Work and Personal, today or this week (Monday first, the site's time zone) |
+| `event` POST `ticket`, `kind` (`start`, `beat`, `end`), `at` (unix seconds), `reason` (for `end`: `sign-out`, `idle`, `restart`, `short-session`, `restricted-hours`, `unknown`) | the thin client, with the ticket | `{ok, policy}`: `{}` for Work; for Guest `{allowed, idle_minutes, ends_at, end_reason, warn_seconds, extensions_allowed, extensions_blocked}` |
+| `live` GET | readers | open Guest sessions heard from in the last 15 minutes |
+| `totals` GET `period` (`day`, `week`) | readers | seconds per person, Work and Guest, today or this week (Monday first, the site's time zone) |
 | `sessions` GET `limit` (1 to 500), `offset`, `user` | readers | the latest sessions; each with `reason` and `reason_name` ("sign-out", "idle", "restart", "short session ended", "restricted hours", "unknown") and `short` |
 
 Refusals: `tc_not_signed_in` (403), `tc_bad_request` (400), `tc_session_taken` (409, the session id is another
@@ -198,7 +215,7 @@ thin client, file name, result, direction, and the time; search by file name, na
 | To | `Priya Shah ✓ (100.64.0.7)` (a colleague on one of our thin clients, over the private network) or `LS_xyz ? (address)` |
 | File | name, size in bytes, SHA-256 fingerprint |
 | Result | `sent`, `accepted`, `declined`, `cancelled`, `failed`, `virus found`, with a short detail (for example "no answer in 60 seconds"); and for an offer refused before the person is asked (no fingerprint: no file arrived): `refused: type not allowed`, `refused: too large`, `refused: busy`, `refused: receiving off`, `refused: outside the organization`, `refused: nobody signed in` (at most 20 a minute per sender address; the thin client counts the rest and puts the count in that address's next record) |
-| Saved in Drive | for an accepted file received by one of ours: `Personal/Downloads/<name>` of the receiver, and Drive's link when Drive gave the file's id |
+| Saved in Drive | for an accepted file received by one of ours: `Guest/Downloads/<name>` of the receiver, and Drive's link when Drive gave the file's id |
 
 **Never** a copy of the file. Transfers between two devices that are not ours are not seen. A transfer between two of
 our thin clients is two records (the sender's "Sent" and the receiver's "Received").
@@ -220,7 +237,7 @@ Answers `{ok}`, or `{ok, duplicate}` for an id already recorded. The person and 
 alone (signed by this site, P236); the report cannot choose them.
 
 Refusals: `tc_bad_ticket` (403, not a ticket from this site), `tc_old_ticket` (403, the ticket is older than
-`ticket_max_hours`), `ls_not_work` (403, a Personal session's ticket),
+`ticket_max_hours`), `ls_not_work` (403, a Guest session's ticket),
 `ls_other_user` (403, the report names someone other than the ticket's person), `ls_other_device` (403, another thin
 client), `ls_id_taken` (409, the id is another thin client's or person's report), `ls_outside_session` (403, a time
 more than 30 minutes after the session's recorded end or more than a day before its start: an old ticket cannot add
@@ -239,7 +256,7 @@ ended and `tc_old_ticket` (403) after an hour: the helper keeps the report and s
 
 | Someone could try to | What stops it |
 |:--|:--|
-| use the ticket for more: a Work session, Personal, the blocked web addresses | it is signed with a key of its own; the thin clients' calls answer `tc_bad_ticket`. No row in the session log |
+| use the ticket for more: a Work session, Guest, the blocked web addresses | it is signed with a key of its own; the thin clients' calls answer `tc_bad_ticket`. No row in the session log |
 | report as another person, or choose the time | the person comes from the server's session at the ticket, the time is the server's own when the report arrives (a report sent late carries the later time) |
 | pass a PC off as a thin client | the device is recorded as `Windows client <name>`, which no thin client can be called; the name itself is only what the PC says |
 | use an old or copied ticket | an hour at most, and every report checks that the sign-in still stands: a sign-out, a newer computer sign-in (P172) and an end at the sign-in service stop it at once |
@@ -278,7 +295,7 @@ Since 26 December 2026 this is one list for the thin client and the Windows clie
 "Download files", the never list (`web_never.json`), the log, all settings and codes are in the guide
 [The Web app](../../docs/guides/thin-client-web.md), section 6.
 
-The page **Websites** (`/thin-client-web-sites`, System Manager; on the Desk's menu) keeps the thin
+The page **Websites** (`/thin-client-web-sites`, System Manager; a tab of Admin) keeps the thin
 clients' Web window sites: each site (name, address), its other addresses (indented beneath it), the "Camera and
 microphone" tick, and the addresses a listed site's own page asked for and the thin client refused ("blocked", with
 Add and Ignore). Guide: [Thin clients](../../docs/guides/thin-clients.md), section 23a.
@@ -311,17 +328,30 @@ stored with a blocked address. Changes to the list are in the doctype's version 
 - **Daily** `localsend_api.purge` (P329): LocalSend transfer records older than `localsend_retention_days` (365 by
   default) are deleted.
 
+## Free time (`office_hours`; owner, 28 December 2026)
+
+- A row makes the same windows as `restricted_hours` (`rules.office_windows`), so everything after `windows_for` is one
+  rule and the thin client's answers keep their form. Rows of both kinds for the same name add up. A site with any row of
+  its own ignores its company's; a site's row with the limit off means open all day there.
+- A day open all day, or a holiday, is open from midnight to midnight. Overnight hours are two windows, one on each day.
+- **Holidays** (`free_time.py`): the list assigned to the company in Frappe HR for that day (Holiday List Assignment), else
+  the Company's default list. Full days count, weekly days off too; a half day is an ordinary day. A site uses the company
+  of each thin client; one without a company uses the only company there is, when there is just one.
+- No list, or one that ended: ordinary days, and the settings page says so (`holiday_notes`, shown by the page's script).
+  What cannot be read never stops an answer or the settings page: one line an hour in the Error Log, ordinary days.
+- The page's words are in `rules.TEXTS`, the labels in the doctype Thin Client Office Hours.
+
 ## Tests
 
 `tests/test_thinclient_sessions.py`: the settings, their defaults and ranges, every refusal code; the role (given at
-creation and once at the migrate, never given back after removal; removing it refuses Personal and ends a running
+creation and once at the migrate, never given back after removal; removing it refuses Guest and ends a running
 session at its next beat); the site switch; restricted hours (several windows and days, the site over the company,
 overnight, the thin client's time zone); short sessions (their end and warning, the gap, the daily limit on the thin
 client's own day); a session crossing into restricted hours (its end at their start, the five-minute warning, a stable
-end when they were added while it ran); the ticket (a changed or foreign one refused); Work and Personal sessions
+end when they were added while it ran); the ticket (a changed or foreign one refused); Work and Guest sessions
 logged, every end reason, resends without duplicates, a cut connection, the stale and retention jobs, the live view,
 totals per day and week, readers only; the Desk page's calls in order (run with node). P329: the LocalSend record
-(the ticket's person and thin client, another person or thin client refused, a Personal ticket refused, the same id
+(the ticket's person and thin client, another person or thin client refused, a Guest ticket refused, the same id
 twice, another's id, an old ticket after its session, bad values, an unverified full name never kept, the retention
 job and its setting, System Manager only, read only, the menu entry).
 

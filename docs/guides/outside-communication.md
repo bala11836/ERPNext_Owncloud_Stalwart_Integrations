@@ -129,7 +129,7 @@ of 5 December 2026 to keep building the agreed plan; each can be changed):
 | Whom a message of the ERP is for | A supplier or a customer record; sent to the one Telegram account that verified a number of theirs | Any phone number |
 | Several verified accounts for one supplier | Not guessed: mail, unless the caller names the number | Send to all of them |
 | What the fallback mail holds | The message's text and the bot's link (for a sensitive one: only the link to the secure page) | Only the bot's link, and the message sent on Telegram once the person starts the bot |
-| When mail is sent for an unreachable Telegram | After `delivery_tries` tries (about that many minutes); at once when the bot is blocked | At once |
+| When mail is sent for an unreachable Telegram | After `delivery_tries` tries (about that many minutes: all tries of one minute count as one, and never before a try of its own; longer when more than about ten people wait); at once when the bot is blocked | At once |
 | A sensitive word in a text without a link | Refused; the caller must give a link to a secure page | Sent as a note "we have a message for you" without a link |
 | Which words are sensitive | The admin's list (`sensitive_words`); whole words; it cannot be emptied | A fixed list in code |
 | A member's own typed message with a sensitive word | Not checked (the SOP forbids it) | Refused like the ERP's messages |

@@ -1,12 +1,12 @@
-"""The Desk's file tabs: how many files can be open at once (P277; owner, 16 December 2026).
+"""The Desk's tabs: how many files (P277; owner, 16 December 2026) and pages of the business system (P369) can be open.
 
 Every open file keeps its own Drive page and editor alive (`www/place_holder.html`, block "P277"), and each holds
 memory in the person's browser, which is tight on a 4 GB thin client. So the Desk opens at most this many files at
 once; one more is refused with the owner-agreed text "Close a file first: up to <n> files can be open at once." (the
 tab row shows it, the file does not open; the person closes a tab and opens the file again).
 
-This module holds that operational setting (Single doctype **Desk File Tab Settings**, System Manager, changes
-logged): it has a default and a range, is checked when it is saved, and a stored value out of range falls back to the
+This module holds these operational settings (Single doctype **Desk File Tab Settings**, System Manager, changes
+logged): each has a default and a range, is checked when it is saved, and a stored value out of range falls back to the
 default. `check` and `clean` are plain rules; `settings` reads the site.
 """
 import frappe
@@ -17,6 +17,9 @@ DOCTYPE = 'Desk File Tab Settings'
 SETTINGS = {
     'files_open_max': (8, 2, 12, 'How many files a person can have open at once in the Desk. One more is refused '
                                  'with "Close a file first: up to <n> files can be open at once."'),
+    'erp_tabs_max': (8, 2, 12, 'How many tabs opened with "Open in a new tab" a person can have at once in the Desk, all '
+                               'applications of the business system together; each is a whole page of its own. At the '
+                               'limit the menu row is grey.'),
 }
 
 

@@ -30,7 +30,9 @@ enrolment bundle. Section 8 and the SOP "Enrolling a company's thin clients" hav
 
 1. **Private profile:** copy `integrations/thinclient/profile.example.json` into the operations repository's
    deployment profiles and fill in:
-   - `desk_url` (the Desk's https address) and, if sign-in, mail, Drive or chat are on another domain, `allowed_hosts`;
+   - `desk_url` (the Desk's own page: https address with `/place_holder`) and, if sign-in, mail, Drive or chat are on another domain, `allowed_hosts`;
+     with only the front of the site, signing still works, but the signing tool warns and the business system writes
+     `desk_url_front_page` to its Error Log: a static front page can lose the thin client's mark, and the Desk then shows no Browser;
    - `printers` (name, address, model, place for each; give each printer a DHCP reservation first) and
      `default_printer`;
    - `settings.url` and `settings.keyring_b64` (the signed settings file and the public key that signs it), the
@@ -4694,7 +4696,7 @@ captured and shown on admin panel so admin can add it"), then "go", and "can you
 
 | Who | Does |
 |:--|:--|
-| Admin (System Manager) | opens **Websites** (until 26 December 2026 "Web sites on thin clients") on the Desk's menu (`/thin-client-web-sites`): adds a site (name, address), removes one, ticks **Camera and microphone**, adds the other addresses a site needs (**Add an address it needs**, shown indented beneath it, each with **Remove**), and presses **Save** |
+| Admin (System Manager) | opens **Websites** (until 26 December 2026 "Web sites on thin clients"), a tab of Admin (`/thin-client-web-sites`): adds a site (name, address), removes one, ticks **Camera and microphone**, adds the other addresses a site needs (**Add an address it needs**, shown indented beneath it, each with **Remove**), and presses **Save** |
 | The ERP | checks the list (the same limits as the thin client), keeps it, and sends it to the settings publisher; answers "Saved. Thin clients use it within a minute." or, when the publisher did not take it, "Not saved. Nothing was changed. Try again." (nothing is kept then). An address that is not one: "This is not a web address: {text}." |
 | Settings publisher (on the settings server, next to the signing key) | merges the list into the profile's settings, checks it as the thin client will, signs it with `sign_settings.py` (the key never leaves that host), publishes it with a new serial, then sends every online thin client a signed nudge |
 | Thin client | on the nudge fetches the settings at once (as at start, and every `settings_interval_minutes`, 5; once nudges arrive, every `settings_safety_minutes`, 60, as a safety net), checks the signature as always, and applies it |
@@ -4727,8 +4729,8 @@ now, Later; section 10) stays. With nobody signed in, the PC switches at its nex
 - ERP: `erpnext_drive_integrations/thinclient_sessions/web_sites.py` (the rules: addresses, ids, limits, the agreed
   texts, merging blocked counts, the alert line, the publisher's site config), `web_sites_api.py` (`get`, `save`,
   `ignore`; guest `blocked` with the Work session's ticket, at most 600 calls a minute), the page
-  `www/thin-client-web-sites.html` with `public/thin_client_sessions/web_sites.js`, the Desk menu entry in
-  `thinclient_sessions/desk.py`; doctypes **Thin Client Web Sites** (single, changes logged), **Thin Client Web Site**,
+  `www/thin-client-web-sites.html` with `public/thin_client_sessions/web_sites.js`, the tab of Admin in
+  `admin_board/desk.py`; doctypes **Thin Client Web Sites** (single, changes logged), **Thin Client Web Site**,
   **Thin Client Web Address** (state Address, Blocked or Ignored). Site config `cloud_thinclient_settings_publisher`:
   `{"url": "http://<the settings server's private address>:<port>", "token": "<32 to 200 letters, digits, ._~->"}`;
   plain `http://` only to a private address (the private network's 100.64.0.0/10 included), else `https://`; no path. Without it the page shows the list but Save answers "Not saved".
@@ -5499,7 +5501,7 @@ still run, so every proof is recorded. A failed proof always means today's appro
   code, the machine key and the name, signed by the attestation key, together with its start log and command line.
   The ERP checks, in this order, and refuses with the first code that fails (table below): the challenge, the secret,
   the quote and its signer, the quoted value, the PCRs, the start log against the quote, Secure Boot on, and the start.
-  A challenge lasts two minutes and is used once.
+  A challenge lasts two minutes and is used once, also when two proofs of it arrive at the same moment.
 - **What counts as our start (condition c).** Allowed without approval: a change of PCR 7 (a Secure Boot key or
   block-list update), any released version's programs, and the firmware's own start programs seen at the first
   approval. Not allowed: a shim, boot loader or kernel (the last three start programs in PCR 4), start-up files or a

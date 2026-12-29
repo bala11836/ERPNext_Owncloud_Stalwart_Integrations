@@ -71,10 +71,11 @@ indicating glitches to a function or app or a program are numbered in a unique s
 | The first to press Take it has it, and may give it back; the time until the reminder then starts anew | owner; the new start is the agent's design, 27 December 2026 |
 | Who is no administrator any more does not keep a problem: it goes back to all | agent design, 27 December 2026 |
 | Two sources so far: a helper refused although the request was open and shown to them and they may help ([support help](support-help.md)), and a file not saved to Drive after three tries. Every other check keeps its alert without a number | owner, 27 December 2026 |
+| A third source: the faults that thin clients and Windows clients report by themselves, as THIN and WINDOWS. No person belongs to them, the text follows the reports, and only a serious one is mailed at once ([fault reports](fault-logs.md)) | owner, 28 December 2026 |
 | A report that fails gives no number: the person reads the text of before | owner, 27 December 2026 |
 | A problem is a warning: it is in the daily summary mail, no mail at once. The phone app leaves administrators' alerts out | as for every other warning |
 
-**Code:** `admin_alerts/problems.py`. `raise_problem` (our own modules), `report` (the Desk), `take`, `give_back`, `solve` (administrators), all POST;
+**Code:** `admin_alerts/problems.py`. `raise_problem` (our own modules), `raise_fault` (PCs' faults), `report` (the Desk), `take`, `give_back`, `solve` (administrators), all POST;
 `remind` runs every 5 minutes.
 
 | Call | Refusal codes |

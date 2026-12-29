@@ -37,7 +37,7 @@ func TestTheExamplesOfTheList(t *testing.T) {
 			file = make([]byte, c.ZeroBytes)
 		}
 		conf := Config{Product: c.Product, Channel: c.Channel, Phones: c.Known}
-		l, trust, err := ReadList(file, conf, Trust{c.Known, c.KnownNew, Wait{Read: c.Now.Add(-time.Duration(c.WaitedS) * time.Second), Waited: time.Duration(c.WaitedS) * time.Second}}, c.Now)
+		l, trust, err := ReadList(file, conf, Trust{Phones: c.Known, Recovery: c.KnownNew, Wait: Wait{Read: c.Now.Add(-time.Duration(c.WaitedS) * time.Second), Waited: time.Duration(c.WaitedS) * time.Second}}, c.Now)
 		if err == nil && l.Serial < c.LastSerial {
 			err = Error("list_serial") // as Store.note does
 		}

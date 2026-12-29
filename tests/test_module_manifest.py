@@ -97,12 +97,15 @@ CROSSED = {
         'custom_hr/face_service.py custom_hr/hr_writes.py custom_hr/mail_reach.py custom_hr/patches/hr_confirm_waiting.py custom_hr/personal_window.py custom_hr/phone_requests.py '
         'custom_hr/presence.py custom_hr/real_database_integration_tests.py custom_hr/send_token.py custom_hr/site_boundary_service.py '
         'custom_hr/site_zones.py custom_hr/teams.py'),
+    ('custom-hr', 'outside-access'): (
+        "the last check of who is calling starts with the door for people from outside; their team is confirmed with the code on the computer; outside-access "
+        "builds on custom-hr, so declaring it here would make a circle", 'custom_hr/administrators.py custom_hr/computer_changes.py'),
     ('custom-hr', 'phone-app-server'): (
         "the client of the sign-in service is kept there; the admin's settings pages take their limits from its rules",
         'custom_hr/admin_phone.py custom_hr/content_guard.py custom_hr/full_rights.py custom_hr/owner_recovery.py custom_hr/signin_service.py'),
     ('custom-hr', 'portal-sso'): (
         "who is signed in, on which device and by which session is the portal's knowledge",
-        'custom_hr/access.py custom_hr/admin_tools.py custom_hr/api.py custom_hr/api_keys.py custom_hr/computer_changes.py custom_hr/content_guard.py '
+        'custom_hr/access.py custom_hr/admin_tools.py custom_hr/api.py custom_hr/api_keys.py custom_hr/computer_changes.py custom_hr/content_guard.py custom_hr/full_rights.py '
         'custom_hr/installed.py custom_hr/kill_switch.py custom_hr/mail_reach.py custom_hr/mailbox_access.py custom_hr/own_face.py custom_hr/ownership.py custom_hr/presence.py custom_hr/real_database_integration_tests.py '
         'custom_hr/send_token.py custom_hr/doctype/phone_app_settings/phone_app_settings.py'),
     ('custom-hr', 'private-network-devices'): (
@@ -111,6 +114,7 @@ CROSSED = {
     ('erp-addon-shell', 'custom-hr'): (f'{SHELL}; {FILL}', 'bootstrap.py hooks.py settings_fill.py'),
     ('erp-addon-shell', 'admin-record'): (SHELL, 'hooks.py'),
     ('erp-addon-shell', 'desktop-updates'): (SHELL, 'hooks.py'),
+    ('erp-addon-shell', 'fault-logs'): (SHELL, 'hooks.py'),
     ('erp-addon-shell', 'file-archive'): (FILL, 'settings_fill.py'),
     ('erp-addon-shell', 'file-links'): (FILL, 'settings_fill.py'),
     ('erp-addon-shell', 'notifications'): (FILL, 'settings_fill.py'),
@@ -160,7 +164,10 @@ CROSSED = {
     ('portal-sso', 'custom-hr'): (
         "the trace of a request names its ID, device and role; the Desk page asks whether the person has a mailbox; a phone's "
         "sign-out ends the person's computer sessions; the browser block, the phone's own key and the second person check are phone app settings, and the owner is told of a refused sign-in",
-        'portal/browser_block.py portal/phone_signout.py portal/report_notice.py portal/same_person.py portal/sso.py portal/trace.py www/place_holder.py'),
+        'portal/browser_block.py portal/outside_signin.py portal/phone_signout.py portal/report_notice.py portal/same_person.py portal/sso.py portal/trace.py www/place_holder.py'),
+    ('portal-sso', 'outside-access'): (
+        "who is an outside reader and until when is that module's record; it builds on portal-sso, so declaring it here would make a circle", 'portal/outside_signin.py'),
+    ('portal-sso', 'phone-app-server'): ("the calls about outside readers go to the sign-in service through the sign-up's client", 'portal/outside_signin.py'),
     ('portal-sso', 'private-network-devices'): (
         "the browser block lets in a computer that is approved for the private network", 'portal/browser_block.py'),
     ('portal-sso', 'team-tasks'): ("the numbers on the Desk's top bar are the Inbox's and the tasks'", 'portal/desk.py'),
@@ -187,11 +194,12 @@ CROSSED = {
     ('test-refresh', 'portal-sso'): ("a refreshed test site gets the portal's sign-in and first page again", 'operations/bootstrap.py'),
     ('thinclient-sessions', 'admin-alerts'): (ALERT, 'thinclient_sessions/web_sites_api.py'),
     ('thinclient-sessions', 'admin-board'): (THIN_PAGE, 'www/thin_clients.py'),
-    ('thinclient-sessions', 'custom-hr'): (f'{THIN_PAGE}; the proof of a session and the copies of the screen are phone app settings',
-                                           'thinclient_sessions/desktop_client_api.py thinclient_sessions/ticket_proof.py www/thin_clients.py'),
+    ('thinclient-sessions', 'custom-hr'): (f'{THIN_PAGE}; the proof of a session and the copies of the screen are phone app settings; '
+                                           'who has left, and the key that locks what Guest keeps',
+                                           'thinclient_sessions/desktop_client_api.py thinclient_sessions/guest_box.py thinclient_sessions/ticket_proof.py www/thin_clients.py'),
     ('thinclient-sessions', 'private-network-devices'): (
         "a thin client is a device of the private network: its page and its rows show what that module knows of it",
-        'thinclient_sessions/hooks.py thinclient_sessions/ticket_proof.py www/thin_clients.py'),
+        'thinclient_sessions/guest_box.py thinclient_sessions/hooks.py thinclient_sessions/ticket_proof.py www/thin_clients.py'),
 }
 
 

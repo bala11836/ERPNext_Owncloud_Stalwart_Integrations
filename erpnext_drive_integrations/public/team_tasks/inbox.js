@@ -332,7 +332,11 @@
     // Fresh figures when the person comes back to the home page, and every two minutes while it is shown.
     new MutationObserver(() => { const home = onHome(); if (home && !wasHome) load(); wasHome = home; })
       .observe(document.body, {attributes: true, attributeFilter: ['class']});
-    setInterval(() => { if (onHome() && !document.hidden) load(); }, REFRESH_MS);
+    setInterval(async () => {
+      if (!onHome() || document.hidden) return;
+      await load();
+      document.dispatchEvent(new CustomEvent('ph:inbox-read'));   // the Desk reads its number again
+    }, REFRESH_MS);
   }
 
   const css = document.createElement('link');

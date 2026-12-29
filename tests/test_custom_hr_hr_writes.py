@@ -441,7 +441,8 @@ class Calls(unittest.TestCase):
             'erpnext_drive_integrations.custom_hr': types.SimpleNamespace(
                 app_settings=types.SimpleNamespace(EVERYONE_ROLES=frozenset({'All', 'Guest', 'Desk User', 'Employee'})),
                 presence=presence, service=types.SimpleNamespace(stop=stop, lock_employee=lambda e: site.locks.append(e)),
-                request_log=types.SimpleNamespace(native=lambda: self.native, _busy=lambda: (Clash,)),
+                request_log=types.SimpleNamespace(native=lambda: self.native, _busy=lambda: (Clash,),
+                                                  undone=lambda error: type(error).__name__ == 'QueryDeadlockError'),
                 work_from_home=types.SimpleNamespace(same_human=same_human, field_set_by=lambda e, f, creator=False: (
                     next((v['owner'] for v in reversed(site.rows('Version')) if v.get('docname') == e), None)
                     or (site.find('Employee', e) or {}).get('owner')), approvers_on_record=lambda e: self.on_record.get(e, ['boss@x']),
@@ -1194,10 +1195,10 @@ class Calls(unittest.TestCase):
                                                                              self.settings.__setitem__(key, value))
         self.site.frappe.utils = types.SimpleNamespace(now=lambda: '2026-12-18 09:00:00.123456', nowdate=lambda: '2026-12-18')
         self.site.put(doctype='DocType', name='Leave Allocation')
-        fields = types.ModuleType('frappe.custom.doctype.custom_field.custom_field')
-        fields.create_custom_fields = lambda spec, update=False: None
+        fields = types.ModuleType('erpnext_drive_integrations.migrate_steps')
+        fields.own_fields = lambda spec: None
         from erpnext_drive_integrations.custom_hr import app_settings
-        with mock.patch.dict(sys.modules, {'frappe.custom.doctype.custom_field.custom_field': fields}), \
+        with mock.patch.dict(sys.modules, {fields.__name__: fields}), \
                 mock.patch.object(app_settings, 'record_version', create=True) as recorded:
             self.w.install()
             self.site.frappe.utils = types.SimpleNamespace(now=lambda: '2027-01-05 10:00:00', nowdate=lambda: '2027-01-05')
@@ -1807,6 +1808,11 @@ class Calls(unittest.TestCase):
         self.site.frappe.sendmail = lambda **mail: (_ for _ in ()).throw(OSError('no mail queue'))
         self.w.tell_contact_changed(changed())  # no exception: the save goes on
         self.assertEqual(errors[0]['title'], 'hr-phone: contact change notice not queued')
+        self.site.frappe.QueryDeadlockError = type('QueryDeadlockError', (Exception,), {})
+        self.site.frappe.sendmail = lambda **mail: (_ for _ in ()).throw(self.site.frappe.QueryDeadlockError())
+        with self.assertRaises(self.site.frappe.QueryDeadlockError):   # the save was undone: it does not go on
+            self.w.tell_contact_changed(changed())
+        self.assertEqual(len(errors), 1)
 
     def test_a_mail_of_an_unlinked_sign_in_is_refused_with_its_own_sentence(self):
         self.site.put(doctype='User', name='other@co.in', email='other@co.in')

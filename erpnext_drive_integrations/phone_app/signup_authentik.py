@@ -23,6 +23,10 @@ class SigninServiceError(Exception):
         self.status = status
 
 
+class SeveralAccounts(SigninServiceError):
+    """More than one account of one name: nobody knows which is the person's, so nothing is read from it or done with one."""
+
+
 def _requests(method, url, headers, body, timeout):
     import requests
     try:
@@ -38,10 +42,10 @@ class Client:
         self._send = send or _requests
         self.timeout = timeout
 
-    def call(self, method, path, data=None, ok=(200,)):
-        """One API call; `path` is below /api/v3/."""
+    def call(self, method, path, data=None, ok=(200,), extra=None):
+        """One API call; `path` is below /api/v3/. extra: headers for what must not stand in an address, which gets into logs."""
         url = self.url + API + path.lstrip('/')
-        headers = {'Authorization': 'Bearer ' + self._token, 'Accept': 'application/json'}
+        headers = {'Authorization': 'Bearer ' + self._token, 'Accept': 'application/json', **(extra or {})}
         body = None
         if data is not None:
             headers['Content-Type'] = 'application/json'
@@ -109,10 +113,13 @@ class Client:
                 self.delete_invitation(row['pk'])
 
     def user(self, username):
+        """The account of this name, or None when there is none; `SeveralAccounts` when there is more than one."""
         rows = (self.call('GET', 'core/users/?' + urllib.parse.urlencode({'username': username})) or {}).get(
             'results') or []
         found = [row for row in rows if str(row.get('username', '')).lower() == username.lower()]
-        return found[0] if len(found) == 1 else None
+        if len(found) > 1:
+            raise SeveralAccounts('The sign-in service gave an answer that could not be read.')
+        return found[0] if found else None
 
     WEBAUTHN = 'authentik_stages_authenticator_webauthn.webauthndevice'
 

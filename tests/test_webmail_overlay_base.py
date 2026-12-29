@@ -7,11 +7,14 @@ import hashlib
 import importlib.util
 import io
 import json
+import os
 from pathlib import Path
 import shutil
 import subprocess
 import tempfile
 import unittest
+from unittest import mock
+import zipfile
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -38,6 +41,44 @@ def fake_upstream(lock, overlay):
         target.write_bytes(b'upstream ' + name.encode())
         new_lock['overlay_base']['replaced'][name] = hashlib.sha256(target.read_bytes()).hexdigest()
     return tree, new_lock
+
+
+class SourceArchive(unittest.TestCase):
+    def test_the_web_server_can_read_the_source_it_offers(self):
+        """The whole preparation with a private umask, only the download from upstream left out."""
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        output, modes, real = Path(folder.name).resolve() / 'build', {}, Path.chmod
+
+        def clone(command, check):
+            if 'clone' in command:
+                output.mkdir()
+                (output / 'package.json').write_text('{}')
+                (output / '.env.local').write_text('left out')
+
+        def chmod(path, mode, **more):
+            modes[path] = mode
+            real(path, mode, **more)
+
+        before = os.umask(0o077)
+        try:
+            with mock.patch.object(prepare_mail.subprocess, 'run', clone), mock.patch.object(Path, 'chmod', chmod), \
+                    mock.patch.object(prepare_mail, 'check_overlay_base'), mock.patch.object(prepare_mail, 'apply_locale_overrides'), \
+                    mock.patch.object(prepare_mail, 'apply_source_patches'):
+                prepare_mail.prepare(ROOT, output)
+        finally:
+            os.umask(before)
+        files = [output, *output.rglob('*')]
+        archive = output / 'public/cloud-customization-source.zip'
+        self.assertIn(archive, files)
+        for path in files:
+            self.assertEqual(modes.get(path, 0) & 0o444, 0o444, path)       # Windows keeps no such modes: what was asked for
+            if os.name == 'posix':
+                self.assertEqual(path.stat().st_mode & 0o444, 0o444, path)  # and what is really there
+        with zipfile.ZipFile(archive) as packed:
+            self.assertIn('package.json', packed.namelist())
+            self.assertIn('Dockerfile', packed.namelist())
+            self.assertNotIn('.env.local', packed.namelist())
 
 
 class OverlayBaseTests(unittest.TestCase):

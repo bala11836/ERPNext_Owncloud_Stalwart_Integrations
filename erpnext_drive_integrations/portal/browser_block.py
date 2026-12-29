@@ -42,7 +42,7 @@ import frappe
 
 from erpnext_drive_integrations.private_network import once
 
-from . import sso
+from . import outside_signin, sso
 
 # The texts, agreed on 25 and 26 December 2026; the first three also stand at the sign-in service.
 TEXT = 'Use ERP Desktop on this PC to sign in. Ask your administrator if you do not have it.'
@@ -199,6 +199,8 @@ def refuses(way, user):
     """Whether this sign-in needs a proof first: an ordinary browser, a phone's too."""
     if way == APPLE:
         return blocked(user) and not apple_open(apple_kind())
+    if way == BROWSER and blocked(user) and outside_signin.reads_now(user):       # P409: they have a browser and nothing of ours
+        return False
     return way in ((BROWSER, PHONE_BROWSER, APP, APP_ELSEWHERE) if sso.phone_key_only() else (BROWSER, PHONE_BROWSER)) and blocked(user)
 
 
@@ -214,7 +216,7 @@ def stops(record, path):
     if 'apple_group' in keys and record['device'] == 'apple' and record['apple_group'] and apple_open(apple_kind()):
         return False
     made = record['way'] if 'way' in keys else None
-    if made in (THIN, WINDOWS):
+    if made in (THIN, WINDOWS) or made == BROWSER and outside_signin.reads_now(record['user']):
         return False
     with sso.registry() as db:
         app = made in (APP, APP_ELSEWHERE) and not sso.phone_key_only() or record['browser'] in sso.app_browsers(db, record['user'])

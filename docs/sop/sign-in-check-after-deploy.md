@@ -22,7 +22,8 @@ promotion.
 ## Steps
 
 1. In a fresh browser session (a private window), open the company website, then "Employee Zone".
-2. The sign-in service asks for the passkey **once**; sign in with it.
+2. The sign-in service asks for the passkey **once**; sign in with it. Where the page starts the passkey by itself (P198): close the
+   browser's window first, see "Not signed in.", choose "Show QR" and sign in. Neither "Powered by authentik" nor a language choice shows.
 3. The Desk opens. Open the business system, Drive, the document system and mail from the bar; none asks to sign in
    again.
 4. Sign out from the person's button. You land on the company website (on the test site: the test site's own

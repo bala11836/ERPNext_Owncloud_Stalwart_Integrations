@@ -5,9 +5,10 @@ on:
   workflow_dispatch:      # by hand, when the path filters below skip a commit
   push:
     branches: ['p198/**', main]
-    paths: &paths ['tools/new_site/**', '.github/workflows/new-site.yml', 'deployment/upstream-lock.json', 'deployment/build-lock.json',
+    paths: &paths ['tools/new_site/**', 'erpnext_drive_integrations/thinclient_sessions/guest_box.py', '.github/workflows/new-site.yml', 'deployment/upstream-lock.json', 'deployment/build-lock.json',
                    'erpnext_drive_integrations/hooks.py', 'erpnext_drive_integrations/**/hooks.py', 'erpnext_drive_integrations/**/setup.py',
-                   'erpnext_drive_integrations/custom_hr/**', 'erpnext_drive_integrations/portal/s*.py', 'erpnext_drive_integrations/phone_app/test_reports.py',
+                   'erpnext_drive_integrations/bootstrap.py', 'erpnext_drive_integrations/migrate_steps.py', 'erpnext_drive_integrations/settings_fill.py', 'erpnext_drive_integrations/patches.txt', 'erpnext_drive_integrations/admin_record/**',
+                   'erpnext_drive_integrations/custom_hr/**', 'erpnext_drive_integrations/outside_access/**', 'tests/test_outside_access.py', 'erpnext_drive_integrations/portal/s*.py', 'erpnext_drive_integrations/phone_app/test_reports.py',
                    'erpnext_drive_integrations/**/doctype/*settings/**', 'erpnext_drive_integrations/www/signed_out.py']
   pull_request:
     paths: *paths
@@ -34,6 +35,13 @@ jobs:
           docker run -d --name erp --network site -v "$PWD:/src:ro" "$(python3 -c "import json;print(json.load(open('deployment/build-lock.json'))['python_image'])")" sleep infinity
       - name: Frappe, ERPNext, Frappe HR, the two apps for India and our app
         run: docker exec erp bash /src/tools/new_site/prepare.sh
+      - name: What a reader from outside may see (P409), over the sources of all these apps
+        run: |
+          docker exec -w /src -e PYTHONDONTWRITEBYTECODE=1 erp bash -c '
+            export OUTSIDE_APPS=$(ls -d /bench/apps/*/ | grep -v erpnext_drive_integrations | paste -sd:)
+            /bench/env/bin/python -m unittest discover -v -s tests -p test_outside_access.py' > outside.txt 2>&1 || { tail -n 80 outside.txt; exit 1; }
+          tail -n 3 outside.txt
+          if grep "skipped" outside.txt; then echo "Nothing may be skipped here"; exit 1; fi
       - name: Install, migrate, wizard, migrate, and the ways around
         run: docker exec -w /bench/sites erp /bench/env/bin/python -u /src/tools/new_site/trial.py
       - name: What the server wrote

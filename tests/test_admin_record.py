@@ -381,6 +381,19 @@ class Doc(dict):
         return self.before
 
 
+class LogSettings(Doc):
+    """Frappe's list. It refuses to be saved with a row whose record type is gone, before any rule of ours is asked."""
+    GONE = ('Old Message Log', 'Old Call Log')
+
+    def remove(self, row):
+        self['logs_to_clear'].remove(row)
+
+    def save(self, **_):
+        if any(not row.ref_doctype or row.ref_doctype in self.GONE for row in self['logs_to_clear']):
+            raise fake.ValidationError('Could not find Log DocType')
+        guards.log_settings(self)
+
+
 class Site(OwnerSite):
     """The owner's site with the two tables of the record in SQLite, one transaction like the stand-in's."""
 
@@ -406,7 +419,7 @@ class Site(OwnerSite):
                 self.sqlite.execute('BEGIN')
                 return stored()
             return ended
-        self.logs_kept = Doc('Log Settings', logs_to_clear=[])
+        self.logs_kept = LogSettings('Log Settings', logs_to_clear=[])
         self.windows, stored = {}, fake.get_doc
         numbers, sets = self.numbers, self.sets = {}, {}
         cache = {'incrby': lambda key, by: numbers.__setitem__(key, numbers.get(key, 0) + by) or numbers[key], 'expire': lambda *_: None,
@@ -427,7 +440,7 @@ class Site(OwnerSite):
                 mock.patch.dict(sys.modules, {'rq': types.SimpleNamespace(Queue=Queue)}),
                 mock.patch.object(fake.db, 'sql', sql), mock.patch.object(fake.db, 'commit', end('COMMIT', world.commit)),
                 mock.patch.object(fake.db, 'rollback', end('ROLLBACK', world.rollback)),
-                mock.patch.object(fake, 'get_doc', lambda *a, **k: types.SimpleNamespace(save=lambda **_: guards.log_settings(self.logs_kept))
+                mock.patch.object(fake, 'get_doc', lambda *a, **k: self.logs_kept
                                   if a == ('Log Settings',) else stored(*a, **k)),
                 mock.patch.object(fake, 'get_hooks', create=True, side_effect=lambda name: ['window'] if name == 'admin_record_window' else []),
                 mock.patch.object(fake, 'get_attr', create=True, side_effect=lambda path: self.windows.get),
@@ -784,14 +797,14 @@ class TheRecord(Site):
     def test_accounts_that_surely_are_one_person_count_together_and_are_named(self):
         plain = fake.get_all
         staff = lambda doctype, *args, **more: (['E1'] if (more.get('filters') or {}).get('user_id') == A or (more.get('filters') or {}).get('personal_email') == B else []) \
-            if doctype == 'Employee' else plain(doctype, *args, **more)
+            if doctype == 'Employee' and more.get('fields') != ['employee_name', 'status'] else plain(doctype, *args, **more)
         with mock.patch.object(rules, 'MANY_LINES', (6, 6, 6)), mock.patch.object(fake, 'get_all', staff):
             self.assertEqual(service._persons([A, B, PERSON]), [{A, B}])
             for user in (A, A, B, B, B, B):
                 self.request(user)
             self.tick()
             self.tick()
-            both = f'{ownership.full_name(B)} ({B}) and Anna ({A})'
+            both = f'{ownership.with_address(B)} and Anna ({A})'
             self.assertEqual(self.far(), [f'{both} did 6 things on Wednesday, far more than usual. Please ask why.'], 'the one that did the most first')
             for _ in range(3):
                 self.request(B)
@@ -853,8 +866,12 @@ class TheRecord(Site):
     def test_two_with_the_same_name_are_told_apart(self):
         name = lambda: service.sources.called(A)
         self.assertEqual(name(), 'Anna')
-        with mock.patch.object(fake, 'get_all', return_value=[A, B]):
-            self.assertEqual(name(), f'Anna ({A})')
+        with mock.patch.object(ownership, 'full_name', lambda user: 'Anna'):
+            for doctype in ('User', 'Employee'):
+                with mock.patch.object(fake, 'get_all', lambda kind, **_: [A, B] if kind == doctype else [None]):  # noqa: B023
+                    self.assertEqual(name(), f'Anna ({A})', doctype)
+        with mock.patch.object(ownership, 'full_name', lambda user: user):
+            self.assertEqual(name(), A, 'an address names one account')
 
     def test_one_closing_line_a_day_is_read_and_only_for_somebody_above_the_floor(self):
         for _ in range(40):
@@ -1144,6 +1161,24 @@ class TheGuards(Site):
         self.refused(guards.log_settings, settings('', fresh))
         self.allowed(guards.log_settings, settings(400, fresh))
         self.allowed(guards.log_settings, settings(200, settings(400)))
+
+    def test_rows_of_record_types_that_are_gone_do_not_end_an_update(self):
+        rows = [Row(ref_doctype='Old Message Log', days=30), Row(ref_doctype='Activity Log', days=90), Row(ref_doctype='Old Call Log', days=30),
+                Row(ref_doctype='Error Log', days=14), Row(ref_doctype=None, days=30)]
+        self.logs_kept['logs_to_clear'] = list(rows)
+        logged = []
+        with self.on_server(), mock.patch.object(fake.db, 'exists', lambda doctype, name: name not in LogSettings.GONE), \
+                mock.patch.object(fake, 'log_error', lambda title=None, message=None: logged.append(message)):
+            service._least_days()
+            self.assertEqual(self.logs_kept['logs_to_clear'], [rows[1], rows[3]])
+            self.assertEqual([row.days for row in self.logs_kept['logs_to_clear']], [180, 14], 'ours is lifted, the other stays')
+            service._least_days()
+        self.assertEqual(logged, ['Old Message Log, Old Call Log, (empty)'], 'one line, once')
+
+    def test_a_list_that_cannot_be_kept_long_enough_stops_the_update(self):
+        with self.on_server(), mock.patch.object(self.logs_kept.__class__, 'save', side_effect=fake.ValidationError):
+            with self.assertRaises(fake.ValidationError):
+                service.setup()
 
     def test_every_guard_is_registered_and_exists(self):
         for log in rules.LOGS - {'Log Settings'}:
@@ -1454,7 +1489,7 @@ class TheReport(Site):
         from erpnext_drive_integrations import hooks as root
         from erpnext_drive_integrations.custom_hr import content_guard, owner_hooks
         from erpnext_drive_integrations.team_tasks import hooks as team_hooks
-        self.assertEqual(sorted(root.admin_record_told), sorted(hooks.admin_record_told + owner_hooks.admin_record_told + team_hooks.admin_record_told))
+        self.assertEqual(sorted(root.admin_record_told), sorted(hooks.admin_record_told + owner_hooks.admin_record_told + team_hooks.admin_record_told + ['erpnext_drive_integrations.outside_access.service.report_lines']))
         for path in hooks.admin_record_told:
             self.assertTrue(callable(getattr(service.sources, path.rpartition('.')[2])))
         folder = ROOT / 'erpnext_drive_integrations/custom_hr'
@@ -1464,6 +1499,7 @@ class TheReport(Site):
         codes |= {'line_pass', 'line_late', 'line_full_rights_ended'} | {f'line_installed_{act}_{role}' for act in ('on', 'off') for role in ('administrator', 'hr_head', 'department_head')}
         codes |= {f'line_area_{act}_{kind}' for act in ('in', 'off', 'no', 'over', 'own', 'not') for kind in ('department', 'project', 'group')}
         codes |= {'line_area_' + one for one in ('switch_on', 'switch_off', 'own_manager', 'not_manager', 'own_level', 'not_level', 'room', 'changed', 'changed_more', 'afresh')}   # team_tasks/areas.py
+        codes |= {'line_outside_in', 'line_outside_out'}   # outside_access/service.py
         self.assertEqual(codes, set(rules.SAID))
 
     def test_the_sentences_of_departments_projects_and_groups_are_drawn_as_agreed(self):

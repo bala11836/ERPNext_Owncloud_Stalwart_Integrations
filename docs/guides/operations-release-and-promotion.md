@@ -158,6 +158,15 @@ tested.
   The release record keeps the migrate's `Decided settings` and `settings defaults filled` lines
   ([production release SOP](../sop/production-release.md), step 8).
 
+- **An old record of somebody else does not end an update half done** (found on the test site, 28 December 2026). Rows of a record type that is
+  gone are taken out of Log Settings, with one line in the error log; the other rows stay. Our fields, rights and histories are put back also
+  beside a field of somebody else, or a row of rights of the record type itself, that Frappe refuses today; that one stays as it is. When
+  Frappe's message names one of our own fields the update stops. An assignment of a pay record that was deleted is closed,
+  and a role is taken off an account also when the account holds one that is gone. What only makes the Desk handy (links in the menus, the task
+  rights of the project roles) is reported in the error log as "not done at this update" when it fails, and tried again at the next update.
+  **What stops the update on purpose:** the owner's record, the rights on personal and pay records, the phone app's sign-in, the versions of the
+  security settings, the approvers' rights and the blocks on approving one's own request. Correct what the message names, then migrate again.
+
 - **Proxy version** (P163): Coolify's proxy runs the Traefik pinned in `deployment/coolify-proxy.json` (3.8.3 since the security round of 20 December 2026); a change
   is applied with `tools/coolify_proxy_image.py --restart` and verified with `--check`.
 
@@ -173,6 +182,7 @@ tested.
 | Mail route before a release | `tools/prepare_runtime.py` (`erp_mail_route_problems`; a ValueError starting "Refused: this production release would leave the ERP unable to send mail"); test `tests/test_rebuild_templates.py` |
 | Mail after a release | `tools/check_erp_mail.py --site SITE --suffix STACK` (exit 1: a role cannot reach the mail server or is missing), `erpnext_drive_integrations/operations/release_checks.py` (`outgoing_mail`); test `tests/test_check_erp_mail.py` |
 | Settings pages' defaults (P371) | `erpnext_drive_integrations/operations/settings_defaults.py` (`set_decided`, `plan`, `log`), `erpnext_drive_integrations/settings_fill.py` (`fill`, last in `after_migrate`); release patch `operations/patches/decided_settings_values.py` (`DECIDED`); test `tests/test_settings_defaults.py` (every settings page saves as the form sends it; page defaults equal the code's default tables; the patch on an old site), `tests/test_settings_fill.py` |
+| Old records of others at an update | `erpnext_drive_integrations/migrate_steps.py` (`own_fields`, `go_on`), `admin_record/service.py` (`_least_days`), `custom_hr/pay_privacy.py` (`remove_old_shares`); test `tests/test_migrate_steps.py`, and on a real site `tools/new_site/old_rows.py` |
 | Tests | `tests/test_promotion_plan.py`, `tests/test_drift_mounts.py`, `tests/test_foreign_commits.py`, `tests/test_settings_defaults.py` |
 
 **Settings:**

@@ -36,7 +36,7 @@ deleted.
 
 | Person | Spaces and rooms |
 |---|---|
-| Everyone with a login | their own place: the field sites they are an enabled member of, or the head-office space when on none; there, the room of their own department (employee record); and every room marked "everyone" |
+| Everyone with a login | their own place: the field sites they are an enabled member of, or the head-office space when on none, or beside them when on the office's own field site (of no project, in no other space); there, the room of their own department (employee record); and every room marked "everyone" |
 | Top management | until the owner switches `areas_by_top_person` on: everything; from then on nothing by itself, only their own place and what its top person lets them into (`team_tasks/areas.py`) |
 | Somebody let in by a top person | every room of that department, or of that project's spaces, but no closed one; or the one group the HR Head let them into |
 | Department head (installed by the owner, 27 December 2026) | the rooms of their departments in every space |
@@ -54,7 +54,7 @@ sign-in.
 - `erpnext_drive_integrations/chat_rooms/**`
 - `tests/test_chat_rooms.py`
 
-`rules.py` (which rooms, who belongs: no Frappe, no network), `matrix.py` (the bot's few calls to the chat server), `sync.py` (reads the sites and applies the rules), `names.py` (two one-off steps before a release, below), `hooks.py`.
+`rules.py` (which rooms, who belongs: no Frappe, no network), `matrix.py` (the bot's few calls to the chat server), `sync.py` (reads the sites and applies the rules), `names.py` (two one-off steps before a release, below), `desk_tabs.py` (what a person chose for the tabs under Chat in the Desk, and whether they have exactly one project), `hooks.py`.
 
 **Before a release** (P146; owner, 1 December 2026), both look only unless `apply=1`, and answer counts only:
 
@@ -101,7 +101,8 @@ Site config, private, never in Git:
   - A room without `departments` is fed by the department of the same name (ERPNext's name without the company's
     abbreviation); a space without `sites` is the field site of the same name.
   - `"closed": true` on a room (pay, one person's record, an investigation): only whom the HR Head lets in, stronger than `everyone`; counts once the owner switched `areas_by_top_person` on.
-  - `head_office`: the space of everyone who is on no field site.
+  - `head_office`: the space of everyone who is on no field site, or on the office's own.
+  - A space also lists the site room of its field sites (`rules.site_rooms`); nobody gets in by that.
   - Space names must differ from each other, and room names within a space; each needs a letter or digit.
   - A wrong list is refused as a whole and logged as "Chat spaces not updated". Run once by hand with
   `bench --site <site> execute erpnext_drive_integrations.chat_rooms.sync.sync_spaces`; the hourly run keeps it.

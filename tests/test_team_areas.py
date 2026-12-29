@@ -45,7 +45,7 @@ class Areas(OwnerSite):
         for user, title in designation.items():
             w.committed['User'][user] = {'enabled': 1, 'user_type': 'System User', 'email': user, 'role_profiles': [],
                                          'roles': ['HR Manager'] if user == HR else ['Employee'], 'full_name': user.split('@')[0].title()}
-            w.committed['Employee'][f'EMP-{user}'] = {'user_id': user, 'status': 'Active', 'employee_name': user, 'designation': title}
+            w.committed['Employee'][f'EMP-{user}'] = {'user_id': user, 'status': 'Active', 'employee_name': user.split('@')[0].title(), 'designation': title}
             self.enrolled.add(user)
         for user in (A, OWNER, PERSON, 'bina@x', 'carl@x'):
             w.committed['Employee'][f'EMP-{user}']['employee_name'] = user

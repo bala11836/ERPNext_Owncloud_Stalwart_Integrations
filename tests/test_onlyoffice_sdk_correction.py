@@ -1,6 +1,9 @@
 """P61, register OFFICE-8: the one-statement correction of ONLYOFFICE's date-filter fault; register OFFICE-11: India
-dates dd-mmm-yy."""
+dates dd-mmm-yy; register OFFICE-14: "Auto fit row height" for merged, wrapped cells."""
 import gzip
+import json
+import shutil
+import subprocess
 import sys
 import tempfile
 import unittest
@@ -52,7 +55,8 @@ class Correction(unittest.TestCase):
         for text in ('nothing here', FAULT + FAULT):
             self.assertEqual(patch_sdkjs.corrected(text), (text, {'date-filter': 'unknown', 'time-of-day': 'unknown',
                                                                   'india-typed-date': 'unknown',
-                                                                  'india-date-list': 'unknown'}))
+                                                                  'india-date-list': 'unknown',
+                                                                  'merged-row-height': 'unknown'}))
 
 
 # Shaped like 10.0.0 build 169: the region table, en-IN's list of date formats and the end of the typed-date reader.
@@ -108,6 +112,139 @@ class IndiaDates(unittest.TestCase):
     def test_an_unknown_build_says_so_with_its_register_entry(self):
         self.assertEqual(patch_sdkjs.REGISTER['india-typed-date'], 'OFFICE-11')
         self.assertEqual(patch_sdkjs.REGISTER['india-date-list'], 'OFFICE-11')
+
+
+# The command of 10.0.0 build 169, word for word, in front of a small sheet that answers as the editor does: it fits a row
+# to its ordinary cells and counts one line (20 px) of a merged, wrapped text.
+COMMAND = (
+    'k.prototype.sSe=function(J,V){if(this.model.pT(new Asc.Range(0,J,la,V)))this.model.Aa.cb.trigger("asc_onError",ya.Zb.MS,'
+    'ya.Ae.Ye);else if(!this.model.Mn(Asc.jn.v3)){var sa=this.cb.trigger("getViewMode"),N=this,ba=null===J;if(null===J){'
+    'var ha=this.model.Xd.yj();J=ha.r1;V=ha.r2}ha=function(C){if(!1!==C){for(C=J;C<=V&&!N.model.s0d(C);++C);'
+    'V<C?(N.zV(new Asc.Range(0,J,la,V)),N.fd(),ba&&N.LXa(new Asc.Range(N.Xi.ka,J,N.Xi.sa,V))):(sa&&ta.bu(),ta.bf(),C=ta.iDa(),'
+    'null!=C&&(C=C.clone(),C.assign(0,J,la,V),ta.UPa(C),ta.Qua(C)),ta.Vi(),N.model.Iwk(J,V),N.zV(new Asc.Range(0,J,la,V)),'
+    'N.fd(),ba&&N.LXa(new Asc.Range(N.Xi.ka,J,N.Xi.sa,V)),ta.Qh(),sa&&ta.jt())}};sa?ha(!0):this.$T(ha)}};')
+SHEET = """
+const la = 99, log = [], px = pt => pt / .75, pt = p => p * .75;
+const Asc = {Range: function (c1, r1, c2, r2) { this.ka = c1; this.r1 = r1; this.sa = c2; this.r2 = r2; }, jn: {}};
+const AscCommonExcel = {Lpb: px, EDb: pt}, Nb = {rows: 2, cols: 1}, ya = {Zb: {}, Ae: {}};
+const ta = {bu() { log.push('off') }, jt() { log.push('on') }, bf() { log.push('point') }, Vi() { log.push('start') }, Qh() { log.push('end') }, iDa() { return null }};
+// rows: {height px, custom, hidden}; cells: {row, col, text px, wrap, angle, vertical, merged: [c1, r1, c2, r2], plain}
+function k(rows, cells, o) {
+  const N = this; this.o = o; this.rows = {length: o.loaded || 1000}; this.cols = {length: 50}; this.Qod = 545; this.Xi = {ka: 0, sa: 5};
+  this.cb = {trigger: () => !!o.view}; this.data = rows;
+  const row = r => rows[r] || (rows[r] = {px: 20});
+  this.row = row; this.cells = cells;
+  this.model = {LEa: false, Xd: {yj: () => ({r1: 0, r2: 20})}, Aa: {cb: {trigger: () => log.push('error')}},
+    pT: () => !!o.others, Mn: () => !!o.locked,
+    s0d: r => rows[r] ? !!(rows[r].hidden || rows[r].custom) : false,
+    aob: (r, f) => f(rows[r] ? {gC: () => !!rows[r].hidden, v6a: () => !!rows[r].custom} : null),
+    Iwk: (a, b) => { for (const r in rows) if (+r >= a && +r <= b) rows[r].custom = false },
+    opc: (h, a, b, custom) => { if (o.breaks === 'keep') throw Error('keep'); log.push('row ' + a); Object.assign(row(a), {px: px(h), custom, hidden: false}) },
+    eWg: q => ({all: cells.filter(c => c.merged && c.merged[1] <= q.r2 && c.merged[3] >= q.r1).map(c => ({Ta: new Asc.Range(...c.merged)}))}),
+    t0d: (r1, c1, r2, c2, f) => { let r, i; f({xUa: q => { r = q; i = 0 }, next: () => cells.filter(c => c.row === r).map(c => ({ic: c.col}))[i++]}) }};
+}
+k.prototype = {Po() { return this.o.zoom || 1 }, y8c(r) { return pt(this.row(r).px) }, LXa() {}, $T(f) { f(!this.o.busy) },
+  zV(q) { this.todo = q },
+  fd() { for (let r = this.todo.r1; r <= this.todo.r2; r++) { const w = this.row(r); if (w.custom || w.hidden || r >= this.rows.length) continue;
+    w.px = 20; for (const c of this.cells) if (c.row === r && !(c.merged && c.merged[1] !== c.merged[3])) w.px = Math.max(w.px, c.merged && c.wrap ? 20 : c.text) } },
+  occ(col, r, only) { if (!only || this.o.breaks === 'measure') throw Error('measure'); const c = this.cells.find(c => c.row === r && c.col === col); if (!c || c.plain) return col;
+    return {gfa: {height: c.text}, angle: c.angle || 0, flags: {Efa: !!c.wrap, bwd: !!c.vertical, dWg: () => c.merged ? (c.merged[1] !== c.merged[3] ? 2 : 0) | 1 : 0}} }};
+"""
+RUN = """
+const out = CASES.map(([rows, cells, o]) => { log.length = 0; const s = new k(rows, cells, o || {}); s.sSe(0, 20);
+  const fit = Object.fromEntries(Object.entries(s.data).map(([r, w]) => [r, [w.px, !!w.custom, !!w.hidden]]));
+  return {fit, log: log.slice(), flag: s.model.LEa} });
+console.log(JSON.stringify(out));
+"""
+
+
+def cell(row, text, col=1, merged=True, **more):
+    return {'row': row, 'col': col, 'text': text, 'wrap': True, 'merged': [col, row, col + 5, row] if merged is True else merged or None, **more}
+
+
+class MergedRowHeight(unittest.TestCase):
+    def pieces(self):
+        """What the correction checks for besides the command itself: here only as text, the behaviour comes from SHEET."""
+        return '/*' + '\n'.join(patch_sdkjs.FIT_RELIES_ON) + '*/'
+
+    def run_cases(self, cases, corrected=True):
+        node = shutil.which('node')
+        if not node:
+            self.skipTest('node is not installed')
+        script = COMMAND
+        if corrected:
+            script, state = patch_sdkjs.merged_row_height(COMMAND + self.pieces())
+            self.assertEqual(state, 'patched')
+        whole = SHEET + script + RUN.replace('CASES', json.dumps(cases))
+        done = subprocess.run([node, '-'], input=whole, capture_output=True, text=True, encoding='utf-8', timeout=60)
+        self.assertEqual(done.returncode, 0, done.stderr)
+        return json.loads(done.stdout)
+
+    def test_a_merged_wrapped_text_gets_its_whole_height_in_one_undo_step(self):
+        case = [[{'2': {'px': 90, 'custom': True}}, [cell(2, 100)]]]
+        self.assertEqual(self.run_cases(case, corrected=False)[0]['fit']['2'], [20, False, False])     # the fault
+        after = self.run_cases(case)[0]
+        self.assertEqual(after['fit']['2'], [100, True, False])                                       # kept as set by hand
+        self.assertEqual(after['log'], ['point', 'start', 'row 2', 'end'])
+        self.assertFalse(after['flag'])
+
+    def test_other_rows_are_fitted_as_before(self):
+        rows = {'3': {'px': 90, 'custom': True}, '4': {'px': 20}, '5': {'px': 20}}
+        after = self.run_cases([[rows, [cell(3, 40, merged=False), cell(4, 20), cell(5, 100), cell(5, 140, col=8, merged=False)]]])[0]
+        self.assertEqual(after['fit']['3'], [40, False, False])
+        self.assertEqual(after['fit']['4'], [20, False, False])          # one line fits already: nothing is fixed
+        self.assertEqual(after['fit']['5'], [140, False, False])         # a taller cell beside it: as before
+        plain = [[{'3': {'px': 90}}, [cell(3, 40, merged=False)]]]
+        self.assertEqual(self.run_cases(plain), self.run_cases(plain, corrected=False))     # no such cell: the old way, step for step
+
+    def test_what_stays_as_it_is(self):
+        cases = [[{'2': {'px': 20, 'hidden': True}}, [cell(2, 100)]],                                   # hidden row
+                 [{'2': {'px': 20}}, [cell(2, 100, angle=45)]], [{'2': {'px': 20}}, [cell(2, 100, vertical=True)]],   # turned
+                 [{'2': {'px': 20}}, [cell(2, 100, merged=[1, 2, 6, 3])]],                              # merged over two rows
+                 [{'2': {'px': 20}}, [cell(2, 20, wrap=False)]], [{'2': {'px': 20}}, [cell(2, 20, plain=True)]]]
+        for number, after in enumerate(self.run_cases(cases)):
+            with self.subTest(number):
+                self.assertNotIn('row 2', after['log'])
+                self.assertFalse(after['fit']['2'][1])
+                self.assertEqual(after['fit']['2'][2], number == 0)
+
+    def test_a_row_that_was_never_on_the_screen(self):
+        after = self.run_cases([[{}, [cell(9, 100), cell(9, 130, col=8, merged=False)], {'loaded': 5}]])[0]
+        self.assertEqual(after['fit']['9'], [130, True, False])
+
+    def test_nobody_gets_around_a_lock(self):
+        one = [{'2': {'px': 20}}, [cell(2, 100)]]
+        for after in self.run_cases([one + [{'locked': True}], one + [{'others': True}], one + [{'busy': True}]]):
+            self.assertEqual(after['fit']['2'], [20, False, False])
+        view = self.run_cases([one + [{'view': True}]])[0]['log']
+        self.assertEqual((view[0], view[-1]), ('off', 'on'))              # looking only: no undo step, nothing for others
+
+    def test_an_error_in_our_part_leaves_the_editors_command_whole(self):
+        one = [{'2': {'px': 90, 'custom': True}}, [cell(2, 100)]]
+        for after in self.run_cases([one + [{'breaks': 'measure'}], one + [{'breaks': 'keep'}]]):
+            self.assertEqual(after['fit']['2'], [20, False, False])          # fitted as ONLYOFFICE does
+            self.assertEqual(after['log'], ['point', 'start', 'end'])        # the undo step is closed
+            self.assertFalse(after['flag'])
+
+    def test_the_height_stops_at_the_editors_limit(self):
+        self.assertEqual(self.run_cases([[{}, [cell(2, 9000)]]])[0]['fit']['2'][0], 545)
+
+    def test_applied_once_and_alone(self):
+        new, states = patch_sdkjs.corrected(COMMAND + self.pieces())
+        self.assertEqual(states['merged-row-height'], 'patched')
+        self.assertEqual((states['date-filter'], states['india-date-list']), ('unknown', 'unknown'))
+        again, states = patch_sdkjs.corrected(new)
+        self.assertEqual((again, states['merged-row-height']), (new, 'already'))
+
+    def test_a_changed_build_keeps_its_own_command_and_the_other_corrections(self):
+        text = COMMAND + self.pieces()
+        changed = [COMMAND, text + COMMAND, text.replace('N.model.Iwk(J,V)', 'N.model.Iwk(J,V,1)')]
+        changed += [text.replace(piece, '') for piece in patch_sdkjs.FIT_RELIES_ON]
+        for other in changed:
+            new, states = patch_sdkjs.corrected(other + FAULT)
+            self.assertEqual((states['merged-row-height'], states['date-filter']), ('unknown', 'patched'))
+            self.assertNotIn('ufRows', new)
+        self.assertEqual(patch_sdkjs.REGISTER['merged-row-height'], 'OFFICE-14')
 
 
 if __name__ == '__main__':

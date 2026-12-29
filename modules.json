@@ -108,6 +108,7 @@
         "erpnext_drive_integrations/www/admin-updates.html",
         "erpnext_drive_integrations/www/admin_updates.py",
         "tests/test_desktop_updates*.py",
+        "tools/check_update_list.py",
         "tests/desktop_update_vectors.py"
       ],
       "depends_on": [
@@ -182,6 +183,8 @@
         "erpnext_drive_integrations/hooks.py",
         "erpnext_drive_integrations/bootstrap.py",
         "erpnext_drive_integrations/settings_fill.py",
+        "erpnext_drive_integrations/migrate_steps.py",
+        "erpnext_drive_integrations/cache_hash.py",
         "erpnext_drive_integrations/migration.py",
         "erpnext_drive_integrations/modules.txt",
         "erpnext_drive_integrations/patches.txt",
@@ -193,16 +196,22 @@
         "erpnext_drive_integrations/public/plain-background.svg",
         "tests/test_hook_composition.py",
         "tests/test_settings_fill.py",
+        "tests/test_migrate_steps.py",
+        "tests/test_cache_hash.py",
         "tests/test_hook_asset_paths.py",
         "tests/test_js_call_methods.py",
+        "tests/test_scheduler_tick.py",
         "tests/test_frappe_mcp_off.py"
       ],
       "depends_on": [],
       "tests": [
         "tests/test_hook_composition.py",
         "tests/test_settings_fill.py",
+        "tests/test_migrate_steps.py",
+        "tests/test_cache_hash.py",
         "tests/test_hook_asset_paths.py",
         "tests/test_js_call_methods.py",
+        "tests/test_scheduler_tick.py",
         "tests/test_frappe_mcp_off.py"
       ],
       "upstream": [
@@ -240,7 +249,9 @@
         "tests/test_phone_signout.py",
         "tests/test_same_person.py",
         "tests/test_browser_block.py",
+        "tests/test_outside_signin.py",
         "tests/desk_keys_page.py",
+        "tests/test_desk_home_tabs.py",
         "tests/test_desk_help_server.py",
         "tests/test_desk_outside_links.py",
         "tests/test_desk_report_notice.py",
@@ -289,8 +300,12 @@
         "tests/test_desk_pane_menus.py",
         "tests/test_desk_status_icons.py",
         "tests/test_desk_file_tabs.py",
+        "tests/test_desk_page_tabs.py",
         "tests/test_desk_tabs.py",
         "tests/test_desk_app_switch.py",
+        "tests/test_desk_popups.py",
+        "tests/test_desk_over_web.py",
+        "tests/test_desk_shortcuts.py",
         "tests/test_desk_tray.py",
         "tests/test_desk_localsend.py",
         "tests/test_desk_windows_client.py",
@@ -316,8 +331,12 @@
         "tests/test_desk_top_bar.py",
         "tests/test_desk_web_app.py",
         "tests/test_desk_file_tabs.py",
+        "tests/test_desk_page_tabs.py",
         "tests/test_desk_tabs.py",
         "tests/test_desk_app_switch.py",
+        "tests/test_desk_popups.py",
+        "tests/test_desk_over_web.py",
+        "tests/test_desk_shortcuts.py",
         "tests/test_desk_tray.py",
         "tests/test_desk_localsend.py",
         "tests/test_desk_windows_client.py",
@@ -356,6 +375,9 @@
         "erpnext_drive_integrations/www/admin_computer.py",
         "erpnext_drive_integrations/www/data-window.html",
         "erpnext_drive_integrations/www/data_window.py",
+        "erpnext_drive_integrations/www/full-rights.html",
+        "erpnext_drive_integrations/www/full_rights.py",
+        "tests/test_account_names.py",
         "tests/test_custom_hr.py",
         "tests/test_custom_hr_fence_times.py",
         "tests/test_custom_hr_own_face.py",
@@ -375,6 +397,7 @@
         "tests/test_full_rights.py",
         "tests/test_personal_data_record.py",
         "tests/test_personal_templates.py",
+        "tests/test_personal_doors.py",
         "tests/test_personal_ways.py",
         "tests/test_record_maker.py",
         "tests/test_owner_recovery.py",
@@ -426,6 +449,7 @@
         "tests/test_computer_changes.py",
         "tests/test_admin_computer_page.py",
         "tests/test_data_window_page.py",
+        "tests/test_full_rights_page.py",
         "tests/test_phone_requests.py",
         "tests/test_phone_request_panel.py",
         "tests/test_presence_gates.py",
@@ -437,6 +461,7 @@
       "tests": ["tests/test_site_map_maker.py", "tests/test_site_map.py", 
         "erpnext_drive_integrations/custom_hr/test_checkout.py",
         "tests/test_checkout_lock_order.py",
+        "tests/test_account_names.py",
         "tests/test_custom_hr.py",
         "tests/test_custom_hr_face.py",
         "tests/test_custom_hr_face_queue.py",
@@ -483,6 +508,7 @@
         "tests/test_computer_changes.py",
         "tests/test_admin_computer_page.py",
         "tests/test_data_window_page.py",
+        "tests/test_full_rights_page.py",
         "tests/test_phone_requests.py",
         "tests/test_presence_gates.py",
         "tests/test_work_from_home.py",
@@ -600,6 +626,37 @@
       "tests": ["tests/test_file_archive.py", "tests/test_file_archive_links.py"],
       "upstream": [
         {"name": "Frappe Framework", "license": "MIT", "url": "https://github.com/frappe/frappe"}
+      ]
+    },
+    {
+      "id": "outside-access",
+      "title": "Reading for people from outside",
+      "summary": "Auditors, accountants and inspectors read chosen records of chosen projects for a time (P409): asked by a department, confirmed by its head, approved by an administrator; six calls open, everything else refused; the end comes by itself.",
+      "readme": "erpnext_drive_integrations/outside_access/README.md",
+      "paths": [
+        "erpnext_drive_integrations/outside_access/**",
+        "tests/test_outside_access.py",
+        "tests/tests_outside_names.py"
+      ],
+      "depends_on": [
+        "erp-addon-shell",
+        "custom-hr",
+        "portal-sso"
+      ],
+      "tests": [
+        "tests/test_outside_access.py"
+      ],
+      "upstream": [
+        {
+          "name": "Frappe Framework",
+          "license": "MIT",
+          "url": "https://github.com/frappe/frappe"
+        },
+        {
+          "name": "ERPNext",
+          "license": "GPL-3.0",
+          "url": "https://github.com/frappe/erpnext"
+        }
       ]
     },
     {
@@ -809,6 +866,7 @@
         "tests/test_mail_retention.py",
         "tests/test_file_mail.py",
         "tests/test_webmail_file_request.py",
+        "tests/test_webmail_mailbox_tabs.py",
         "tests/test_mail_clients_only.py",
         "tests/test_webmail_signin_after_signout.py",
         "tests/test_mail_waits_for_signin.py",
@@ -831,6 +889,7 @@
         "tests/test_mail_retention.py",
         "tests/test_file_mail.py",
         "tests/test_webmail_file_request.py",
+        "tests/test_webmail_mailbox_tabs.py",
         "tests/test_mail_clients_only.py",
         "tests/test_webmail_signin_after_signout.py",
         "tests/test_mail_waits_for_signin.py",
@@ -1076,6 +1135,35 @@
       ]
     },
     {
+      "id": "fault-logs",
+      "title": "Fault reports of our PCs",
+      "summary": "A thin client or Windows client reports by itself when something hangs, crashes or does not start: fixed codes and cleaned technical lines, no words of a person. The ERP groups the same fault into one numbered problem for the administrators (P198).",
+      "readme": "erpnext_drive_integrations/fault_logs/README.md",
+      "paths": [
+        "erpnext_drive_integrations/fault_logs/**",
+        "erpnext_drive_integrations/www/pc_faults.*",
+        "tests/test_fault_logs.py"
+      ],
+      "depends_on": [
+        "erp-addon-shell",
+        "portal-sso",
+        "custom-hr",
+        "admin-alerts",
+        "private-network-devices",
+        "thinclient-sessions"
+      ],
+      "tests": [
+        "tests/test_fault_logs.py"
+      ],
+      "upstream": [
+        {
+          "name": "Frappe Framework",
+          "license": "MIT",
+          "url": "https://github.com/frappe/frappe"
+        }
+      ]
+    },
+    {
       "id": "support-help",
       "title": "Help inside the Desk",
       "summary": "A person asks for help on their thin client or Windows client; someone above them or an administrator sees that screen inside the Desk, view only, after the person allowed it on the device itself. The ERP's side: the request, who may help, the device's and the relay's questions, and which pages a helper may see (P198, P347).",
@@ -1113,7 +1201,7 @@
     {
       "id": "thinclient-sessions",
       "title": "Thin-client sessions and the personal profile's rules",
-      "summary": "Work and Personal on thin clients, the ERP side (P236): who may open the personal profile, where and when (company, site, role, person, hours), the signed session tickets, the session log for both profiles written by the thin clients, its retention, and the admin page with who is on Personal now and the time per person.",
+      "summary": "Work and Personal on thin clients, the ERP side (P236): who may open the personal profile, where and when (company, site, role, person, hours), the signed session tickets, the keys of what Guest keeps on a thin client, the session log for both profiles written by the thin clients, its retention, and the admin page with who is on Personal now and the time per person.",
       "readme": "erpnext_drive_integrations/thinclient_sessions/README.md",
       "paths": [
         "erpnext_drive_integrations/thinclient_sessions/**",
@@ -1124,6 +1212,8 @@
         "erpnext_drive_integrations/www/thin-client-web-sites.html",
         "erpnext_drive_integrations/www/thin_client_web_sites.py",
         "erpnext_drive_integrations/public/thin_client_sessions/**",
+        "tests/test_guest_box.py",
+        "tests/guest_box_example.json",
         "tests/test_thinclient_sessions.py",
         "tests/test_localsend_windows_client.py",
         "tests/test_thinclient_web_sites.py",
@@ -1135,6 +1225,7 @@
         "portal-sso"
       ],
       "tests": [
+        "tests/test_guest_box.py",
         "tests/test_thinclient_sessions.py",
         "tests/test_localsend_windows_client.py",
         "tests/test_thinclient_web_sites.py",
@@ -1244,12 +1335,14 @@
         "tests/test_authentik_card_corners.py",
         "tests/test_login_claim.py",
         "tests/test_browser_block_signin.py",
+        "tests/test_outside_reader_signin.py",
         "tests/test_signin_settings.py",
         "tests/test_content_guard.py",
         "tests/test_mailbox_access.py",
         "tests/test_mailbox_left.py",
         "tests/test_archive_reader_signin.py",
-        "tests/test_signin_text.py"
+        "tests/test_signin_text.py",
+        "tests/test_signin_page.py"
       ],
       "depends_on": [],
       "tests": [
@@ -1263,11 +1356,16 @@
         "integrations/authentik/full-rights/test_native.py",
         "tests/test_full_rights.py",
         "tests/test_browser_block_signin.py",
+        "tests/test_outside_reader_signin.py",
+        "integrations/authentik/outside-reader/test_native.py",
         "tests/test_authentik_card_corners.py",
         "tests/test_login_claim.py",
+        "integrations/authentik/login-claim/test_native.py",
         "tests/test_signin_settings.py",
         "tests/test_archive_reader_signin.py",
-        "tests/test_signin_text.py"
+        "tests/test_signin_text.py",
+        "tests/test_signin_page.py",
+        "integrations/authentik/signin-page/test_native.py"
       ],
       "upstream": [
         {
@@ -1548,6 +1646,7 @@
       "readme": "integrations/onlyoffice/README.md",
       "paths": [
         "integrations/onlyoffice/**",
+        "tests/test_editor_own_process.py",
         "tests/test_onlyoffice_editor.py",
         "deployment/config/onlyoffice-local-production-linux.json",
         "tests/test_onlyoffice_private_views.py",
@@ -1564,6 +1663,7 @@
         "tests/onlyoffice_visiblecells.test.js"
       ],
       "tests": [
+        "tests/test_editor_own_process.py",
         "tests/test_onlyoffice_editor.py",
         "tests/test_onlyoffice_private_views.py",
         "tests/test_onlyoffice_sheetview_filter.py",

@@ -214,6 +214,12 @@ class Approvals(unittest.TestCase):
                      {'document': {'user': rules.key_mark({'spki': other.spki})}}):
             self.assertEqual(ask(phone.send(rules.RELEASE, shown, **more)), 'approval_other', more)
         self.assertIsNone(ask(phone.send(rules.RELEASE, shown, document={'user': rules.key_mark({'spki': phone.spki})})))
+        # The time as the phone app writes it (SignedDecision.kt, `signedAt`), and what else the PCs' reader takes; Python alone takes more.
+        for at, good in (('2027-01-10T17:30:00+05:30', True), ('2027-01-10T12:00:00Z', True), ('2027-01-10T12:00:00.123+00:00', True),
+                         ('2027-01-10 17:30:00+05:30', False), ('2027-01-10T17:30:00+0530', False), ('2027-01-10T17:30+05:30', False),
+                         ('20270110T173000+05:30', False), ('2027-W01-7T17:30:00+05:30', False), ('2027-01-10T24:00:00Z', False),
+                         ('2027-02-30T12:00:00Z', False), ('2027-01-10T12:00:00z', False), ('2027-01-10T12:00:00Z\n', False), (5, False)):
+            self.assertEqual(ask(phone.send(rules.RELEASE, shown, document={'signed_at': at})), None if good else 'approval_other', at)
 
     def test_when_a_new_phone_counts(self):
         """The later signature, and the later reading of each clock: nobody who answers the phones can make it earlier."""
@@ -227,6 +233,78 @@ class Approvals(unittest.TestCase):
 
 
 class TheExampleFile(unittest.TestCase):
+    def test_the_server_judges_the_time_of_a_step_as_the_pcs_do(self):
+        """`rules.chain_moment` on the chain of each example: too early exactly where the PCs say so."""
+        import desktop_update_vectors as vectors
+        early, looked = [], 0
+        for case in json.loads(vectors.OUT.read_text('utf-8'))['cases']:
+            try:
+                chain = json.loads(base64.b64decode(case['file']).split(b'\n')[1])['chain']
+                steps = [(json.loads(base64.b64decode(link['list'])), link['approval'], link.get('second'), link.get('stop')) for link in chain]
+                now = datetime.datetime.fromisoformat(case['now'].replace('Z', '+00:00'))
+                late = rules.chain_moment(steps, now, case['known_phones'])[1]
+            except (KeyError, ValueError, TypeError, IndexError):
+                continue        # a file that is broken in another way: never published
+            looked += bool(steps)
+            if late:
+                early.append(case['name'])
+                self.assertEqual(case['want'], 'chain_broken', case['name'])
+        self.assertEqual(early, ["the new phone's own list, signed before it counted and read after",
+                                 'a second new phone, signed by the two before the first one counted',
+                                 'a second new phone that the reader holds, signed before the first one counted',
+                                 'the same, and the reader holds its stop too',
+                                 'the reader knows a later list of the new phone, and one more signed before it counted',
+                                 'the same with the step of the two first: a file alone cannot tell',
+                                 'the same with the step of the two alone: a file alone cannot tell'])
+        self.assertGreater(looked, 30)
+
+    def test_a_step_dated_ahead_counts_already_while_a_signature_is_taken_in(self):
+        """Else a step signed too early passed now, and the list disappeared once the far day had come."""
+        import desktop_update_vectors as vectors
+        [case] = [each for each in json.loads(vectors.OUT.read_text('utf-8'))['cases'] if 'dated a month ahead' in each['name']]
+        steps = [(json.loads(base64.b64decode(link['list'])), link['approval'], link.get('second'), link.get('stop'))
+                 for link in json.loads(base64.b64decode(case['file']).split(b'\n')[1])['chain']]
+        now = datetime.datetime.fromisoformat(case['now'].replace('Z', '+00:00'))
+        month = datetime.timedelta(days=31)
+        self.assertEqual([rules.chain_moment(steps, each)[1] for each in (now, now + month, None)], [False, True, True])
+
+    def test_the_look_at_a_published_file(self):
+        """tools/check_update_list.py: reads one file, says it in its exit code, and prints no key and no name."""
+        import contextlib
+        import io
+        import tempfile
+        sys.path.insert(0, str(ROOT / 'tools'))
+        import check_update_list
+        import desktop_update_vectors as vectors
+        cases = {case['name']: case for case in json.loads(vectors.OUT.read_text('utf-8'))['cases']}
+        for name, want in (("the new phone's own list, once it counts here", 0), ("the new phone's own list, signed before it counted and read after", 1),
+                           ('no approval', 2)):
+            with tempfile.TemporaryDirectory() as folder, contextlib.redirect_stdout(io.StringIO()) as said:
+                file = Path(folder, 'updates.list')
+                file.write_bytes(base64.b64decode(cases[name]['file']))
+                with mock.patch.object(check_update_list, 'now', lambda: NOW):
+                    self.assertEqual(check_update_list.main([str(file)]), want, name)
+                self.assertEqual(check_update_list.main([str(file) + '.missing']), 2)
+            self.assertNotRegex(said.getvalue(), r'MFkw|@|[0-9a-f]{32}')
+
+    def test_the_server_judges_an_approval_as_the_pcs_do(self):
+        """Every example that is about the approval of an update, without a chain: what the PCs refuse, `check` refuses."""
+        cases, seen = json.loads((ROOT / 'integrations/desktop-client/update/internal/wcu/testdata/list-roles.json').read_text('utf-8'))['cases'], []
+        for each in cases:
+            if each['want'] != 'ok' and not each['want'].startswith('approval_') or 'known_recovery' in each:
+                continue
+            _head, line, data = base64.b64decode(each['file']).split(b'\n')
+            line, data = json.loads(line), json.loads(data)
+            if line['chain']:
+                continue
+            said = line['approval']
+            answer = refused(rules.check, said['signed'], said['signature'], base64.b64decode(said['body']), rules.signers(each['known_phones']), rules.RELEASE,
+                             rules.shown_release(data))
+            self.assertEqual(answer is None, each['want'] == 'ok', each['name'])
+            seen.append(each['want'])
+        self.assertEqual(set(seen), {'ok', 'approval_unknown', 'approval_other', 'approval_damaged', 'approval_clock'})
+        self.assertGreater(len(seen), 30)
+
     def test_the_committed_file_is_what_the_rules_write(self):
         """`python tests/desktop_update_vectors.py` writes it anew after a change of the rules."""
         with mock.patch.object(sys, 'path', [str(Path(__file__).resolve().parent), *sys.path]):

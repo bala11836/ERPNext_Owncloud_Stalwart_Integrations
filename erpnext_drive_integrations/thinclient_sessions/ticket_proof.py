@@ -7,7 +7,7 @@
 
 The proof: `challenge` gives this sign-in a random word for this one session, good for two minutes and once; the thin
 client's helper signs it with the key the ERP knows it by (`private_network/thinclient_keys.py`). A ticket given before
-stays good: the thin client's later events carry the ticket and are never asked. Written with AI assistance (Claude).
+stays good. For a Guest session the Desk asks in every mode: `guest_box.py` gives nothing without the proof. The thin client's later events carry the ticket and are never asked. Written with AI assistance (Claude).
 """
 import frappe
 
@@ -39,7 +39,7 @@ def _person():
 @frappe.whitelist(methods=['POST'])
 def challenge(session_id=None, device=None, profile=None):
     from erpnext_drive_integrations.private_network import once
-    if frappe.session.user in (None, '', 'Guest') or mode() == 'off':
+    if frappe.session.user in (None, '', 'Guest') or mode() == 'off' and profile != 'personal':
         return {'ok': False, 'code': 'not_needed'}
     try:
         rules.check_request(profile, session_id, device)
@@ -49,9 +49,19 @@ def challenge(session_id=None, device=None, profile=None):
 
 
 def check(profile, session_id, device, word, key, signature, was=None):
-    """What this request proves: "TPM", "Approval" or "none"; None while nothing is asked."""
-    if mode() == 'off':
+    """What this request proves: "TPM", "Approval" or "none"; None while nothing is asked. A Guest session's is looked at in every mode."""
+    if mode() != 'off':
+        return _checked(profile, session_id, device, word, key, signature, was)
+    if profile != 'personal':
         return None
+    try:
+        return _checked(profile, session_id, device, word, key, signature, was) if signature else NONE
+    except Exception:  # noqa: BLE001 - nothing is asked: Guest opens, and keeps nothing
+        frappe.log_error(title='P236: the proof of a Guest session could not be checked; it keeps nothing', defer_insert=True)
+        return NONE
+
+
+def _checked(profile, session_id, device, word, key, signature, was):
     from erpnext_drive_integrations.private_network import client_renewal, once, thinclient_keys
     kept, origin = once.take(KIND, word), client_renewal.site_origin()
     if not origin or kept != dict(_person(), session_id=session_id, device=device, profile=profile):

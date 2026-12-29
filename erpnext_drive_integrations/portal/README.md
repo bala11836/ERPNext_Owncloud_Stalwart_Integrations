@@ -228,6 +228,7 @@ value out of range falls back to the default; rules in `portal/file_tabs.py`):
 | Setting | Default | Range | Meaning |
 |---|---|---|---|
 | Files open at once (at most) (`files_open_max`) | 4 | 2 to 12, refused on save | How many files a person can have open at once in the Desk. One more is refused: the tab row says "Close a file first: up to <n> files can be open at once." and the file does not open. Why 4: every open file keeps its own Drive page and editor in the browser, and a 4 GB thin client is the tight case (owner, 16 December 2026) |
+| ERP tabs open at once (at most) (`erp_tabs_max`) | 8 (as for files) | 2 to 12, refused on save | How many tabs opened with "Open in a new tab" a person can have at once, all applications of the business system together; an application's own page does not count. At the limit the menu row is grey. Each tab is a whole page with its own connection |
 
 
 ### The Desk's own search, focused with "/" (P31)
@@ -282,7 +283,7 @@ only by the owner, refusal `owner_only`):
 | `downloads_check_seconds` | 4 | 2 to 60 | How often the Desk looks for new downloads while the web window is open (also on every return to the front) |
 | `handover_max_mb` | 100 | 1 to 100 | The largest Drive file a person may add to the web browser |
 | `name_on_screen` | on | off, on | The name of the person signed in, the date and the time stand faintly over the whole Desk ([The Desk](../../docs/guides/desk-portal.md)) |
-| `name_on_screen_strength` | 2 | 1 to 3 | 1 faint, 2 middle, 3 strong |
+| `name_on_screen_strength` | 1 | 1 to 3 | 1 faint, 2 middle, 3 strong |
 | `locale` | India | India, United Kingdom (refusal `locale_not_offered`) | The site's locale (owner, 22 December 2026): System Settings' date format, number format (India `#,##,###.##`) and first day of the week while untouched, and the office editor's region (India en-IN); `site_locale.py`, `tests/test_site_locale.py`, guide `docs/guides/office-editor.md` |
 
 `tests/test_desk_web_app.py`.
@@ -340,7 +341,7 @@ programs: `integrations/desktop-client/CONTRACT.md`, sections 9 and 10.
 | Ctrl + the key above Tab, by its place (Shift: back) | the applications in rotation, most recent first; "User", the person's menu, is the last stop | ~~Ctrl+Tab~~ (24 December 2026) |
 | Ctrl+Tab (Shift: back) | the tabs of the application in front | ~~Ctrl+PageUp / Ctrl+PageDown~~ (20 December 2026) |
 | Alt+Space | the command box | new |
-| Alt+Home | the Desk's Home | new |
+| Alt + the key above Tab, by its place | the Desk's Home | ~~Alt+Home~~ (28 December 2026; still works) |
 | F5, Ctrl+R, Ctrl+F5, Ctrl+Shift+R, Ctrl+N, Alt+F4 | nothing | new |
 | Ctrl+PageUp / PageDown, Alt+PageUp / PageDown | not ours: the editor's own | |
 

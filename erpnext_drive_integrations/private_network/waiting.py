@@ -24,6 +24,7 @@ import time
 
 import frappe
 
+from erpnext_drive_integrations import cache_hash
 from erpnext_drive_integrations.private_network import thinclient_approval as rules
 
 CACHE = 'p234:thinclients-waiting'
@@ -99,8 +100,7 @@ def _require_admin_for_a_change():
 
 
 def _entries():
-    raw = frappe.cache.hgetall(CACHE) or {}
-    return {k.decode() if isinstance(k, bytes) else k: v for k, v in raw.items() if isinstance(v, dict)}
+    return {k: v for k, v in cache_hash.read(CACHE).items() if isinstance(v, dict)}
 
 
 def _drop(entry_id):
@@ -145,14 +145,15 @@ def _logged(action, entry_id, fn):
 
 @_whitelist(allow_guest=True, methods=['POST'])
 @_limited
-def announce(code=None, machine_key=None, name=None, tpm=None, device=None, renew_key=None):
+def announce(code=None, machine_key=None, name=None, tpm=None, device=None, renew_key=None, kept=None):
     """A waiting thin client's message. Answers {"ok": true}; it never says whether an entry is new. tpm (P366): the
     six characters a PC with a TPM 2.0 adds to its code; the admin then types those. device (P198): a Windows client's PC name, a hint for the list;
-    renew_key (P198): the public half of its signing key, kept for its renewal once an admin approved it."""
+    renew_key (P198): the public half of its signing key, kept for its renewal once an admin approved it;
+    kept (P236): how a thin client keeps that key."""
     if not frappe.conf.get('cloud_thinclient_approval'):
         _refuse('Not available.', 'not_available')
     try:
-        fields = rules.announced(code, machine_key, name, tpm, device, renew_key)
+        fields = rules.announced(code, machine_key, name, tpm, device, renew_key, kept)
     except rules.RuleError as error:
         _refuse(str(error), error.code)
     now = time.time()
@@ -221,7 +222,8 @@ def thin_clients():
     if settings and network.allowed(settings):
         try:
             devices, state = network_rules.devices(headscale.Headscale(settings).nodes()), 'ok'
-        except headscale.HeadscaleError:
+        except headscale.HeadscaleError as error:
+            headscale.log_another_server(error)
             state = 'failed'
     keys = None
     if any(rules.DESKTOP_TAG in (d.get('tags') or []) for d in devices):

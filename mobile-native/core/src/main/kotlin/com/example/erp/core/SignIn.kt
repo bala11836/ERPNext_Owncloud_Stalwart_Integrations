@@ -547,6 +547,12 @@ object SignIn {
         "7adbca8070a2",
         // 27 Dec 2026 (additive): 8539ce4842cd, P398, the calls of the app's page "Mailboxes" are covered (`custom_hr/mailbox_access.py`, `custom_hr/mailbox_left.py`); no call changed.
         "8539ce4842cd",
+        // 28 Dec 2026 (additive): 21a43dea1f24, `person_block_state` and `person_unblock` for the admin's phone; no call of the app changed.
+        "21a43dea1f24",
+        // 29 Dec 2026 (additive): 89ba94512a0b, both joined; no call changed.
+        "89ba94512a0b",
+        // 29 Dec 2026 (additive): 91c58d7ff20b, both joined; no call changed.
+        "91c58d7ff20b",
     )
 
     private val encoder = Base64.getUrlEncoder().withoutPadding()

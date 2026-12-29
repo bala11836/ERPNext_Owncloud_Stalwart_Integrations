@@ -51,6 +51,12 @@ small.ph-ib-quiet{margin:0;display:block}
 .ph-ib-allread[hidden]{display:none}
 .ph-ib-allread:hover{background:var(--ph-hover,#dbe7f5)}
 
+/* The page's tabs (place_holder.html, homeTabs): Approvals shows only the decisions, Tasks only the work. */
+#ph-homeview:is([data-tab=approvals],[data-tab=tasks]) .ph-ib{grid-template-columns:minmax(0,1fr);max-width:900px}
+#ph-homeview:is([data-tab=approvals],[data-tab=tasks]) :is(.ph-ib-left,.ph-ib-cards),
+#ph-homeview[data-tab=approvals] .ph-ib-section:not([data-part=decide]),
+#ph-homeview[data-tab=tasks] .ph-ib-section:not([data-part=work]){display:none}
+
 /* Two columns (owner, 30 November 2026): the dashboards on the left, one card below another. */
 .ph-ib-left,.ph-ib-right{display:grid;gap:16px;min-width:0}
 .ph-ib-left .ph-ib-tiles{grid-template-columns:1fr}

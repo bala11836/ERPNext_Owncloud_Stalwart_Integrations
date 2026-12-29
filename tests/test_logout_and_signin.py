@@ -83,9 +83,9 @@ class OnePasskeyPrompt(unittest.TestCase):
     def test_signin_does_not_force_an_immediate_second_prompt(self):
         start = SSO[SSO.index("def start_signin"):]
         start = start[:start.index("\n\n\n") if "\n\n\n" in start else len(start)]
-        self.assertNotIn('"prompt": "login"', start)
+        self.assertEqual(start.count('"prompt": "login"'), 1)            # P236: only for Guest on a thin client
         self.assertNotIn('"max_age": "0"', start)
-        self.assertIn('query.update({"max_age": str(FRESH_WINDOW)})', start)
+        self.assertIn('query.update({"prompt": "login"} if guest == "1" else {"max_age": str(FRESH_WINDOW)})', start)
         self.assertIn('query.pop("prompt", None)', start)
 
     def test_freshness_window_is_ten_minutes_and_enforced_on_callback(self):

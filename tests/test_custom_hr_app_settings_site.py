@@ -559,6 +559,7 @@ class NewSite(SiteTest):
         fields = types.ModuleType('frappe.custom.doctype.custom_field.custom_field')
         fields.create_custom_fields = lambda spec, update=False: None
         self.frappe.db.exists = lambda *a: True
+        self.frappe.db.savepoint = lambda name: None
         self.frappe.db.set_single_value = lambda doctype, key, value: self.site.singles[doctype].__setitem__(key, value)
         self.frappe.utils.now = lambda: moment
         self.a.forget_newest()

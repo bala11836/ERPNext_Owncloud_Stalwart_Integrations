@@ -1,6 +1,9 @@
 package com.example.erp.app
 
 import androidx.compose.foundation.layout.Column
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.v2.createComposeRule
@@ -158,6 +161,19 @@ class AutoRecoverTest {
         compose.runOnIdle { Recover.known(true) }
         waitFor(Recovery.BY_ITSELF_SOON)
         assertEquals("Didn't work. Trying...", byItselfNow())
+    }
+
+    /** P412: a server that failed says only the short text; beside something sent its own sentence stays. */
+    @Test
+    fun aServerThatFailedSaysOnlyTheShortText() {
+        var sent by mutableStateOf(false)
+        compose.setContent { ErpTheme(Palettes.LIGHT) { WaitingRead(Why.SERVER_FAILED, Why.SERVER_FAILED.sentence, sent = sent) {} } }
+        waitFor(Recovery.BY_ITSELF_SOON)
+        absent(Why.SERVER_FAILED.sentence)
+        compose.runOnIdle { sent = true }
+        waitFor(Why.SERVER_FAILED.sentence)
+        waitFor(Recovery.AFTER_SEND)
+        absent("Didn't work.")
     }
 
     /** Beside something sent, "shortly" is said only while the phone has a network. */

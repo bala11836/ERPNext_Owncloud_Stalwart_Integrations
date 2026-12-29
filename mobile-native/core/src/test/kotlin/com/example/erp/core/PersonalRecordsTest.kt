@@ -81,14 +81,20 @@ class PersonalRecordsTest {
     }
 
     @Test
-    fun or3_theSignInNameIsNeverShown() {
+    fun or3_whoAsksByNameElseByAddress() {
+        fun said(row: RecordRequest) = listOf(
+            PersonalRecords.rowTitle(row), PersonalRecords.question(row), PersonalRecords.yes(row), PersonalRecords.signs(row, true), PersonalRecords.signs(row, false),
+            PersonalRecords.openText(row), PersonalRecords.endQuestion(row),
+        )
         assertEquals("Meena asks. Salary Slip SAL-0001", PersonalRecords.rowTitle(one()))
-        for (row in listOf(one("administrator_name" to "admin@example.com"), one("administrator_name" to null), one("administrator_name" to 7))) {
-            val said = listOf(
-                PersonalRecords.rowTitle(row), PersonalRecords.question(row), PersonalRecords.yes(row), PersonalRecords.signs(row, true), PersonalRecords.signs(row, false),
-                PersonalRecords.openText(row), PersonalRecords.endQuestion(row),
-            )
-            for (words in said) assertTrue(words, "admin" in words && "@" !in words)
+        for (words in said(one())) assertFalse("a name stands without the address: $words", "@" in words)
+        // Without a staff record: the address, whole, also a long one, on the page and in the fingerprint question.
+        for (address in listOf("admin@example.com", "a".repeat(64) + "@a-long-name-of-a-company.example.com")) {
+            for (words in said(one("administrator_name" to address))) assertTrue(words, address in words)
+        }
+        assertEquals("cleaned as other names", "admin@example.com", one("administrator_name" to "\u202Eadmin@example.com\n").asker)
+        for (row in listOf(one("administrator_name" to null), one("administrator_name" to 7), one("administrator_name" to " "))) {
+            for (words in said(row)) assertTrue(words, "admin" in words && "@" !in words)
             assertEquals("Yes, let an administrator read it", PersonalRecords.yes(row))
             assertEquals("Do not let an administrator read Salary Slip SAL-0001, about Ravi", PersonalRecords.signs(row, false))
         }

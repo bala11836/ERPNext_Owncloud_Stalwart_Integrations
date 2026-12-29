@@ -210,7 +210,9 @@ class CockpitCardsTest {
         rowsReply = Reply.Answer(500)
         val card = NumberCard("Paid", "Paid", null, false, "Count", Cockpit.GET_RESULT, emptyMap(), "Payment Entry", emptyList<Any?>())
         compose.setContent { ErpTheme(Palettes.LIGHT) { CardListScreen(server, card, null, { _, done -> done(true, null) }, onBack = {}) } }
-        shown(Why.SERVER_FAILED.sentence)
+        shown("Didn't work.")
+        // P412: the short text stands alone.
+        absent(Why.SERVER_FAILED.sentence)
         absent("Nothing in this list now.")
     }
 

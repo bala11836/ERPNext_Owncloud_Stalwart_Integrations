@@ -13,7 +13,7 @@ const secret = () => crypto.randomBytes(32).toString('hex');
 // events: ports({proxy, helper, calls, password, token, callPassword}) or ports(null) as soon as it is gone; says(line); ended(seconds
 // until it should be started again); log(text).
 class Node {
-  #run = null; #failures = 0;
+  #run = null; #failures = 0; #seq = 0; #signs = new Map();
   constructor({ config, program, args = [], stateDir, deviceName, downloadsDir, events }) { Object.assign(this, { config, program, args, stateDir, deviceName, downloadsDir, events }); }
 
   start() {
@@ -50,6 +50,7 @@ class Node {
     const line = parseNodeLine(text);
     if (!line) return;
     if (line.t === 'ports') { this.events.ports({ proxy: line.proxy, helper: line.helper, calls: line.calls, password: run.password, token: run.token, callPassword: run.callPassword }); return; }
+    if (line.t === 'fault_signed') { this.#signed(line.seq, line.signature && line.machine_key ? { signature: line.signature, machine_key: line.machine_key } : null); return; }
     if (line.t === 'state' && line.state === 'connected' && !run.connectedAt) run.connectedAt = up();
     this.events.says(line);
   }
@@ -57,6 +58,7 @@ class Node {
   #ended(run) {
     if (run !== this.#run) return;
     this.#run = null;
+    for (const seq of [...this.#signs.keys()]) this.#signed(seq, null);
     this.events.ports(null);      // at once: another program could take the port over and be offered the password
     if (run.connectedAt && up() - run.connectedAt > 60000) this.#failures = 0;
     this.events.log('node: ended by itself');
@@ -64,6 +66,14 @@ class Node {
   }
 
   send(message) { if (this.#run) this.#say(this.#run, JSON.stringify(message)); }
+
+  // The signature of a fault report (faults.js) by its SHA-256, with this PC's key; null when there is none now. The node signs its own fixed text only.
+  signFault(sha256) {
+    if (!this.#run) return Promise.resolve(null);
+    const seq = ++this.#seq;
+    return new Promise(done => { this.#signs.set(seq, { done, late: setTimeout(() => this.#signed(seq, null), 40000) }); this.send({ t: 'fault_sign', seq, sha256 }); });
+  }
+  #signed(seq, answer) { const w = this.#signs.get(seq); if (!w) return; this.#signs.delete(seq); clearTimeout(w.late); w.done(answer); }
 
   // Every sign-out gives the calls a new password; it comes back for the next person's Chat, '' without calls.
   signedOut() {
@@ -79,6 +89,7 @@ class Node {
     const run = this.#run;
     if (!run) return;
     this.#run = null;
+    for (const seq of [...this.#signs.keys()]) this.#signed(seq, null);
     run.over = true;
     this.events.ports(null);
     if (!run.process || run.process.pid === undefined) return;

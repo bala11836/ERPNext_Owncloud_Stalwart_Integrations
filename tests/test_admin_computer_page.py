@@ -196,6 +196,8 @@ const context = {
     if (answer === 'down') throw new TypeError('no connection');
     if (answer === 'never') return new Promise(() => {});
     if (answer.late) { const at = now + answer.late * 1000; while (now < at) await new Promise(setImmediate); answer = answer.then; }
+    // Frappe's own refusal: words, and no code of ours.
+    if (answer.frappe) return {ok: false, status: 403, json: async () => ({_server_messages: JSON.stringify([JSON.stringify({message: answer.frappe})])})};
     return {ok: !answer.code, json: async () => (answer.code ? {code: answer.code,
       _server_messages: answer.says && JSON.stringify([JSON.stringify({message: answer.says})])} : {message: answer})};
   }};

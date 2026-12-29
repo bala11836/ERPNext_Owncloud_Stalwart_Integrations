@@ -38,6 +38,7 @@ App to node:
   the calls. `call_password` is new each time (32 characters or more; only when `config` had one): from then on the call relay takes this one
   and never the old one again (section 7). When it is missing or too short, the relay takes nobody until the node starts again. The Desk's
   `POST /session/end` alone ends LocalSend only.
+- `{"t":"fault_sign","seq":N,"sha256"}` asks for the signature of a fault report (section 23): 64 lower-case hex digits, six a minute at most.
 
 Node to app:
 - `{"t":"state","state":"starting"|"needs_approval"|"connected"|"lost"|"failed","code":"<approval code or error code>"}`
@@ -45,6 +46,8 @@ Node to app:
 - `{"t":"support_ask","id","name"}`, `{"t":"support_started","id","name"}`, `{"t":"support_ended","id"}`. Every ask gets
   exactly one `support_ended`, also after Decline or no answer; the app then closes the question or the bar. An ask while
   the window is put away brings the window to the front first, as on the thin client.
+- `{"t":"fault_signed","seq":N,"machine_key","name","signature"}` answers each `fault_sign`. Without a signature `signature` is `""` and the other two are missing:
+  the app keeps the report and asks again later.
 
 ## 2. The node's helper port
 
@@ -102,6 +105,7 @@ Set by the app before any page script, in the top frame of the Desk's own origin
 - `on(event, fn)`: `helper` (the helper came or went), `open` (`kind`: a notification was clicked), `visible` (`true` or
   `false`), `update` (`{version}`: an update is ready; sent again after each load of the Desk while one waits)
 - `restartForUpdate()`
+- `can` has `full-rights` when the settings have a `sign_in_site`; only then `rights` is there (section 22)
 
 A missing function never breaks the Desk: it checks before each call. The app checks every value it is given
 (type, length, range) and accepts calls only from that origin's top frame. The Desk is recognised by this object alone:
@@ -116,7 +120,7 @@ the app puts no mark in its User-Agent.
 `support-bar` read `name` (the question also has an `id`, which the bridge adds to the answer by itself); `no-bluetooth` reads the codes `off` and `none`; `too-old` reads `working` and `failed`. The page
 `download` (the strip at the bottom) reads `saved`, `failed` and `blocked` and has the actions `open_file` and `show_file`
 (`blocked` has no button). `paused` reads `product`, the shown name (`name` in `config.json`), and has only `close`, which
-puts the window away. `paused` comes before `too-old` when both hold. When either comes up, the Desk behind it is emptied and the windows it opened are closed. If the engine itself cannot start, the app shows Windows' own message box.
+puts the window away. `rights` (the bar above the full rights, section 22) reads `code` and `left`, and says `end_rights`. `paused` comes before `too-old` when both hold. When either comes up, the Desk behind it is emptied and the windows it opened are closed. If the engine itself cannot start, the app shows Windows' own message box.
 
 ## 5. App and updater
 
@@ -217,7 +221,7 @@ Where it differs from the sections above, this part counts. The owner of a part 
 ## 9. Keys, menu and command box
 
 - Keys, the same on the thin client and here: Ctrl + the key above Tab (by its place, not its letter) next app, with Shift the one before; Ctrl+Tab next
-  tab of the app in front, with Shift the one before; Alt+Space the command box; Alt+Home the Desk's Home. Nothing at all: Alt+F4, F5, Ctrl+R,
+  tab of the app in front, with Shift the one before; Alt+Space the command box; Alt and the key above Tab (by its place) the Desk's Home, Alt+Home too (owner, 28 December 2026). Nothing at all: Alt+F4, F5, Ctrl+R,
   Ctrl+F5, Ctrl+Shift+R, Ctrl+N, in every frame. Ctrl+PageUp/PageDown and Alt+PageUp/PageDown go to the page untouched.
 - The app takes these keys before the engine and gives the Desk the event `key` with one of `app-next`, `app-previous`, `tab-next`, `tab-previous`,
   `commands`, `home`. The Desk handles the same keys itself where no app does, and never twice.
@@ -226,7 +230,18 @@ Where it differs from the sections above, this part counts. The owner of a part 
   `app-previous` it is the same without a box: letters are dropped. The app sees the box by itself: an `<input>` with the focus in an open modal
   `<dialog>` of the Desk's page. A box of another make would get no letters, and the page behind its keys back after 1.5 seconds. In a page of a frame that
   sees Alt+Space itself (thin client, browser) the Desk's own rule `type:` does the same.
-- `desktopClient.can`: a frozen list, here `["lock","keys-1225"]`. `desktopClient.lock()` gives a promise `{ok}`; it locks Windows.
+- **Letting go of Ctrl** (owner, 28 December 2026). A quick press and release swaps the last two apps, or tabs, without a popup; a longer hold opens the popup, and letting go opens the marked one.
+  After an `app-*` or `tab-*` word the Desk gets `key` `ctrl-up` once, when Ctrl is let go, whatever page had the keyboard, always after its press. From that press until `ctrl-up` the app takes the arrow keys and Enter itself and
+  gives the Desk `left`, `right`, `up`, `down`, `enter`; no page sees these keys. `cancel`: the window lost the keyboard while Ctrl was held, also by Ctrl+Esc, which opens Windows' Start menu; no `ctrl-up` follows.
+- **Esc twice** within 2 seconds puts the window away on the Windows client, never on the thin client: both presses not held down and used by nothing (a popup, dialog, menu, find bar, full screen, support view, question, or a page that called
+  `preventDefault`). The Desk tells its own with `desktopClient.escaped(used)`; not known counts as used. Never while a call, a support view or a question about unsaved work shows.
+- **Thin client, the same words:** `{source:"thinclient", type:"key", key}` to the Desk's own window, `key` one of `ctrl-up`, `app-next`, `left`, `right`, `up`, `down`, `enter`, `cancel`, `commands`, `home`. The thin client names `keys-1228` in
+  `tc-info.can`, the Desk in its `hello`; without the Desk's word it does as before, so the Desk's page goes out first. `tab-next` and `tab-previous` (Ctrl+Tab, with Shift) come only when the Desk's `hello` names `tab-keys-1228`; the thin client then takes the key before
+  the page, which without the word handles it itself. Not from its Browser or Guest: there the key belongs to their own tabs. `switched` in `/web/status` rises only at `app-next` without `over-1228`, never for `commands` or `home`.
+- **Thin client, the letters before the box:** after `commands` it sends `{source:"thinclient", type:"typed", text}` to the Desk's own window, exactly once and first thing when the page loses the keyboard within 4 seconds, also with an empty text:
+  single characters only, at most 100; Enter, Tab and Escape dropped. None comes when the page keeps the keyboard, or when `home` or an `app-*` word follows first. Never carried across a sign-out, never logged. The Desk puts the text before what the
+  box holds, as plain text; it starts nothing by itself. An Enter pressed before the text is there waits, 500 ms at most, then it is dropped and the next one counts; after a text that moved the person's choice Enter does nothing for 500 ms.
+- `desktopClient.can`: a frozen list, here with `lock`, `keys-1225`, `put-away` (`desktopClient.putAway()`, the menu's "Minimise") and `over-web` (section 16). `desktopClient.lock()` gives a promise `{ok}`; it locks Windows.
 - Thin client: `tc-info.can` `["lock","switch-off","keys-1225"]`, messages `lock` and `switch-off` with `{ok, error}`, `error` one of `busy`,
   `other-desk-signed-in`, `failed`. A menu entry or command is shown only when the host can do it.
 
@@ -245,7 +260,7 @@ Where it differs from the sections above, this part counts. The owner of a part 
 
 **Update list v2, list of phones v2.** Two readers: the Windows client's updater (`update/internal/wcu`) and the thin client. Fixed on 25 December 2026; the list of phones, the owner's lost phone and
 the channel `test` changed on 27 December 2026, before any release, so the first line stays. Another form after a release gets another first line. Examples, good and one or more for every refusal:
-`update/internal/wcu/testdata/list-roles.json` (107 cases, made by `tests/desktop_update_vectors.py`). `list-v2.json` is the frozen older form, only for the thin client's reader until that reads this one.
+`update/internal/wcu/testdata/list-roles.json` (133 cases, made by `tests/desktop_update_vectors.py`). `list-v2.json` is the frozen older form, only for the thin client's reader until that reads this one.
 
 **The file:** at most 2,097,152 bytes, three parts joined by one LF each, nothing before, between or after them:
 
@@ -307,7 +322,7 @@ reader keeps the newest for good, also when the update list after it is refused,
 |:--|:--|
 | the list before it holds; `admin` goes on approving updates, and so does the lost phone | the new `owner` counts, the lost phone no longer |
 | what the new phone signs is not taken yet (`list_not_yet`); a list of phones it signed for a time before wait 1 is over is `chain_broken` | the new phone approves updates and changes the list |
-| no other change of the list follows the old one | a second replacement may follow this one, with its own 24 hours |
+| no other change of the list follows the old one | a second replacement may follow this one, with its own 24 hours; signed (the later of the two) before this one counted by wait 1, it is `chain_broken`. A PC where the first one still waits answers as before until then |
 
 **A stop, and when it is too late.**
 
@@ -315,6 +330,19 @@ reader keeps the newest for good, also when the update list after it is refused,
 - A known stop stays, also when a later file leaves it out.
 - **Final:** when both waits are over and the file the reader reads **then** has the step without a stop, the new list becomes the known list. From then on no stop counts, whatever time it names, also after a restart, a changed clock or an
   update of the reader. The time in a stop is its signer's own word, so later nothing could tell a new one from an old one.
+- The reader keeps, beside the known list, from when its `owner` counts (the end of wait 1), in UTC, as long as that phone is the owner; so a list of phones signed before that is `chain_broken` however late it is read.
+  A reader that lacks this time (its phones came with a setup file) learns it before it follows the chain: from the known list it goes back by `prev`, over the lists of the same `owner`, to the step with `second` that brought this
+  `owner`. Of two links with the same list the first counts. Once it is known:
+  - a replacement that the reader holds and that was signed before that time (the later of its two signatures counts) is dropped, with its waits and its stop; a file that brings it again is `chain_broken`;
+  - a step teaches nothing while one of its two times is more than 24 hours ahead of now, or its serial more than 24 hours after one of them;
+  - a step teaches nothing when it changes no phones: when the list before it is in the file and has the same `owner`, or another `admin` or `helper`. The reader then goes on back.
+- **Known limits of learning it,** all only for a reader that lacks the time:
+  - the file leaves the step out: the reader still takes a list signed too early;
+  - the administrator and the second one sign a `recovery` over a list that the owner's phone had brought, and the file has that step before the owner's own link, or without it: the reader learns a time that is too late, and an
+    honest list signed before it is `chain_broken` there. The same when the two sign the genuine step
+    again with a later date and the file carries that one. A file alone cannot settle it. It needs both phones' signatures and the server that writes the file, and only a newer setup file helps that reader.
+- **The server** refuses such a signature (`signature_expired`) and never publishes such a chain; the file before it stays, and the administrators get an alert. When it takes a signature in, a step before it that is dated ahead counts
+  already, whatever today's clock says; only the look before publishing judges it by now, as the readers do.
 - A reader that was off when its hours ended still takes a stop from the first file it reads afterwards, if that stop's time is early enough.
 - After a stop the owner's old phone, or a new replacement with a higher serial, goes on from the list before.
 - **Known limit, accepted by the owner on 27 December 2026:** a server in wrong hands can hold a stop back from the PCs. It cannot make one up, and it cannot shorten a wait.
@@ -375,7 +403,7 @@ replaces the first list, also not one with a higher serial: else whoever holds t
 - takes updates from `owner` and `admin` only, changes of the list from `owner` only, and never a list that leaves `admin` out;
 - reads `second` and `stop`, keeps its own 24 hours beside the kept links on `TC_DATA`, and makes the change final as above. Without a store it can write, the hours never end and the list before holds;
 - takes the channel `test`, and a first list without `admin` only there and for `trial...`;
-- passes all 107 cases of `list-roles.json`. Given to the reader: `known_phones`, `known_recovery`, `known_waited_s`, `last_serial`. Expected: the code, `phones_after`, `counts_after`.
+- passes all 133 cases of `list-roles.json`. Given to the reader: `known_phones`, `known_recovery`, `known_waited_s`, `last_serial`. Expected: the code, `phones_after`, `counts_after`.
 
 **The rest, for the Windows client**
 
@@ -601,6 +629,15 @@ Desk, and the Desk shows the texts. Windows client: `desktopClient.can` has `web
 `{type: "tabs", tabs}`. Thin client: the same `type`s in the message the Desk already gets from its extension (`source: "thinclient"`); `host` is the host name only,
 never a path. The Desk decides by `ask` whether the person may ask or reads "This site is not allowed.".
 
+**A popup over the outside website** (owner, 28 December 2026: the website stays visible behind it).
+- **Windows client:** `can` has `over-web`. `desktopClient.web.over(true|false)` gives a promise `{ok}`, or `{ok: false, code: "not_now"}`: no website in front, a question, a support view or a page of ours over it. The Desk puts its class `ph-over` on
+  the body first and takes it off after `over(false)` has answered; its bar stays visible. With it on, the Desk's view lies above the website with a transparent ground and has the keyboard; the website is drawn below and gets no key and no
+  click. The client ends it itself (a question, a support view, the website or the window goes away, the Desk's page ends or does not answer) and says `on("web")` `{type: "over", on: false}`.
+- **Thin client:** `over-1228` in `tc-info.can` and in the Desk's `hello`. The Desk asks with `{type:"thinclient-over-ask", id, on:true, box:{x, y, width, height}}` (the page's CSS pixels) and gets `{type:"thinclient-over", id, ok}` or `code:"not_now"`;
+  then, within 4 seconds of the key (about 3.75 at the latest), it opens one `about:blank` window of its own origin and draws only the popup into it. Closing the window and `on:false` end it; when the thin client closes it, that counts as cancel. On `not_now`: `/web/hide`, then the popup in the page.
+- **Tabs:** an entry of `{type: "tabs"}` is `{site, active, id, title, current}`; `current` equals `active`. `title` is the site's name from the administrators' list, the host in a tab with our question, or "New tab"; never the website's own title,
+  never an address; at most 80 characters, without control and direction characters. `desktopClient.web.tab(id)` shows one; an unknown id does nothing. While the outside window is in front the Desk gets `tab-next` and `tab-previous`.
+
 **A typed address, and asking with the full address** (owner, 27 December 2026: "yes, build the + tab and ask admin button"; replaces "no address bar" of 10 December 2026 and a separate "Ask for a website" button).
 A `+` at the end of the outside window's tabs opens a tab with one box to type or paste an address. An address on the list opens in that tab. For any other, and for a link that leads to one, the tab shows the client's own page
 "This site is not on our list. Why do you need it?" with the full address, a box for the reason, "Ask admin to allow" and "Cancel". Alt+Space is for commands only and offers no address.
@@ -793,3 +830,23 @@ lines, same updater files. What differs:
   filter proxy lets only the listed hosts out and nothing into the private network.
 - An outside site's upload and download: refused by default; with the tick the bytes stay in memory and go to the Desk (section 16). A cancelled download must leave no file on the disk.
 - Downloads of our own sites also stay in memory and go into Drive (section 16); LocalSend's received files too (`GET /received/<id>` of the node's helper port, as on the thin client).
+
+## 22. Full rights in the sign-in service, inside the window (P198, P28)
+
+The sign-in service in the Desk's place counts as a sign-out and wipes what is open. So the full rights (guide `docs/guides/full-rights.md`) open in a space of their own, below the bar.
+
+- **Who has it:** `desktopClient.can` has `full-rights`. Only then the Desk shows "Open full rights"; an older client shows no button.
+- **Calls:** `rights.open(case)` gives `{ok}`, or `{ok: false, code}` with `not_now` or `not_here`; the Desk never says an address. `rights.time(case, seconds)`: 0 to 3600, or `null` while nobody has signed in there yet; it never makes the time longer. `rights.show()`, `rights.hide()`, `rights.close(case)`.
+- **Events:** `rights.on('rights', fn)` with `{type, case}`: `beat` (every 10 seconds until the time is known and whenever no answer came, otherwise every minute), `open`, `end` (the person pressed "End full rights now"), `over` (the space is closed).
+- **The space:** a new session in memory each time, through the node, and only the sign-in service's address. No download, upload, new window, camera or microphone; text can be copied.
+- **The end:** 90 minutes at most by the client's own clock. After `end` it closes when the Desk says so, or after 20 seconds (3 seconds when the program ends). `signedOut` and every other way out of the Desk clear it. The server ends the rights itself; the client's silence for five minutes counts as gone, so sleep ends them too.
+
+## 23. Fault reports (P198, guide `docs/guides/fault-logs.md`)
+
+The program tells the ERP by itself when something unusual happened. The guide's section 3 holds the fields, limits and answers; both clients follow it.
+
+- **Who sends:** the app's main process, never a page. The Desk has no part in it, and `window.desktopClient` no call for it.
+- **What goes:** codes and numbers only. Never a text, address, file name, title or person's name.
+- **The call:** `POST /api/method/erpnext_drive_integrations.fault_logs.api.report` with `report`, `key`, `signature`; at most 80 KB, `report` at most 32 KB.
+- **The signature:** the node signs three lines of its own: `pc-fault-v1`, the ERP's origin, the SHA-256 of `report`. It takes only the SHA-256 from the app (section 1), and its helper port has no such call.
+- **Not sent is not lost:** what waits stays on the PC for 7 days, 20 reports at most.

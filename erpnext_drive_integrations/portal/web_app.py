@@ -32,7 +32,7 @@ SETTINGS = {
 # the middle strength (the owner chose it from pictures the same day). A reload of the Desk takes a change.
 NAME_SETTINGS = {
     'name_on_screen': (1, 0, 1, 'The name of the person signed in, the date and the time stand faintly over the whole Desk.'),
-    'name_on_screen_strength': (2, 1, 3, 'How strongly: 1 faint, 2 middle, 3 strong.'),
+    'name_on_screen_strength': (1, 1, 3, 'How strongly: 1 faint, 2 middle, 3 strong.'),
 }
 # Only the owner changes these: they protect the owner's data (owner, 27 December 2026).
 OWNER_ONLY = tuple(NAME_SETTINGS)
@@ -103,36 +103,19 @@ def for_desk(allowed):
 
 
 def person_on_screen(user, full_name, here=True):
-    """Whose screen it is, for a photo of it. The Employee record's name, which only HR changes. Without one the User's name, which a
-    person can change to "." or a colleague's, with the sign-in name beside it, which they cannot: that of this very sign-in, else
-    the account's own ID. here=False: a thin client asks with its ticket, so it is the name of the person's newest sign-in."""
+    """Whose screen it is, for a photo of it. The Employee record's name, which only HR changes. Without one the mail address of the
+    account and nothing else (owner, 28 December 2026; before: "Ravi Kumar (ravi@...)", 27 December)."""
     try:
         name = _plain(frappe.db.get_value('Employee', {'user_id': user, 'status': 'Active'}, 'employee_name'))
     except Exception:  # noqa: BLE001 - a site without employees
         name = ''
-    if name:
-        return name[:NAME_LONGEST]
-    beside, name = (_signin_name(user, here) or user)[:NAME_LONGEST], _plain(full_name)
-    room = NAME_LONGEST - len(beside) - 3
-    return f'{name[:room]} ({beside})' if name and room > 0 else beside
+    return (name or user)[:NAME_LONGEST]
 
 
 def _plain(value):
     """Without the signs that hide or turn a text; the two joiners belong to Indian scripts."""
     return ' '.join(''.join(' ' if c.isspace() else c for c in str(value or '')
                             if c.isspace() or c in '\u200c\u200d' or unicodedata.category(c) not in ('Cc', 'Cf')).split())
-
-
-def _signin_name(user, here=True):
-    """The sign-in service's name in this session's own record; not the User's, whose fields a person may be able to change."""
-    try:
-        from erpnext_drive_integrations.portal import sso
-        if not here:
-            return sso.newest_signin_name(user) if sso.enabled() else None
-        record = sso.current_record() if sso.enabled() else None
-        return record['signin_name'] if record and record['user'] == user else None
-    except Exception:  # noqa: BLE001 - a registry from before the update: the ID stands there
-        return None
 
 
 def name_for_desk(full_name):

@@ -69,3 +69,15 @@ test('files and the log', () => {
   assert.ok(fs.statSync(log.file).size < 100 && fs.existsSync(log.file + '.1'));
   fs.rmSync(folder, { recursive: true });
 });
+
+test('signs a fault report by its digest; nothing when the node cannot, is silent or has ended', async () => {
+  const { node, next } = start('good'), sha = 'ab'.repeat(32);
+  assert.equal(await node.signFault(sha), null);
+  node.start();
+  await next(); await next(); await next();
+  assert.deepEqual(await node.signFault(sha), { signature: sha + sha, machine_key: 'a'.repeat(32) });
+  assert.equal(await node.signFault('none'), null);
+  const silent = node.signFault('silent');
+  await node.stop();
+  assert.equal(await silent, null);
+});

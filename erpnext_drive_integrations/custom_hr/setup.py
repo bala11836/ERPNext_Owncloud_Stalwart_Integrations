@@ -1,5 +1,6 @@
 import frappe
-from frappe.custom.doctype.custom_field.custom_field import create_custom_fields
+
+from erpnext_drive_integrations.migrate_steps import go_on, own_fields
 
 
 def roles():
@@ -11,7 +12,7 @@ def roles():
 
 def install():
     roles()
-    create_custom_fields({
+    own_fields({
         'Employee':[
             dict(fieldname='custom_field_attendance_section',label='Supervisor-managed attendance',fieldtype='Section Break',insert_after='attendance_device_id'),
             dict(fieldname='custom_field_attendance_required',label='Supervisor-managed attendance required',fieldtype='Check',insert_after='custom_field_attendance_section'),
@@ -24,8 +25,8 @@ def install():
             dict(fieldname='custom_checkin_allowed_roles',label='Roles that may still create check-ins',fieldtype='Small Text',insert_after='custom_block_frappe_hr_checkin',
                  depends_on='eval:doc.custom_block_frappe_hr_checkin',description='One role per line, for example System Manager (an attendance machine signs in with such a role).')],
         'Attendance':[dict(fieldname='custom_field_project',label='Field Project',fieldtype='Link',options='Project',read_only=1,no_copy=1,insert_after='shift'),dict(fieldname='custom_field_entry',label='Approved field attendance evidence',fieldtype='Link',options='Field Attendance Entry',read_only=1,no_copy=1,insert_after='shift')],
-    },update=True)
-    integrate_hr_navigation()
+    })
+    go_on(integrate_hr_navigation)
     one_attendance_path()
     from erpnext_drive_integrations.custom_hr import work_from_home
     work_from_home.install()  # P174: the work-from-home part of Frappe HR's Leave Application

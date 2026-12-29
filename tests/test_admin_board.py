@@ -177,6 +177,16 @@ class Page(unittest.TestCase):
         self.assertEqual(data['counts']['warning'], 1)
         self.assertIn('could not be reached', data['devices']['error'])
 
+    def test_another_server_at_its_address_is_in_the_error_log(self):
+        from erpnext_drive_integrations.private_network import headscale
+        site, (api, frappe) = self.run_site(network=NETWORK, nodes=headscale.HeadscaleError('down', code='another_server'))
+        rows, marks = [], set()
+        frappe.cache = types.SimpleNamespace(make_key=str, set=lambda key, *a, **k: None if key in marks else marks.add(key) or True)
+        frappe.log_error = lambda **more: rows.append(more['defer_insert'])
+        for _ in range(3):
+            self.assertIn('could not be reached', api.collect()['devices']['error'])
+        self.assertEqual(rows, [True], 'once, not at every look')
+
     def test_the_gear_shows_for_administrators_only(self):
         site, _ = self.run_site()
         import importlib
@@ -202,6 +212,24 @@ class Page(unittest.TestCase):
         with mock.patch.object(desk, 'sections', lambda: []):
             self.assertEqual([t['id'] for t in desk.entries()[0]['tabs']], ['admin', 'alerts', 'devices'])
 
+    def test_websites_is_a_tab_for_the_people_of_that_page(self):
+        # Owner, 28 December 2026: no icon of its own; Admin shows for a System Manager also without another tab
+        from unittest import mock
+        import importlib
+        self.run_site(roles=('HR Manager',))
+        desk = importlib.import_module('erpnext_drive_integrations.admin_board.desk')
+        package = importlib.import_module('erpnext_drive_integrations.thinclient_sessions')
+        tab = {'id': 'thin-client-web-sites', 'name': 'Websites', 'url': '/thin-client-web-sites'}
+
+        def broken():
+            raise RuntimeError('before migrate')
+        for may, shown in ((lambda: True, [tab]), (lambda: False, []), (broken, [])):
+            sites = types.SimpleNamespace(may_manage=may)
+            with mock.patch.object(desk, 'sections', lambda: []), mock.patch.object(package, 'web_sites_api', sites, create=True), \
+                    mock.patch.dict(sys.modules, {'erpnext_drive_integrations.thinclient_sessions.web_sites_api': sites}):
+                self.assertEqual([e['tabs'] for e in desk.entries()], [shown] * bool(shown))
+                self.assertEqual([e['url'] for e in desk.entries()], [t['url'] for t in shown])
+
     def data_window(self, access):
         """The page's own rule, with this test's `is_owner`."""
         import importlib.util
@@ -213,6 +241,21 @@ class Page(unittest.TestCase):
             module = importlib.util.module_from_spec(spec)
             spec.loader.exec_module(module)
         return module
+
+    def test_full_rights_have_an_entry_for_who_may_use_the_page(self):
+        from unittest import mock
+        import importlib
+        self.run_site()
+        desk = importlib.import_module('erpnext_drive_integrations.admin_board.desk')
+        www = importlib.import_module('erpnext_drive_integrations.www')
+
+        def broken():
+            raise RuntimeError('the sealed record cannot be read')
+        for answer, shown in ((lambda: 'administrator', True), (lambda: 'owner', True), (lambda: '', False), (broken, False)):
+            page = types.SimpleNamespace(TITLE='Full rights for a short time', shown_for=answer)
+            with mock.patch.object(desk, 'sections', lambda: []), mock.patch.object(www, 'full_rights', page, create=True), \
+                    mock.patch.dict(sys.modules, {'erpnext_drive_integrations.www.full_rights': page}):
+                self.assertEqual({'id': 'full-rights', 'name': 'Full rights for a short time', 'url': '/full-rights'} in desk.entries()[0]['tabs'], shown)
 
     def test_the_weekly_report_is_the_owners_alone(self):
         from unittest import mock

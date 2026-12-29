@@ -11,7 +11,8 @@
 //     2026: "make this white background"; P129): white in light mode, the dark canvas in dark mode, and the footer
 //     ("Powered by Matrix" only; the other links are emptied in config.json) in grey on it;
 //   * answers the Desk (only when the Desk frames it): "ready", the Desk's mode and font size ("look"), "unsaved?"
-//     and "signout".
+//     and "signout";
+//   * tells the Desk its spaces and rooms and shows the one the Desk names (P369, "tabs"), in this one running page.
 // It changes no file of Element's. It reads Element's own objects (window.mxMatrixClientPeg, mxSettingsStore,
 // mxDispatcher), which Element publishes for debugging: an upgrade is checked against this file (CHAT-5).
 const DESK = 'https://erp.example.com';
@@ -50,6 +51,8 @@ const STYLE = `
 .uf-chat-menu{display:none;align-items:center;justify-content:center;flex:none;width:36px;height:36px;margin:0 4px 0 -8px;padding:0;border:0;border-radius:8px;background:none;color:var(--cpd-color-icon-primary,currentColor);cursor:pointer}
 .uf-chat-menu:hover{background:var(--cpd-color-bg-subtle-secondary)}.uf-chat-menu svg{width:22px;height:22px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round}
 #uf-chat-backdrop{display:none}
+html.uf-chat-one-room .mx_MatrixChat>[data-group]>#left-panel,html.uf-chat-one-room .mx_MatrixChat>[data-group]>.mx_Separator,html.uf-chat-one-room .uf-chat-menu{display:none!important}
+html.uf-chat-one-room .mx_MatrixChat>[data-group]>[data-panel]:not(#left-panel){flex:1 1 auto!important;min-width:0}
 @media (max-width: 767.98px){
 .uf-chat-menu{display:inline-flex}
 .mx_MatrixChat>[data-group] .mx_Separator{display:none!important}
@@ -92,9 +95,16 @@ let deskKeysOn = false;
 /* DESK-KEYS-BEGIN */
 function deskKey(e){const c=e.ctrlKey,a=e.altKey,s=e.shiftKey,k=e.key||'',code=e.code||'',l=k.length===1&&k<'\u0080'?k.toLowerCase():code.replace(/^Key/,'').toLowerCase();if(e.metaKey)return'';
 if(k==='F5'||k==='BrowserRefresh')return a?'':'none';
-if(c&&!a){if(code==='Backquote')return s?'app-previous':'app-next';if(k==='Tab')return s?'tab-previous':'tab-next';if(l==='r'||(l==='n'&&!s))return'none';}
-if(a&&!c&&!s){if(code==='Space')return deskBoxAsked(e);if(k==='Home')return'home';if(k==='F4')return'none';}
-return deskTyped(e);}
+if(c&&!a){if(code==='Backquote'||k==='Tab')return deskPopAsked(e);if(l==='r'||(l==='n'&&!s))return'none';}
+if(a&&!c&&!s){if(code==='Space')return deskBoxAsked(e);if(code==='Backquote'||k==='Home')return'home';if(k==='F4')return'none';}
+return deskPopped(e)||deskTyped(e);}
+/* After a popup's key the Desk has the keyboard a moment later. Until then, until it says that nothing opened ('keys-free') or for 1.5
+   seconds, the arrows and Escape are words for it, and Enter and Tab do nothing: none of them is a key of this page, Ctrl held or not.
+   And an Enter whose press this page did not have (pressed elsewhere and still held down) does nothing here. */
+let deskPopAt=-1,deskFree=false,deskEnter=false;
+function deskPopAsked(e){if(e.view&&e.view!==e.view.top){deskPopAt=e.timeStamp;if(!deskFree){deskFree=true;const top=e.view.top;window.addEventListener('message',m=>{if(m.source===top&&m.data?.source==='cloud-desk'&&m.data.type==='keys-free')deskPopAt=-1;});}e.view.addEventListener('blur',()=>{deskPopAt=-1;},{once:true});}return(e.code==='Backquote'?'app-':'tab-')+(e.shiftKey?'previous':'next');}
+function deskPopped(e){if(!e.view||e.view===e.view.top)return'';const word=!e.altKey&&deskPopAt>=0&&e.timeStamp-deskPopAt<1500?['left','right','up','down','cancel','none','none'][['ArrowLeft','ArrowRight','ArrowUp','ArrowDown','Escape','Enter','Tab'].indexOf(e.key)]:'';if(word)return word;
+ if(e.key!=='Enter')return'';if(!e.repeat&&!deskEnter){deskEnter=true;e.view.addEventListener('blur',()=>{deskEnter=false;},{once:true});}return deskEnter?'':'none';}
 /* After Alt+Space the box opens a moment later, once the Desk has heard of it. What is typed until it has the keyboard goes to
    the box ('type:' and the letter), never into this page, and any other key does nothing here: an Enter would confirm something. */
 let deskBoxAt=-1;
@@ -163,6 +173,75 @@ function currentRoomId(cli) {
     if (target.startsWith('!')) return target;
     const room = cli.getRooms().find((r) => r.getCanonicalAlias() === target || r.getAltAliases().includes(target));
     return room ? room.roomId : null;
+}
+
+// P369 (owner, 28 December 2026): the Desk's tabs under Chat, one for each project (a space) or picked room. This page stays the only one:
+// a tab only names what it shows. `round` is the Desk's last word that was carried out.
+const tab = { round: 0, kind: 'all', id: '' };
+const PEOPLE_IN_PROJECTS = true;     // "People" and "Other rooms" also stand below the rooms in every project's tab
+const lastRoom = new Map();     // the room last open in each project, while this page runs
+let toldTabs = '', tabsAsked = false, tabsTimer = 0;
+const count = (room) => (room.getMyMembership() === 'invite' ? 1 : unread(room).total);
+const goTo = (room) => { location.hash = '#/room/' + encodeURIComponent(room.roomId); };
+
+function tabsNow() {
+    const cli = client();
+    const ready = !!(cli && cli.getUserId() && cli.isInitialSyncComplete && cli.isInitialSyncComplete());
+    const answer = { type: 'tabs', ready, round: tab.round, current: { project: '', room: '' }, projects: [], rooms: [] };
+    if (ready) {
+        const { spaces, people, other } = model(cli);
+        const now = currentRoomId(cli) || '';
+        for (const { room, items } of spaces) {
+            answer.projects.push({ id: room.roomId, name: room.name || '', unread: items.reduce((sum, item) => sum + count(item), 0) });
+            for (const item of items) {
+                if (answer.rooms.some((one) => one.id === item.roomId)) continue;    // listed in two spaces: it is one room
+                answer.rooms.push({ id: item.roomId, name: item.name || '', project: room.roomId, unread: count(item) });
+            }
+        }
+        for (const room of [...people, ...other]) answer.rooms.push({ id: room.roomId, name: room.name || '', project: '', unread: count(room) });
+        const inTab = tab.kind === 'project' && spaces.find(({ room }) => room.roomId === tab.id);
+        const home = inTab && inTab.items.some((item) => item.roomId === now) ? inTab : spaces.find(({ items }) => items.some((item) => item.roomId === now));
+        answer.current = { project: home ? home.room.roomId : inTab ? tab.id : '', room: now };
+    }
+    return answer;
+}
+function tellTabs(onlyNew) {
+    clearTimeout(tabsTimer);
+    tabsTimer = 0;
+    const answer = tabsNow(), text = JSON.stringify(answer);
+    if (onlyNew === true && text === toldTabs) return;
+    toldTabs = text;
+    tell(answer);
+}
+/** Whenever something in the list changes, at most once a second. */
+function tabsChanged() {
+    if (tabsAsked && !tabsTimer) tabsTimer = setTimeout(() => tellTabs(true), 1000);
+}
+
+function showTab(data) {
+    const cli = client();
+    if (!cli || !Number.isSafeInteger(data.round) || data.round <= tab.round || typeof data.id !== 'string') return;
+    const { spaces, people, other } = model(cli);
+    const now = currentRoomId(cli);
+    tab.round = data.round;     // also told when there is nothing to show, so the Desk does not wait
+    setTimeout(() => tellTabs(), 0);     // the address has changed by then
+    if (data.kind === 'project') {
+        const project = spaces.find(({ room }) => room.roomId === data.id);
+        if (!project) return;
+        if (!project.items.some((room) => room.roomId === now)) {
+            const room = project.items.find((one) => one.roomId === lastRoom.get(data.id)) || project.items.find((one) => one.getMyMembership() === 'join');
+            if (room) goTo(room);
+            else location.hash = '#/home';
+        }
+    } else if (data.kind === 'room') {
+        const room = [...spaces.flatMap(({ items }) => items), ...people, ...other].find((one) => one.roomId === data.id);
+        if (!room) return;
+        if (room.roomId !== now) goTo(room);
+    } else if (data.kind !== 'all') {
+        return;
+    }
+    Object.assign(tab, { kind: data.kind, id: data.kind === 'all' ? '' : data.id });
+    schedule();
 }
 
 const unread = (room) => ({
@@ -243,11 +322,25 @@ function render() {
     if (pane.parentElement !== host) host.insertBefore(pane, host.firstChild);
     const current = currentRoomId(cli);
     const open = openSpaces();
-    const { spaces, people, other } = model(cli);
+    const all = model(cli);
+    const { people, other } = all;
+    // The person went to a room of another project (Element's search): the pane goes along, as the Desk's mark does.
+    if (tab.kind === 'project' && !all.spaces.some(({ room, items }) => room.roomId === tab.id && items.some((item) => item.roomId === current))) {
+        const there = all.spaces.find(({ items }) => items.some((item) => item.roomId === current));
+        if (there) tab.id = there.room.roomId;
+    }
+    // In a project's tab: that project alone, open. It was left meanwhile: everything, until the Desk names another tab.
+    const only = tab.kind === 'project' && all.spaces.find(({ room }) => room.roomId === tab.id);
+    const spaces = only ? [only] : all.spaces;
+    if (only) open.add(tab.id);
+    for (const { room, items } of all.spaces) if (items.some((item) => item.roomId === current)) lastRoom.set(room.roomId, current);
+    document.documentElement.classList.toggle('uf-chat-one-room', tab.kind === 'room' && tab.id === current);
+    tabsChanged();
     const sections = spaces.map(({ room, items }) => group(room.roomId, room.name, items, current, open,
         items.reduce((sum, item) => sum + unread(item).total + (item.getMyMembership() === 'invite' ? 1 : 0), 0)));
-    if (people.length) sections.push(group('people', 'People', people, current, open, people.reduce((s, r) => s + unread(r).total, 0)));
-    if (other.length) sections.push(group('other', 'Other rooms', other, current, open, other.reduce((s, r) => s + unread(r).total, 0)));
+    const loose = !only || PEOPLE_IN_PROJECTS;
+    if (loose && people.length) sections.push(group('people', 'People', people, current, open, people.reduce((s, r) => s + unread(r).total, 0)));
+    if (loose && other.length) sections.push(group('other', 'Other rooms', other, current, open, other.reduce((s, r) => s + unread(r).total, 0)));
     if (!sections.length) sections.push(element('p', { class: 'uf-empty', text: 'You are not in any room yet.' }));
     pane.replaceChildren(searchButton(), ...sections);
     // A space has no page of its own here: opening one shows the home view and its drop-down instead.
@@ -255,6 +348,7 @@ function render() {
     if (shown && shown.isSpaceRoom()) location.hash = '#/home';
 }
 const schedule = () => {
+    tabsChanged();     // not only in render(): while the Desk hides this frame the browser draws nothing, and the icon's number must go on
     if (!queued) {
         queued = true;
         requestAnimationFrame(render);
@@ -371,6 +465,11 @@ function onMessage(event) {
     } else if (data.type === 'open' && typeof data.path === 'string' && /^\/(#\/[^\s\\]*)?$/.test(data.path)) {
         // P198: a link to a room, opened in the running Desk; Element's own address after the #.
         if (data.path.length > 1) window.location.hash = data.path.slice(1);
+    } else if (data.type === 'tabs?') {
+        tabsAsked = true;
+        tellTabs();
+    } else if (data.type === 'tab') {
+        showTab(data);
     } else if (data.type === 'look') {
         wantedLook = { font: data.font, theme: data.theme };
         applyLook();

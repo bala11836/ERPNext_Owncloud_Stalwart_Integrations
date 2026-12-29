@@ -38,6 +38,7 @@ LOOK = '''
 import json, frappe
 frappe.init(site=%r); frappe.connect()
 from erpnext_drive_integrations.custom_hr import administrators, app_settings, ownership
+from frappe.email.email_body import get_footer
 stored = frappe.db.get_singles_dict("Phone App Settings")
 newest = app_settings.newest_record() or {}
 app_settings.check_settings()
@@ -51,7 +52,8 @@ print("LOOK" + json.dumps({
   "complete": frappe.is_setup_complete(), "holders": administrators.holders(),
   "admins": state.get("admins") if isinstance(state, dict) else str(state),
   "roles": {u: frappe.get_all("Has Role", filters={"parent": u, "parenttype": "User"}, pluck="role") for u in frappe.get_all("User", pluck="name")},
-  "errors": frappe.get_all("Error Log", fields=["method", "error"], order_by="creation asc"),
+  "footer": get_footer(None), "advertised": frappe.get_hooks("default_mail_footer"),
+  "errors": frappe.get_all("Error Log", fields=["name", "method", "error"], order_by="creation asc", limit=0),
 }, default=str))
 frappe.db.commit()
 '''
@@ -70,7 +72,23 @@ def in_the_site(code):
     return json.loads(line[4:])
 
 
+KNOWN = set()   # the error log's rows that were looked at
+
+
+def nothing_only_logged(when, now, expected=()):
+    """A step that failed, was logged and passed over looks like a good update from outside: it is a failure here. `expected`: the beginnings of
+    the titles this turn must write."""
+    new = [row for row in now['errors'] if row['name'] not in KNOWN]
+    KNOWN.update(row['name'] for row in now['errors'])
+    wrong = [row for row in new if not str(row['method']).startswith(tuple(expected))]
+    check(f'{when}: no step only wrote an error into the log', not wrong, '\n'.join(f"{row['method']}\n{str(row['error'])[-1500:]}" for row in wrong))
+    for each in expected:
+        check(f'{when}: the log names "{each}"', any(str(row['method']).startswith(each) for row in new), [row['method'] for row in new])
+
+
 def settings_are_well(when, now, stamp=None):
+    check(f'{when}: ERPNext still has its line for the end of a mail', 'ERPNext' in str(now['advertised']), now['advertised'])
+    check(f'{when}: no mail of ours ends with it', 'ERPNext' not in now['footer'] and 'Sent via' not in now['footer'], now['footer'])
     check(f'{when}: the time stamp is in the settings version', now['stamp'] and now['stamp'] == now['official'], (now['stamp'], now['official']))
     check(f'{when}: no security setting counts as written around the page', now['held'] == [], now['held'])
     alarms = [a for a in now['alerts'] or [] if 'outside its page' in json.dumps(a) and str(a.get('status', '')).lower() == 'open']
@@ -127,10 +145,13 @@ def main():
     check('the formats of India are set although no language is chosen', now['number_format'] == '#,##,###.##' and not now['language'],
           (now['number_format'], now['language']))
     settings_are_well('after the install', now)
+    nothing_only_logged('after the install', now)
     stamp = now['stamp']
     print('The first migrate')
     frappe_command('--site', SITE, 'migrate', '--skip-search-index')
-    settings_are_well('after the first migrate', look(), stamp)
+    now = look()
+    settings_are_well('after the first migrate', now, stamp)
+    nothing_only_logged('after the first migrate', now)
 
     print('The setup wizard, over the web')
     web = open('/bench/logs/web.txt', 'w')
@@ -192,7 +213,9 @@ def over_the_web(stamp):
     answer = first.rest('POST', 'User', email=THIRD, first_name='Third', send_welcome_email=0)
     check('the administrator makes an ordinary account', answer.status_code == 200, (answer.status_code, answer.text[-900:]))
     answer = first.rest('PUT', f'User/{FIRST}', first_name='Priya')
-    check('the first user changes their own name', answer.status_code == 200, (answer.status_code, answer.text[-900:]))
+    check('nobody changes their own name', answer.status_code == 403 and 'name_fixed' in answer.text, (answer.status_code, answer.text[-900:]))
+    answer = first.rest('PUT', f'User/{FIRST}', bio='New here')
+    check('the first user changes something else in their own account', answer.status_code == 200, (answer.status_code, answer.text[-900:]))
     now = look()
     # Every new account gets the profile role of the thin clients; it opens nothing of others.
     check('which gives nobody a role', now['holders'] == [FIRST] and 'Phone Report Reader' not in now['roles'][FIRST]
@@ -226,6 +249,10 @@ def over_the_web(stamp):
     import makers
     makers.tried(first, check, in_the_site)
 
+    print('What Guest keeps: a deletion Frappe refuses, a leaving that is taken back, a rename')
+    import guest_boxes
+    guest_boxes.tried(check, in_the_site)
+
     print('More companies, over the web: the first of another country, and a second in India')
     for country, currency, short in (('United Arab Emirates', 'AED', 'EU'), ('South Africa', 'ZAR', 'EZ'), ('Italy', 'EUR', 'EI'), ('India', 'INR', 'E2')):
         answer = first.rest('POST', 'Company', company_name=f'Example {country}', abbr=short, country=country, default_currency=currency,
@@ -233,16 +260,45 @@ def over_the_web(stamp):
         check(f'a company in {country}', answer.status_code == 200, (answer.status_code, answer.text[-1500:]))
 
     records.ticked_before(check, in_the_site)
+    import old_rows
+    old_rows.put(check, in_the_site)
+    KNOWN.update(row['name'] for row in look()['errors'])   # of the work over the web until here
     print('Two more migrates')
     for turn in ('second', 'third'):
         frappe_command('--site', SITE, 'migrate', '--skip-search-index')
         now = look()
         settings_are_well(f'after the {turn} migrate', now, stamp)
+        nothing_only_logged(f'after the {turn} migrate', now, old_rows.LOGGED if turn == 'second' else ())
         check(f'after the {turn} migrate: the same administrator', now['holders'] == [FIRST] == now['admins'], (now['holders'], now['admins']))
         records.gone_after(check, in_the_site)
+        if turn == 'second':
+            old_rows.seen(check, in_the_site)
     print('The error log of the site:')
     for row in now['errors']:
         print('   ', row['method'], '|', str(row['error']).strip().splitlines()[-1][:300] if row['error'] else '')
+
+    print('A failed call with the master password in it: where the password lies afterwards')
+    for name in ('monitor', 'enable_frappe_logger'):
+        frappe_command('--site', SITE, 'set-config', '-p', name, '1')
+    import secrets_in_logs
+    secrets_in_logs.tried(check, FIRST, password)
+
+    print('The owner record, with real connections at the same moment')
+    import owner_record
+    owner_record.tried(check)
+
+    print('Two people decide about one key at the same moment, with real connections')
+    frappe_command('--site', SITE, 'set-config', '-p', 'cloud_test_copy', 'True')   # this site is thrown away after the last step
+    os.environ['CLOUD_DEPLOYMENT_TIER'] = 'test'
+    for part in ('held_by_hr', 'mark_and_lift', 'let_in_again'):
+        done = frappe_command('--site', SITE, 'execute', 'erpnext_drive_integrations.custom_hr.real_database_integration_tests.run',
+                              '--kwargs', json.dumps({'site': SITE, 'only': part}), fine=False)
+        for line in done.stdout.splitlines():
+            print('   ', line)
+        good = done.returncode == 0 and 'REAL_DATABASE_PASS' in done.stdout
+        check(f'the check on the real database: {part}', good, done.returncode)
+        if not good:
+            print(done.stderr[-6000:])
 
 
 if __name__ == '__main__':

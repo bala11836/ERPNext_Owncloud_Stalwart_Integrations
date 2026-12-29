@@ -70,6 +70,7 @@ class Site(OwnerSite):
         for name in ('Ravi', 'Priya', 'MD'):       # their accounts in the business system
             self.world.committed['User'].setdefault(name.lower() + '@x', {'enabled': 1, 'user_type': 'System User', 'email': name.lower() + '@x', 'roles': ['Employee'],
                                                                           'role_profiles': [], 'full_name': name})
+            self.staff(name.lower() + '@x', name)
         self.world.rollback()
         self.setting, self.events, self.page_size, self.log_closed = 'on', [], 100, False
         self.set_up = False
@@ -90,6 +91,10 @@ class Site(OwnerSite):
                       mock.patch.object(fake, 'cache', types.SimpleNamespace(get_value=self.cache.get, set_value=lambda k, v, **_: self.cache.update({k: v})))):
             patch.start()
             self.addCleanup(patch.stop)
+
+    def staff(self, user, name):
+        """HR's record, from which every name in our messages comes (P409)."""
+        self.world.committed['Employee'][f'EMP-{user}'] = {'user_id': user, 'status': 'Active', 'employee_name': name}
 
     def client_call(self, method, path, data=None):
         try:
@@ -170,6 +175,7 @@ class Site(OwnerSite):
     def named(self, user, name):
         self.world.commit()
         self.world.committed['User'][user]['full_name'] = name
+        self.staff(user, name)
         self.world.rollback()
 
     def job(self):
@@ -860,21 +866,21 @@ class WhoItWas(Site):
 
     def test_a_changed_name_of_an_administrator_in_the_business_system(self):
         said = "Somebody changed MD's account in the sign-in service. Did you know about this?"
-        self.named('md@x', 'Priya')
+        self.named('md@x', 'Anita')
         self.changed(1, 3, by=1)
-        self.users[2].name = 'Priya'               # both names at once, by one act that the log has and one that it has not
+        self.users[2].name = 'Anita'               # both names at once, by one act that the log has and one that it has not
         self.assertEqual(sorted(self.texts()), ["Ravi changed MD's account in the sign-in service. Did you know about this?", said])
         self.assertEqual(self.texts(), [])
         self.flow(by=3)
         self.assertEqual(self.texts(), [self.HOW % 'MD'])
         with self.on_server():
             found = [c for c in guard.changes_on_server() if c['kind'] == 'account']
-            self.assertEqual([(c['name'], c['before'], c['after']) for c in found], [('MD', 'MD', 'Priya')] * 2)
+            self.assertEqual([(c['name'], c['before'], c['after']) for c in found], [('MD', 'MD', 'Anita')] * 2)
             self.assertEqual(guard.decide_on_server(json.dumps([c['id'] for c in found]), False)['stays'], [c['id'] for c in found])
             guard.decide_on_server(json.dumps([c['id'] for c in found]), True)
             self.assertEqual([c['kind'] for c in guard.changes_on_server()], ['setup'])
         self.flow(3, by=3, name='second')
-        self.assertEqual(self.texts(), [self.HOW % 'Priya'], 'the owner agreed to the name')
+        self.assertEqual(self.texts(), [self.HOW % 'Anita'], 'the owner agreed to the name')
 
     def test_an_account_made_for_an_administrator_later(self):
         self.account(60, username='night-shift', email='night@x', name='Night')
@@ -885,18 +891,119 @@ class WhoItWas(Site):
         self.job()
         self.world.commit()
         self.world.committed['User']['night@x'] = dict(self.world.committed['User']['ravi@x'], full_name='Meena', email='night@x')
+        self.staff('night@x', 'Meena')
         self.world.rollback()
         self.assertEqual(self.texts(), ["Somebody changed night-shift's account in the sign-in service. Did you know about this?"])
 
     def test_two_accounts_with_one_name_are_told_apart(self):
         self.world.commit()
         self.world.committed['User']['new@x'] = dict(self.world.committed['User']['ravi@x'], full_name='Priya', email='new@x')
+        self.staff('new@x', 'Priya')
         self.world.rollback()
         self.account(60, username='new@x', email='new@x', name='x')
         self.flow(by=60)
         self.assertEqual(self.texts(), [self.HOW % 'new@x'])
         self.flow(3, by=60, name='second')
         self.assertEqual(self.texts(), [self.HOW % 'new@x'])
+
+    def test_two_equal_names_at_the_first_look(self):
+        with self.on_server():
+            guard.stop()
+        self.named('ravi@x', ' priya')                # the same name for whoever reads it
+        self.start()
+        self.flow()
+        self.flow(2, by=2, name='second')
+        self.assertEqual(sorted(self.texts()), [self.HOW % 'priya@x', self.HOW % 'ravi@x'], 'neither is called by it')
+
+    def test_the_owners_yes_to_a_name_that_a_colleague_has(self):
+        self.named('md@x', 'Ravi')
+        self.job()
+        with self.on_server():
+            found = guard.changes_on_server()
+            self.assertEqual([(c['before'], c['after'], c['others']) for c in found], [('MD', 'Ravi', ['Ravi'])])
+            guard.decide_on_server(json.dumps([found[0]['id']]), True)
+        self.assertEqual(self.job()['open'], 0)
+        self.flow(by=3)
+        self.flow(2, by=1, name='second')
+        self.assertEqual(sorted(self.texts()), [self.HOW % 'md@x', self.HOW % 'ravi@x'])
+
+    def test_one_odd_account_does_not_close_the_owners_list(self):
+        self.users[0].groups.append(signin_service.ADMIN_GROUP)
+        with self.on_server():
+            guard.decide_on_server(json.dumps([c['id'] for c in guard.changes_on_server()]), True)
+        self.named('md@x', 'Anita')
+        self.named('ravi@x', 'Meena')
+        name = guard.ownership.full_name
+
+        def odd(user):
+            if user == 'ravi@x':
+                raise ValueError('odd')
+            return name(user)
+        with mock.patch.object(guard.ownership, 'full_name', odd), self.on_server():
+            self.assertEqual([(c['name'], c['after']) for c in guard.changes_on_server()], [('MD', 'Anita')])
+
+    def test_a_name_belongs_to_one_person_or_to_nobody(self):
+        """Full name, sign-in name and address of somebody we know, each taken as full name, sign-in name and address of a new account."""
+        with self.on_server():
+            guard.stop()
+        self.users[1].username, self.users[1].email = 'pk', 'priya@x'
+        self.named('priya@x', 'Priya Kumari')
+        self.start()
+        told, pk = {}, 100
+        for whose, text in (('full', ' priya KUMARI'), ('login', 'PK'), ('address', 'Priya@x')):
+            for taken_as in ('full', 'login', 'address'):
+                with self.subTest(whose=whose, taken_as=taken_as):
+                    pk += 1
+                    mine = f'new{pk}'
+                    self.world.commit()
+                    if taken_as == 'full':
+                        self.world.committed['User'][mine + '@x'] = dict(self.world.committed['User']['ravi@x'], full_name=text, email=mine + '@x')
+                        self.staff(mine + '@x', text)
+                    self.world.rollback()
+                    self.account(pk, username=text if taken_as == 'login' else mine, email=text if taken_as == 'address' else mine + '@x', name='x')
+                    uuid = self.users[-1].uuid
+                    self.users[-1].groups.append(signin_service.ADMIN_GROUP)
+                    label = 'Somebody' if taken_as == 'login' else mine
+                    self.flow(pk, by=pk, name=mine)
+                    said = self.texts()
+                    self.assertIn(self.HOW % label, said)
+                    self.assertIn(f'{label} is now in: administrator. Do you agree?', said)
+                    self.job()
+                    with self.on_server():
+                        rows = [c for c in guard.changes_on_server() if c['person'] == uuid and c['kind'] != 'groups']
+                        self.assertEqual({c['name'] for c in rows}, set() if (whose, taken_as) == ('full', 'full') else {label})
+                        self.assertTrue(all(c['others'] for c in rows), rows)
+                        guard.decide_on_server(json.dumps([c['id'] for c in guard.changes_on_server()]), True)
+                    self.assertEqual(self.job()['open'], 0, 'the yes is kept')
+                    self.flow(pk, by=pk, name=mine + ' again')
+                    self.assertEqual(self.texts(), [self.HOW % label], 'and changes nothing about the name')
+                    # Without the new account everything is as before.
+                    self.users.pop()
+                    state = guard.read()
+                    for part in ('people', 'names'):
+                        state[part].pop(uuid, None)
+                    state['entries'] = {}
+                    guard._keep(state)
+                    self.world.commit()
+                    self.world.committed['User'].pop(mine + '@x', None)
+                    self.world.rollback()
+
+    def test_somebody_whose_every_name_was_taken_is_somebody_too_and_the_owner_sees_who_took_them(self):
+        self.account(60, username='Ravi', email='x@x', name='x')
+        self.account(61, username='other', email='ravi@x', name='x')
+        self.flow(by=1)
+        self.assertIn(self.HOW % 'Ravi', self.texts(), 'nobody takes a name before the owner agreed')
+        with self.on_server():
+            found = [c for c in guard.changes_on_server() if c['kind'] != 'setup']
+            self.assertEqual(sorted((c['kind'], c['after'], c['others']) for c in found), [('email', 'ravi@x', ['Ravi']), ('username', 'Ravi', ['Ravi'])])
+            guard.decide_on_server(json.dumps([c['id'] for c in found]), True)
+        self.flow(2, by=1, name='second')
+        self.assertEqual(self.texts(), [self.HOW % 'Somebody'], 'now three accounts share two names')
+
+    def test_no_live_name_for_an_unknown_actor(self):
+        self.log(1, 'model_updated', 999, '/api/v3/flows/instances/x/', ('flow', 'x', 'x'))
+        self.events[-1]['user']['username'] = 'Priya'      # made and deleted between two looks
+        self.assertEqual(self.texts(), [self.HOW % 'Somebody'])
 
     def test_a_state_from_before_learns_the_names(self):
         state = guard.read()

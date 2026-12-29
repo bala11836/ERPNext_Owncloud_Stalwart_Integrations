@@ -222,6 +222,8 @@ class DevicesPage(unittest.TestCase):
             real = type(server).__call__
 
             def answer(inner, request, timeout=None):
+                if request.full_url.endswith('/version'):    # who it is, asked before the first call
+                    return real(inner, request, timeout)
                 if request.full_url.endswith('auth/register'):
                     inner.nodes['9'] = devices.node(9, NAME, tags=tags)
                     return devices.FakeAnswer({'node': inner.nodes['9']})

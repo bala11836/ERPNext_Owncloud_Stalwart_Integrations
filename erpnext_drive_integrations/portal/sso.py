@@ -24,6 +24,9 @@ LANDING = "https://www.example.com/"
 # A sign-in started from the ERP must be recent, but one passkey prompt is enough:
 # authentik may reuse a login from the last FRESH_WINDOW seconds.
 FRESH_WINDOW = 600
+START = "/api/method/erpnext_drive_integrations.portal.sso.start_signin"
+AGAIN_COOKIE = "cloud_signin_again"      # the sign-in was started once more by itself: not twice within a minute
+BY_NAME_COOKIE = "cloud_signin_by_name"  # an outside reader signed in with this browser; it names nobody
 EVENT = "http://schemas.openid.net/event/backchannel-logout"
 # P284: the ERP's own OAuth authorize (Frappe), the only address `/login` sends straight on to the sign-in service,
 # and only for the phone app's client (portal/native_app.py, `cloud_native_app`).
@@ -92,6 +95,7 @@ def init_state():
                        'auth_time INTEGER', 'amr TEXT', 'login TEXT', 'login_at INTEGER', 'idp TEXT', 'way TEXT', 'gate INTEGER',
                        'client TEXT',      # P347: which of our Windows clients it proved to be (support_help.devices)
                        'kind TEXT',        # the kind of device the browser said it ran on (browser_block.report)
+                       'passkey TEXT', 'asked INTEGER',      # P236: which passkey, and when Guest asked for this sign-in (guest_signin)
                        'signin_name TEXT', 'acting INTEGER'):      # same_person.py; acting: 0, or empty when the claim did not come
             add_column(db, 'sessions', column)
         # P172 (one computer session per person): why a browser was ended (ENDED_BY_NEWER_SIGNIN), so the computer it
@@ -175,6 +179,12 @@ def callback(code, state):
         raise frappe.AuthenticationError("Only Authentik sign-in is permitted")
     redirect_to = consume_oauth_state(state)
     if redirect_to is None:
+        # Frappe keeps a started sign-in for 10 minutes; the passkey page may stand open for hours (P198). Once more from the start, with
+        # the login that was just made at the sign-in service: nothing of this answer is used.
+        if frappe.session.user == "Guest" and not frappe.request.cookies.get(AGAIN_COOKIE):
+            cookie(AGAIN_COOKIE, "1", max_age=60)
+            guest = frappe.cache.get_value(GUEST_KEY + digest(state))
+            redirect(START + "?guest=1" if guest else START)       # Guest was chosen: it stays Guest, and asks for the passkey anew
         raise frappe.AuthenticationError("Your sign-in attempt is invalid or expired")
     flow = get_oauth2_flow("authentik")
     session = flow.get_auth_session(data={"code": code, "redirect_uri": get_redirect_uri("authentik"), "grant_type": "authorization_code"}, decoder=lambda b: json.loads(b.decode()))
@@ -186,15 +196,27 @@ def callback(code, state):
         frappe.cache.delete_value(fresh_key)
         if int(claims.get("auth_time") or 0) < int(requested_at) - FRESH_WINDOW:
             raise frappe.AuthenticationError("Fresh passkey authentication is required. Start sign-in again.")
+    guest_key = GUEST_KEY + digest(state)
+    frappe.flags.cloud_guest_asked = frappe.cache.get_value(guest_key)
+    frappe.cache.delete_value(guest_key)
     provider = get_oauth2_providers()["authentik"]
     response = session.get(provider["api_endpoint"], params=provider.get("api_endpoint_args"), timeout=10)
     response.raise_for_status()
     info = response.json()
     email = str(info.get("email", "")).lower()
-    if not is_approved(claims) or not email or info.get("sub") != claims["sub"]:
+    from . import browser_block, outside_signin, same_person
+    # P409: an outside reader is not approved for the workspace; the token says so in a claim of its own.
+    if not (is_approved(claims) or outside_signin.claimed(claims)) or not email or info.get("sub") != claims["sub"]:
         raise frappe.AuthenticationError("This identity is not approved")
-    from . import same_person
     same_person.refuse_acting(email, claims)       # an administrator acting as this person: nothing of it is stored
+    app = bool(native_app_authorize_target(redirect_to, native_client_id(), frappe.conf.get("host_name")))
+    way = browser_block.way(claims, app)
+    outside_signin.check(email, claims, way)
+    # An outside reader's browser starts at the name the next time.
+    if outside_signin.claimed(claims):
+        cookie(BY_NAME_COOKIE, "1", max_age=90 * 86400)
+    elif frappe.request.cookies.get(BY_NAME_COOKIE):
+        cookie(BY_NAME_COOKIE, "", max_age=0)
     bid = browser_id()
     if bid:
         with registry() as db:
@@ -215,9 +237,6 @@ def callback(code, state):
                 redirect(FINISH)
     ensure_app_user(email, info, claims)
     # P198: in an ordinary browser nobody is let in, when that is switched on.
-    from . import browser_block
-    app = bool(native_app_authorize_target(redirect_to, native_client_id(), frappe.conf.get("host_name")))
-    way = browser_block.way(claims, app)
     if browser_block.refuses(way, email):
         browser_block.hold(email, info, claims, redirect_to)   # the page that asks for the proof; nobody is signed in
     complete_signin(email, info, claims, redirect_to, way, app)
@@ -395,6 +414,8 @@ def on_session_creation(login_manager):
                        (signin_username(claims), None if claims.get(ACTING_CLAIM) is None else 0, *row[:2]))
             db.execute("UPDATE sessions SET kind=? WHERE site=? AND hash=?",
                        (browser_block.kind_here(), *row[:2]))
+            db.execute("UPDATE sessions SET passkey=?, asked=? WHERE site=? AND hash=?",      # the newest columns last
+                       (claim_passkey(claims), frappe.flags.get("cloud_guest_asked"), *row[:2]))
         except sqlite3.OperationalError as error:
             if "no such column" not in str(error).lower():
                 raise
@@ -677,13 +698,22 @@ def note_signed_out_elsewhere():
     frappe.flags.cloud_signed_out_elsewhere = True
 
 
-def signin_page():
-    """P172: the sign-in page an ended computer shows: the business system's own (`/login`), which comes back to
-    the Desk after the sign-in; a thin client keeps its mark through it."""
+def desk_page():
+    """The Desk, where a sign-in comes back to; a thin client keeps its mark, or the Desk takes it for an ordinary PC.
+    `thinclient=0` in the address wins over the cookie and goes on to the Desk, which takes the mark off: so it can be asked for while nobody is
+    signed in."""
+    if frappe.form_dict.get("thinclient") == "0":
+        return "/place_holder?thinclient=0"
     request = getattr(frappe, "request", None)
     cookies = getattr(request, "cookies", None) or {}
     thin = cookies.get(THINCLIENT_COOKIE) == "1" or frappe.form_dict.get("thinclient") == "1"
-    return "/login?" + urlencode({"redirect-to": "/place_holder?thinclient=1" if thin else "/place_holder"})
+    return "/place_holder?thinclient=1" if thin else "/place_holder"
+
+
+def signin_page():
+    """P172: the sign-in page an ended computer shows: the business system's own (`/login`), which comes back to
+    the Desk after the sign-in; a thin client keeps its mark through it."""
+    return "/login?" + urlencode({"redirect-to": desk_page()})
 
 
 ELSEWHERE_HTML = ('<div id="cloud-signed-out-elsewhere" role="status" style="box-sizing:border-box;max-width:440px;'
@@ -798,6 +828,16 @@ def claim_login(claims):
     return "passkey" if (claims or {}).get(LOGIN_CLAIM) == "passkey" else None
 
 
+PASSKEY_CLAIM = "unformat_passkey"
+GUEST_KEY = "cloud:guest-login:"
+
+
+def claim_passkey(claims):
+    """P236: which passkey this sign-in used (a SHA-256 the sign-in service makes), or None."""
+    value = (claims or {}).get(PASSKEY_CLAIM)
+    return value if claim_login(claims) and isinstance(value, str) and re.fullmatch(r"[0-9a-f]{64}", value) else None
+
+
 SESSION_CLAIM = "unformat_session"
 ACTING_CLAIM = "unformat_acting"      # an administrator of the sign-in service acts as this person: true or false (portal/same_person.py)
 
@@ -819,6 +859,26 @@ def passkey_signed_in_at():
     """P198: when this request's live passkey sign-in was made, by the token (epoch seconds), else None."""
     record = current_record() if signed_in_by_passkey() else None
     return record["login_at"] if record and "login_at" in record.keys() else None
+
+
+def guest_signin():
+    """P236: (which passkey, this one sign-in, when) for a live passkey sign-in through the thin clients' gate that was asked for after
+    Guest was chosen and is newer than that, so no login the sign-in service still held; else None."""
+    from .browser_block import THIN
+    if not signed_in_by_passkey():
+        return None
+    record = current_record()
+    keys = record.keys()
+    if not all(name in keys and record[name] for name in ("passkey", "asked", "login_at", "idp", "way")) \
+            or record["way"] != THIN:
+        return None
+    if record["login_at"] < record["asked"]:
+        early = int(record["asked"]) - int(record["login_at"])
+        if early <= 60:      # an older one is a login that was held, as it can happen
+            frappe.log_error(title="P236: Guest keeps nothing: the sign-in service's clock may be behind the ERP's", defer_insert=True,
+                             message=f"The passkey was used {early} s before Guest asked for it, by the two clocks. Compare their time; it can also be a login that was still held.")
+        return None
+    return record["passkey"], digest(f"{record['idp']}:{record['login_at']}"), record["login_at"]
 
 
 def signed_in_by_passkey():
@@ -1184,7 +1244,7 @@ def after_request(response, request):
         response.headers["Clear-Site-Data"] = '"cache", "storage"'
     if enabled() and response.content_type and "text/html" in response.content_type and not response.direct_passthrough:
         html = response.get_data(as_text=True)
-        script = '<script defer src="/assets/erpnext_drive_integrations/session.js?v=20261227-colours"></script>'
+        script = '<script defer src="/assets/erpnext_drive_integrations/session.js?v=20261228-calm"></script>'
         if "</head>" in html and "/assets/erpnext_drive_integrations/session.js" not in html:
             html = html.replace("</head>", script + "</head>", 1)
         # P172: the sign-in page of a computer signed out by a newer sign-in elsewhere shows the agreed line.
@@ -1197,20 +1257,46 @@ def after_request(response, request):
         response.headers["Pragma"] = "no-cache"
 
 
+def signin_way():
+    """What the sign-in page is told in the address (integrations/authentik/signin-page): `anybody`: nobody is signed in here, so
+    anybody's key is taken, also while a login is still held there; `way`: an outside reader's browser goes straight to the page that asks for the name.
+    Neither lets anybody in: both ways have the same guards."""
+    way = {}
+    if frappe.session.user == "Guest":
+        way["anybody"] = "1"
+    if frappe.request.cookies.get(BY_NAME_COOKIE) == "1":
+        way["way"] = "email"
+    return way
+
+
+def with_way(url):
+    parts = urlsplit(url)
+    return urlunsplit((parts.scheme, parts.netloc, parts.path, urlencode({**dict(parse_qsl(parts.query)), **signin_way()}), parts.fragment))
+
+
 @frappe.whitelist(allow_guest=True, methods=["GET"])
-def start_signin():
+def start_signin(guest=None):
     """A deliberate sign-in requires a recent IdP authentication (FRESH_WINDOW).
 
     prompt=login with max_age=0 made authentik ask for the passkey twice (a login
     that took a second was already "too old"); max_age=FRESH_WINDOW asks once.
+
+    guest=1 (P236): the thin client after Guest was chosen. The passkey is asked for also when the sign-in service still holds a
+    login (prompt=login; our own sign-in page asks once, authentik's twice), and the time is kept with this sign-in (`guest_signin`).
     """
-    url = get_oauth2_authorize_url("authentik", "/place_holder")
+    url = get_oauth2_authorize_url("authentik", desk_page())
     parts = urlsplit(url)
     query = dict(parse_qsl(parts.query))
     query.pop("prompt", None)
-    query.update({"max_age": str(FRESH_WINDOW)})
+    query.update({"prompt": "login"} if guest == "1" else {"max_age": str(FRESH_WINDOW)})
+    if guest == "1":
+        query.pop("max_age", None)
+    query.update(signin_way())
     state = query.get("state")
     if not state:
         raise frappe.AuthenticationError("Unable to start secure sign-in")
     frappe.cache.set_value("cloud:fresh-login:" + digest(state), int(time.time()), expires_in_sec=600)
+    if guest == "1":
+        # A day, as long as the passkey page lives: `callback` reads the time only while the sign-in's own ten minutes run, later only that it was Guest.
+        frappe.cache.set_value(GUEST_KEY + digest(state), int(time.time()), expires_in_sec=86400)
     redirect(urlunsplit((parts.scheme, parts.netloc, parts.path, urlencode(query), parts.fragment)))

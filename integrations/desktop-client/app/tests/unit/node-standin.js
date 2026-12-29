@@ -10,7 +10,8 @@ process.stdin.on('data', d => {
       if (process.argv[2] === 'dies') process.exit(3);
       say('x'.repeat(70000)); say('{"t":"new"}'); say({ t: 'ports', proxy: 51234, helper: 51235, calls: 51236 }); say({ t: 'state', state: 'connected' });
       say({ t: 'state', state: 'failed', code: `${Object.keys(line).length} ${line.device_name} ${line.proxy_password.length} ${process.env.GODEBUG || 'clean'} ${process.argv.length}` });
-    } else say({ t: 'state', state: 'lost', code: line.t + ' ' + (line.call_password || '').length });
+    } else if (line.t === 'fault_sign') { if (line.sha256 !== 'silent') say({ t: 'fault_signed', seq: line.seq, machine_key: 'a'.repeat(32), signature: line.sha256 === 'none' ? '' : line.sha256.repeat(2) }); }
+    else say({ t: 'state', state: 'lost', code: line.t + ' ' + (line.call_password || '').length });
   }
 });
 if (process.argv[2] === 'stays') setInterval(() => {}, 1000);

@@ -1,4 +1,5 @@
-"""P180: mail, chat, approvals and tasks on the Desk's top bar."""
+"""P180: what waits, on the Desk's top bar; approvals and tasks are tabs under the logo from 28 December 2026
+(tests/test_desk_home_tabs.py)."""
 import unittest
 from pathlib import Path
 
@@ -9,11 +10,11 @@ SERVER = (ROOT / 'erpnext_drive_integrations/portal/desk.py').read_text(encoding
 
 
 class StatusIcons(unittest.TestCase):
-    def test_four_icons_in_the_top_bar(self):
-        for key in ('mail', 'chat', 'approvals', 'tasks'):
-            self.assertEqual(DESK.count('data-status="%s"' % key), 1)
+    def test_two_icons_in_the_top_bar(self):
+        for key, times in (('mail', 1), ('chat', 1), ('approvals', 0), ('tasks', 0)):
+            self.assertEqual(DESK.count('data-status="%s"' % key), times)
 
-    def test_the_four_stand_at_the_left_instead_of_the_coloured_mail_and_chat(self):
+    def test_they_stand_at_the_left_instead_of_the_coloured_mail_and_chat(self):
         self.assertLess(DESK.index('id="ph-status"'), DESK.index('id="ph-apps"'))
         self.assertIn("{% for app in portal_apps if app.id not in ('mail', 'chat') %}", DESK)
         self.assertIn('wake(id);markStatus(id);', DESK)

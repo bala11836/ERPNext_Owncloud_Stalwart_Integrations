@@ -657,6 +657,7 @@ def _role(user, role, give):
         doc.append('roles', {'role': role})
     else:
         doc.set('roles', [row for row in doc.get('roles') or [] if row.get('role') != role])
+        doc.flags.ignore_links = True   # as in personal_roles.take
     with administrators._authority():
         admin_phone._save_account(doc)
     if give != (role in {row.get('role') for row in doc.get('roles') or []}):
@@ -901,12 +902,12 @@ def installed_choices():
     `head_until_handover`: chosen as a head now, by whoever asks, they would end as one at the handover; enabled accounts only) and `departments` (`name`, which `installed_give` takes, and `label`). Refusals: phone_only, owner_only, admin_paused."""
     from erpnext_drive_integrations.portal.signin_name import PROVIDER
     _user, state = _page()
-    accounts = frappe.get_all('User', filters={'enabled': 1, 'user_type': 'System User'}, fields=['name', 'full_name']) or []
-    works_in = {row['user_id']: row.get('department') for row in frappe.get_all(
-        'Employee', filters={'status': 'Active'}, fields=['user_id', 'department']) or [] if row.get('user_id')}
+    accounts = frappe.get_all('User', filters={'enabled': 1, 'user_type': 'System User'}, fields=['name']) or []
+    staff = {row['user_id']: row for row in frappe.get_all(
+        'Employee', filters={'status': 'Active'}, fields=['user_id', 'department', 'employee_name']) or [] if row.get('user_id')}
     sign_in = {row['parent']: row.get('username') for row in frappe.get_all(
         'User Social Login', filters={'parenttype': 'User', 'provider': PROVIDER}, fields=['parent', 'username']) or []}
-    people = [{'user': row['name'], 'full_name': row.get('full_name') or row['name'], 'department': works_in.get(row['name']) or None,
+    people = [{'user': row['name'], 'full_name': staff.get(row['name'], {}).get('employee_name') or row['name'], 'department': staff.get(row['name'], {}).get('department') or None,
                'sign_in_name': sign_in.get(row['name']) or None} for row in accounts if row['name'] not in administrators.BUILT_IN]
     ending = _would_end([each['user'] for each in people], state)
     for each in people:

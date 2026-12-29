@@ -71,8 +71,8 @@ def install():
             add_permission(doctype, ROLE, 0)  # copies the standard rules first, then adds this role (read only)
         for right in RIGHTS:
             update_permission_property(doctype, ROLE, 0, right, 1, validate=False)
-    from frappe.custom.doctype.custom_field.custom_field import create_custom_fields
-    create_custom_fields({'User Permission': [MARK_FIELD]}, update=True)
+    from erpnext_drive_integrations.migrate_steps import own_fields
+    own_fields({'User Permission': [MARK_FIELD]})
     sync()
 
 
@@ -162,7 +162,7 @@ def _log(user, what):
     """One Activity Log line per grant or removal: the user ID only."""
     frappe.get_doc({'doctype': 'Activity Log', 'subject': f'approver role {what}: {user}'[:140],
                     'content': f'The role {ROLE} {what} for {user} (approver on record).', 'operation': '',
-                    'status': 'Success', 'user': user}).insert(ignore_permissions=True)
+                    'status': 'Success', 'user': user if frappe.db.exists('User', user) else None}).insert(ignore_permissions=True)
 
 
 def changed(doc, method=None):

@@ -289,7 +289,11 @@ def remove_old_shares():
         if row.allocated_to and not may_see(employee, row.allocated_to):
             # Frappe's own removal: the ToDo is cancelled and the record's list of assignees updated
             from frappe.desk.form.assign_to import _remove
-            _remove(row.reference_type, row.reference_name, row.allocated_to, ignore_permissions=True)
+            try:
+                _remove(row.reference_type, row.reference_name, row.allocated_to, ignore_permissions=True)
+            except frappe.LinkValidationError:   # the record or a person in it is gone: Frappe saves it no more, so it is closed directly
+                frappe.db.set_value('ToDo', row.name, 'status', 'Cancelled', update_modified=False)
+                frappe.get_doc('ToDo', row.name).update_in_reference()
             assignments += 1
     return {'shares': shares, 'assignments': assignments}
 

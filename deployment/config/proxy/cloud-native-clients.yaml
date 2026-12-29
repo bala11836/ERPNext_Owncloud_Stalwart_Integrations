@@ -186,6 +186,18 @@ http:
       middlewares:
       - cloud-native-clean-headers
       tls: {}
+    # P198: a thin client's or Windows client's report of a fault, also when nobody can sign in. POST only, this exact path only; the call
+    # checks the PC's signature or ticket itself and answers nothing but a code (fault_logs/api.py).
+    cloud-native-pc-fault:
+      rule: Host(`erp.example.com`) && Path(`/api/method/erpnext_drive_integrations.fault_logs.api.report`) && Method(`POST`)
+      entryPoints:
+      - https
+      priority: 335
+      service: public-erp@file
+      middlewares:
+      - cloud-native-pc-fault-size
+      - cloud-native-clean-headers
+      tls: {}
     # P182: our own link page, opened by a recipient without a sign-in. The page is static (the link's secret is
     # in the fragment, never sent in a request line); its three calls are POST, these exact paths, and check the
     # secret themselves (file_links/public.py). Nothing else of the site passes.
@@ -366,6 +378,9 @@ http:
       ipAllowList:
         sourceRange:
         - 127.0.0.1/32
+    cloud-native-pc-fault-size:
+      buffering:
+        maxRequestBodyBytes: 81920
     cloud-native-report-upload-size:
       buffering:
         maxRequestBodyBytes: 3145728

@@ -457,6 +457,7 @@ erpnext_drive_integrations.admin_record.api.copy
 erpnext_drive_integrations.admin_record.api.report
 erpnext_drive_integrations.cameras.api.authorize_stream
 erpnext_drive_integrations.cameras.api.day
+erpnext_drive_integrations.chat_rooms.desk_tabs.get
 erpnext_drive_integrations.custom_hr.api.admin_blocked_tablets
 erpnext_drive_integrations.custom_hr.api.admin_face_phones
 erpnext_drive_integrations.custom_hr.api.admin_request_trace
@@ -493,6 +494,7 @@ erpnext_drive_integrations.custom_hr.api.my_attendance
 erpnext_drive_integrations.custom_hr.api.my_leave
 erpnext_drive_integrations.custom_hr.api.my_records
 erpnext_drive_integrations.custom_hr.api.my_sessions
+erpnext_drive_integrations.custom_hr.api.person_block_state
 erpnext_drive_integrations.custom_hr.api.phone_heartbeat
 erpnext_drive_integrations.custom_hr.api.phone_pending
 erpnext_drive_integrations.custom_hr.api.phone_request_status
@@ -516,6 +518,7 @@ erpnext_drive_integrations.custom_hr.face_api.face_sync
 erpnext_drive_integrations.custom_hr.face_api.own_face
 erpnext_drive_integrations.custom_hr.full_rights_api.mine
 erpnext_drive_integrations.custom_hr.full_rights_api.owner_full_rights_list
+erpnext_drive_integrations.custom_hr.full_rights_api.space
 erpnext_drive_integrations.custom_hr.full_rights_api.waiting
 erpnext_drive_integrations.custom_hr.installed.installed_choices
 erpnext_drive_integrations.custom_hr.installed.installed_list
@@ -570,6 +573,8 @@ erpnext_drive_integrations.onboarding.respond.rule_status
 erpnext_drive_integrations.onboarding.schedule.get_schedule
 erpnext_drive_integrations.onboarding.vendor.lookup_gstin
 erpnext_drive_integrations.onboarding.vendor.lookup_ifsc
+erpnext_drive_integrations.outside_access.api.accounts
+erpnext_drive_integrations.outside_access.api.cases
 erpnext_drive_integrations.phone_app.api.admin_number_check_receivers
 erpnext_drive_integrations.phone_app.api.app_home
 erpnext_drive_integrations.phone_app.api.cockpit_cards
@@ -640,6 +645,8 @@ erpnext_drive_integrations.thinclient_sessions.api.sessions
 erpnext_drive_integrations.thinclient_sessions.api.ticket
 erpnext_drive_integrations.thinclient_sessions.api.totals
 erpnext_drive_integrations.thinclient_sessions.desktop_client_api.settings
+erpnext_drive_integrations.thinclient_sessions.guest_box.boxes
+erpnext_drive_integrations.thinclient_sessions.guest_box.kept
 erpnext_drive_integrations.thinclient_sessions.localsend_api.check_statement
 erpnext_drive_integrations.thinclient_sessions.localsend_api.peer_statement
 erpnext_drive_integrations.thinclient_sessions.localsend_api.transfers
@@ -1141,7 +1148,6 @@ DocType:check_pending_migration
 Document Naming Settings:get_current
 Document Naming Settings:get_options
 Document Naming Settings:get_transactions_and_prefixes
-Document Naming Settings:preview_series
 Email Account:get_domain_values
 Email Group:preview_welcome_url
 Employee Benefit Claim:get_benefit_details

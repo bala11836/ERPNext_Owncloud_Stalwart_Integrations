@@ -32,11 +32,14 @@ PAGES = {
     "desk": "<title>Desk</title><button id=ph-home onclick='got.push(\"home\")'>h</button><button id=do style='position:fixed;left:200px;top:20px;width:200px;height:40px'>do</button>"
             "<iframe src=https://app.example.com/frame style='position:fixed;left:20px;top:200px;width:400px;height:200px'></iframe>"
             "<script>window.files = {}; const note = (n) => async (v) => { let w = v === undefined ? null : v; if (w && w.blob) { const { blob, ...rest } = w; files[w.name] = blob; w = { ...rest, size: blob.size, text: (await blob.slice(0, 40).text()) }; } got.push([n, w]); };"
-            "for (const n of ['helper','open','visible','update','key','open-link','download']) window.desktopClient && desktopClient.on(n, note(n)); if (window.desktopClient) { desktopClient.web.on('web', note('web')); desktopClient.support.on('support', note('support')); }</script>",
+            "for (const n of ['helper','open','visible','update','key','open-link','download']) window.desktopClient && desktopClient.on(n, note(n)); if (window.desktopClient) { desktopClient.web.on('web', note('web')); desktopClient.support.on('support', note('support')); if (desktopClient.rights) desktopClient.rights.on('rights', note('rights')); }</script>",
     # Outside websites.
     "bank": "<title>Bank</title><button id=do style='position:fixed;left:200px;top:20px;width:200px;height:40px'>do</button><input id=file type=file style='position:fixed;left:200px;top:80px;width:200px;height:40px'>",
     "pay": "<title>Pay</title><p>pay<input id=file type=file style='position:fixed;left:200px;top:80px;width:200px;height:40px'>",
     "alone": "<title>Pay</title><p>a sign-in that wants no opener",
+    "passkey": "<title>Sign in</title><p>a page of the sign-in service",
+    "flows/-/default/authentication/": "<title>Sign in</title><p>a page of the sign-in service<button id=do style='position:fixed;left:200px;top:20px;width:200px;height:40px'>do</button>"
+                                       "<input id=file type=file style='position:fixed;left:200px;top:80px;width:200px;height:40px'>",
     "frame": "<title>f</title><button>in the frame</button>",
     "page": "<title>Other page</title><p>page",
     # a stand-in for the search page: its form, and a result that leads over its own redirect
@@ -100,6 +103,7 @@ class Sites:
         self.opened = []      # the Cookie header of each time the Desk's page was asked for
         self.user = "one"      # who is signed in, as the ERP's own cookie says
         self.slow = False      # the Desk has a frame that takes 15 seconds, so its page does not finish before
+        self.real = None      # the Desk's own page, its applications' page and the server's answers, in place of the small one
         self.signs_in = False      # the Desk's address leads to the sign-in
         sites = self
 
@@ -117,6 +121,22 @@ class Sites:
                 self.end_headers()
                 self.wfile.write(body)
 
+            def real(self, url):
+                host = self.headers.get("Host", "").split(":")[0]
+                if host not in ("desk.example.com", "app.example.com") or url.path.endswith("desktop_client_api.settings"):
+                    return False
+                if url.path == "/app":
+                    self.give(200, sites.real["page"].replace("<head>", "<head>" + AGENT % "desk", 1).encode(), Set_Cookie=[f"user_id={sites.user}; Path=/", f"sid={sites.sid(self.headers.get('Cookie') or '')}; Path=/; Max-Age=9999; HttpOnly"])
+                elif url.path.startswith("/api/"):
+                    self.give(200, json.dumps({"message": next((v for k, v in sites.real["says"].items() if url.path.endswith(k)), {"items": []})}).encode(), "application/json")
+                elif url.path.endswith("inbox.js"):
+                    self.give(200, sites.real["inbox"].encode(), "text/javascript; charset=utf-8")
+                elif url.path.startswith("/assets/") or url.path.endswith(".svg"):
+                    self.give(404)
+                else:
+                    self.give(200, sites.real["app"].encode())
+                return True
+
             def do_GET(self):
                 sites.cookies.setdefault(self.headers.get("Host", "").split(":")[0], set()).add(self.headers.get("Cookie") or "")
                 url = urllib.parse.urlsplit(self.path)
@@ -133,6 +153,8 @@ class Sites:
                         self.give(204)
                 elif url.path == "/app" and sites.signs_in:
                     self.give(302, Location="/login")
+                elif sites.real and self.real(url):
+                    pass
                 elif url.path == "/received-file":      # a file somebody sent: here, in the archive, or ended
                     if ask["id"].startswith("archived"):
                         self.give(200, b"<!doctype html><title>r</title><p>In the archive")
@@ -160,6 +182,8 @@ class Sites:
                     self.give(200, b"late", "text/plain", Set_Cookie=f"{ask['name']}={ask['value']}; Path=/; Max-Age=9999; HttpOnly")
                 elif url.path == "/dist/h.1.css":
                     self.give(200, b"body{background:rgb(1,2,3)}", "text/css")
+                elif url.path.endswith("portal.sso.start_signin"):      # "Sign in" on a page of ours
+                    self.give(302, Location="https://sso.example.com/signin")
                 elif url.path == "/away":
                     self.give(302, Location="https://other.example.com/")
                 elif url.path.endswith("-slow.csv"):      # 16 seconds long
@@ -192,6 +216,8 @@ class Sites:
                 if self.path == "/html/":
                     sites.posted.append(body)
                     self.give(200, ("<!doctype html>" + AGENT % "html/" + PAGES["html/"]).encode())
+                    return
+                if self.path != "/said" and sites.real and self.real(urllib.parse.urlsplit(self.path)):
                     return
                 if self.path != "/said":
                     sites.posted.append(body)

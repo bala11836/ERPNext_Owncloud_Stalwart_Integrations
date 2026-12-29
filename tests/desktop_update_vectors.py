@@ -166,7 +166,7 @@ def made():
     for name, more in {
             'another call': dict(document={'method': 'erpnext_drive_integrations.custom_hr.api.leave_decide'}),
             'another settings page': dict(page='app'), 'the key of the phones': dict(key_='phones'),
-            'not started on a computer': dict(computer_request=None), 'another request ID': dict(request_id='r-2'),
+            'not started on a computer': dict(computer_request=None), 'another request ID': dict(request_id='r-2'), 'the request of the computer as a number': dict(computer_request=5),
             'body_sha256 of another body': dict(document={'body_sha256': '0' * 64}), 'no user': dict(document={'user': ''}), "another phone's mark": dict(document={'user': rules.key_mark({'spki': B.spki})}),
             'the text and a line more': dict(value=text_of(offer()) + '\nmore')}.items():
         if 'key_' in more:
@@ -174,19 +174,28 @@ def made():
         else:
             case(name, 'approval_other', file(**more))
 
-    body, document = unpack(approve(A, offer()))
+    good_one = approve(A, offer())
+    body, document = unpack(good_one)
 
     def resigned(new):
         return signed_bytes(A, new, document.replace(rules.digest(body).encode(), rules.digest(new).encode()))
     for name, approval in {
             'a name twice in the request': resigned(b'{"page":"app",' + body[1:]), 'bytes behind the request': resigned(body + b' '),
-            'an object inside the request': resigned(body[:-1] + b',"x":{}}'), 'broken UTF-8 in the request': resigned(body.replace('ö'.encode(), b'\xff')),
+            'an object inside the request': resigned(body[:-1] + b',"x":{}}'), 'a list inside the request': resigned(body[:-1] + b',"x":[]}'),
+            'a list inside the signed document': signed_bytes(A, body, document[:-1] + b',"x":[1]}'),
+            'a word that is no JSON in the signed document': signed_bytes(A, body, document[:-1] + b',"x":NaN}'),
+            'a line break in the signature': dict(good_one, signature=good_one['signature'][:8] + '\n' + good_one['signature'][8:]), 'broken UTF-8 in the request': resigned(body.replace('ö'.encode(), b'\xff')),
             'a name twice in the signed document': signed_bytes(A, body, b'{"method":"x",' + document[1:]),
             'a signing time without a zone': approve(A, offer(), document={'signed_at': '2027-01-10T12:00:00'}),
+            'a signing time with a space for the T': approve(A, offer(), document={'signed_at': '2027-01-10 17:30:00+05:30'}),
+            'a signing time whose zone has no colon': approve(A, offer(), document={'signed_at': '2027-01-10T17:30:00+0530'}),
             'a request over 32 KiB': approve(A, offer(), reason='x' * 33000),
             'body is no base64': dict(approve(A, offer()), body='*')}.items():
         case(name, 'approval_damaged', file(approval=approval))
     case('the phone says its clock is over a day wrong', 'approval_clock', file(document={'clock_offset_s': 86401}))
+    for name, value in {'the clock difference as an empty text': '', 'the clock difference as false': False}.items():
+        case(name, 'approval_clock', file(document={'clock_offset_s': value}))
+    case('good: no clock difference known', 'ok', file(document={'clock_offset_s': None}))
     case('the clock difference as text', 'approval_clock', file(document={'clock_offset_s': '2'}))
 
     case('a step of the chain is missing', 'chain_broken', file(phone=B, chain=[link(ONLY_B, A)]))
@@ -196,6 +205,9 @@ def made():
             'a key that is none': dict(admin='AAAA')}.items():
         changed = dict(BOTH, **change)
         case(name, 'chain_broken', file(chain=[link(changed, A, value='x' if name == 'a key that is none' else text_of(changed))]))
+    signed = datetime.datetime.fromtimestamp(BOTH['serial'], datetime.timezone.utc) - DAY - 2 * HOUR / 3600      # the phone says 2 seconds more
+    case('phones whose serial is 24 hours after the approval', 'ok', file(chain=[link(BOTH, A, at=signed)]), phones=BOTH)
+    case('phones whose serial is a second later than that', 'list_invalid', file(chain=[link(BOTH, A, at=signed - HOUR / 3600)]))
     case('a space in a list of phones', 'chain_broken', file(chain=[link(BOTH, A, raw=rules.written(BOTH) + b' ')]))
     with_thief = rules.phones_list('stand-in', SERIAL - 3600, A.spki, STRANGE.spki, before=FIRST)
     by_b = rules.phones_list('stand-in', SERIAL - 1800, A.spki, B.spki, STRANGE.spki, BOTH)
@@ -215,6 +227,43 @@ def made():
     case("the new phone's own list, before it counts here", 'list_not_yet', file(phone=FRESH, chain=[*start, new, follows]), phones=ALL)
     case("the same, approved by the administrator of before", 'ok', file(phone=B, chain=[*start, new, follows]), phones=ALL)
     case("the new phone's own list, once it counts here", 'ok', file(phone=FRESH, chain=[*start, new, follows]), phones=gone_on, waited=day_s, **known)
+    hasty = link(gone_on, FRESH, at=NOW - DAY)      # two minutes after the two signed, a day before it counts
+    case("the new phone's own list, signed before it counted and read after", 'chain_broken', file(phone=FRESH, chain=[*start, new, hasty]), phones=NEW, waited=day_s, **known)
+    second = rules.phones_list('stand-in', SERIAL - 60, STRANGE.spki, B.spki, C.spki, NEW)
+    case('a second new phone, signed by the two before the first one counted', 'chain_broken', file(phone=B, chain=[*start, new, new_owner(second, at=NOW - 3 * minute)]),
+         phones=NEW, waited=day_s, **known)
+    case('a second new phone, signed by the two once the first one counted', 'ok', file(phone=B, chain=[*start, new, new_owner(second, at=NOW - minute)]),
+         phones=NEW, waited=day_s, **known)
+    # A reader that has the new phone's list without its time (from a setup file) learns the time from the file.
+    early, tomorrow = new_owner(second, at=NOW - 3 * minute), NOW + DAY
+    held = dict(known=NEW, recovery=early, waited=day_s, now=tomorrow)
+    case('a second new phone that the reader holds, signed before the first one counted', 'chain_broken', file(phone=STRANGE, chain=[*start, new, early]), **held)
+    case('the same, in a file without that step', 'ok', file(phone=FRESH, chain=[*start, new]), **held)
+    held['recovery'] = new_owner(second, at=NOW - 3 * minute, stop=stop(FRESH, second))
+    case('the same, and the reader holds its stop too', 'chain_broken', file(phone=FRESH, chain=[*start, new, held['recovery']]), **held)
+    later = rules.phones_list('stand-in', SERIAL - 30, FRESH.spki, B.spki, C.spki, gone_on)
+    case('the reader knows a later list of the new phone, and one more signed before it counted', 'chain_broken',
+         file(phone=FRESH, chain=[*start, new, follows, link(later, FRESH, at=NOW - DAY)]), known=gone_on)
+    case('the same, signed once it counted', 'ok', file(phone=FRESH, chain=[*start, new, follows, link(later, FRESH, at=NOW - minute)]), known=gone_on, phones=later)
+    handed = rules.phones_list('stand-in', SERIAL - 60, STRANGE.spki, B.spki, C.spki, NEW)
+    by_him = rules.phones_list('stand-in', SERIAL - 30, STRANGE.spki, FRESH.spki, C.spki, handed)
+    case('the new phone passed the ownership on: whoever got it so always counted', 'ok',
+         file(phone=STRANGE, chain=[*start, new, link(handed, FRESH, at=NOW - minute), link(by_him, STRANGE, at=NOW - DAY)]), known=handed, phones=by_him)
+    case("the new phone's step is dated a month ahead: it teaches no time", 'ok',
+         file(phone=FRESH, chain=[*start, new_owner(at=NOW + 30 * DAY), follows]), known=NEW, phones=gone_on)
+    # The two sign a replacement over a list that the owner's phone had brought: it changes nothing, so it teaches no time either.
+    case('the two sign over the list that is known already, brought by the phone before', 'ok',
+         file(phone=STRANGE, chain=[*start, new, link(handed, FRESH, at=NOW - minute), new_owner(handed, at=NOW - minute), link(by_him, STRANGE, at=NOW - DAY)]),
+         known=handed, phones=by_him)
+    # Known limit: with that step first, or alone, the file says that the two brought the phone. No reader can tell; a newer setup file helps.
+    two, his = new_owner(handed, at=NOW - minute), link(by_him, STRANGE, at=NOW - DAY)
+    case('the same with the step of the two first: a file alone cannot tell', 'chain_broken',
+         file(phone=STRANGE, chain=[*start, new, two, link(handed, FRESH, at=NOW - minute), his]), known=handed)
+    case('the same with the step of the two alone: a file alone cannot tell', 'chain_broken',
+         file(phone=STRANGE, chain=[*start, new, two, his]), known=handed)
+    last = rules.phones_list('stand-in', SERIAL - 10, FRESH.spki, STRANGE.spki, C.spki, later)
+    case('the two sign over a list of the same owner in the place of the owner', 'ok',
+         file(phone=FRESH, chain=[*start, new, follows, new_owner(later, at=NOW - minute), link(last, FRESH, at=NOW - minute / 2)]), known=later, phones=last)
     alone = dict(rules.phones_list('stand-in', SERIAL - 1800, A.spki), prev=rules.digest(rules.written(BOTH)))     # the server makes none
     alone = {name: alone[name] for name in ('v', 'product', 'channel', 'serial', 'prev', 'owner')}
     case('a list without an administrator after one with', 'chain_broken', file(chain=[link(BOTH, A), link(alone, A)]), phones=BOTH)

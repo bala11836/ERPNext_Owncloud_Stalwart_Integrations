@@ -13,8 +13,9 @@ const cleanEnv = () => Object.fromEntries(Object.entries(process.env).filter(([k
 // data\app.log, 1 MB and the one before it. Never a secret, a host, a path or a person: the callers use fixed words.
 class Log {
   static MOST = 1 << 20;
-  constructor(folder) { this.file = path.join(folder, 'app.log'); }
+  constructor(folder, heard = () => {}) { this.file = path.join(folder, 'app.log'); this.heard = heard; }
   write(text) {
+    this.heard(text);
     const two = n => String(n).padStart(2, '0'), d = new Date();
     const line = `${d.getFullYear()}-${two(d.getMonth() + 1)}-${two(d.getDate())} ${two(d.getHours())}:${two(d.getMinutes())}:${two(d.getSeconds())} ${String(text).replace(/[\0-\x1F\x7F]/g, ' ').slice(0, 500)}\r\n`;
     try {
@@ -24,6 +25,10 @@ class Log {
   }
 }
 
+// The end of a long file as text, '' without one.
+function lastOf(file, most) {
+  try { const f = fs.openSync(file, 'r'); try { const { size } = fs.fstatSync(f), b = Buffer.alloc(Math.min(size, most)); return b.toString('utf8', 0, fs.readSync(f, b, 0, b.length, size - b.length)); } finally { fs.closeSync(f); } } catch { return ''; }
+}
 // A small file as text, or null: missing, or longer than it can rightly be.
 function readWhole(file, most) {
   try { if (fs.statSync(file).size > most) return null; return fs.readFileSync(file, 'utf8'); } catch { return null; }
@@ -88,4 +93,10 @@ function clearLeft(data, log = () => {}) {
   return fs.existsSync(kept);
 }
 
-module.exports = { markOut, markIn, marked, clearLeft, up, cleanEnv, Log, readWhole, writeWhole, emptyFolder, runQuietly, bluetooth, lock, today };
+// Whether a process of ours still runs; signal 0 only asks.
+function alive(pid) {
+  if (!(pid > 0)) return false;
+  try { process.kill(pid, 0); return true; } catch (e) { return e.code !== 'ESRCH'; }
+}
+
+module.exports = { alive, markOut, markIn, marked, clearLeft, up, cleanEnv, Log, lastOf, readWhole, writeWhole, emptyFolder, runQuietly, bluetooth, lock, today };

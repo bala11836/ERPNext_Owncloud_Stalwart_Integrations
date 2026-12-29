@@ -193,9 +193,10 @@ class Installed(OwnerSite):
         self.done(A, installed.give, HR, 'hr_head')
         self.make_owner()
         users = self.world.committed['User']
-        for user, field, value in ((HR, 'full_name', 'Somebody Else'), (B, 'enabled', 0), (B, 'enabled', 1)):
+        staff = self.world.committed['Employee']
+        for row, field, value in ((staff[f'EMP-{HR}'], 'employee_name', 'Somebody Else'), (users[B], 'enabled', 0), (users[B], 'enabled', 1)):
             seen = self.done(OWNER, installed.installed_list)['mark']
-            users[user][field] = value
+            row[field] = value
             self.act(OWNER)
             self.assertEqual(self.code(installed.confirm, seen), 'request_too_old', field)
         seen = self.done(OWNER, installed.installed_list)['mark']
@@ -352,7 +353,8 @@ class Installed(OwnerSite):
         self.assertIn('HR Manager', self.roles(A))
 
     def test_the_same_name_alone_is_only_shown(self):
-        self.world.committed['User'][HR]['full_name'] = 'Anna'
+        for user in (HR, A):
+            self.world.committed['Employee'][f'EMP-{user}']['employee_name'] = 'Anna'
         self.done(A, installed.give, HR, 'hr_head')
         found = {r['user']: r['same_name'] for r in self.done(A, installed.installed_list)['items']}
         self.assertEqual((found[HR], found[A], found[B]), (True, True, False))
@@ -728,7 +730,7 @@ class Installed(OwnerSite):
             return self.done(user, installed.chooses_heads, user)
         found = self.done(A, installed.installed_choices)
         self.assertEqual({p['user'] for p in found['people']}, {A, B, C, OWNER, PERSON, HR})
-        self.assertIn({'user': HR, 'full_name': 'Hr', 'department': 'Stores - X', 'sign_in_name': 'hina', 'head_until_handover': False}, found['people'])
+        self.assertIn({'user': HR, 'full_name': HR, 'department': 'Stores - X', 'sign_in_name': 'hina', 'head_until_handover': False}, found['people'])
         self.assertEqual(found['departments'], [{'name': 'Stores - X', 'label': 'Stores'}])
         self.assertEqual((shown(A), shown(OWNER), shown(HR)), (True, False, False))
         self.make_owner()
@@ -952,7 +954,7 @@ class Installed(OwnerSite):
         self.make_owner()
         self.done(OWNER, installed.confirm, self.done(OWNER, installed.installed_list)['mark'])
         yesterday, mails = str(gates.NOW[0].date() - datetime.timedelta(days=1)), []
-        self.world.committed['User'][B]['full_name'] = '  Bina\n "The Boss"  ' + 'x' * 80
+        self.world.committed['Employee'][f'EMP-{B}']['employee_name'] = '  Bina\n "The Boss"  ' + 'x' * 80
         name = ("Bina 'The Boss' " + 'x' * 80)[:59] + '\u2026'
         with mock.patch.object(fake, 'sendmail', side_effect=lambda recipients, subject, **_: mails.append((recipients[0], subject)), create=True):
             self.world.committed['User'][OWNER]['enabled'] = 0

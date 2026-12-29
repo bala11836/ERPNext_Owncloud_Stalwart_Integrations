@@ -9,8 +9,10 @@ const core = require('./core.js');
 const colours = require('./colours.js');
 const { isFileAnswer } = require('./web.js');
 const { Files, again } = require('./files.js');
+const { Hangs, processes, stands } = require('./faults.js');
 const { Node } = require('./node.js');
 const { Outside } = require('./outside.js');
+const { Rights } = require('./rights.js');
 const win = require('./win.js');
 
 const CLEARS = 10000;      // the engine's time for all of a wipe
@@ -18,7 +20,10 @@ const SLOW = 3000;      // a part that ends later than this is named in the log
 const COPIES = '/api/method/erpnext_drive_integrations.thinclient_sessions.desktop_client_api.settings', COPIES_AGAIN = 10;      // minutes
 const LEAVES = 2000, UNLOADS = 800;      // a page's time to give way before a wipe; the engine ends what is left of it 500 ms after the next one is there
 const SETTLED = 3000;      // milliseconds a page of a sign-out or a sign-in has been there: nothing of the sign-out is on its way any more
-const STRIP = 22, BAR = 44, FIND = 340, NOTE_SECONDS = 20, MINUTE = 60000, CLICK = 5000;
+const BAR = 44, FIND = 340, NOTE_SECONDS = 20, MINUTE = 60000, CLICK = 5000;
+const OVER_SLOW = 2000;      // milliseconds the Desk's page has to answer while it lies above a website
+const BYE = 3000;      // milliseconds the Desk has to end full rights when the program ends
+const IN_CALL = 3500;      // a page of Chat's says each second that a call runs
 const { up } = win;
 const lives = view => !!view && !!view.webContents && !view.webContents.isDestroyed();      // a closed view has none
 
@@ -30,9 +35,16 @@ class App {
     this.config = start.config || { name: '', product: '', sites: [], hostNames: [], hosts: [], deskOrigin: '', desk: '', sign_in_site: '', chat_site: '', call_server: '', hasNode: false, offline_hours: 12 };
     this.data = path.join(this.root, 'data');
     this.drop = path.join(this.data, 'drop');
-    this.logger = new win.Log(this.data);
+    this.logger = new win.Log(this.data, t => this.faults.line(t));
+    this.faults.sign = sha => (this.node ? this.node.signFault(sha) : Promise.resolve(null));
+    this.faults.mode = () => (this.holds && !this.due ? 'work' : 'none');
     this.proxy = new core.ProxyRule(this.config.hostNames);
     this.hold = new core.KeyHold();
+    this.switching = new core.Switching();
+    this.escapes = new core.EscapeTwice();
+    this.over = null;      // while the Desk lies above an outside website: {asked: when its page was asked whether it still answers}
+    this.later = [];      // words for the Desk that wait until it has the keyboard, in their order
+    this.callAt = this.yesAt = -Infinity;      // when a page last said a call runs; when the person last said that unsaved work may go
     this.requests = new core.FileRequests();
     this.question = new core.SupportQuestion();
     this.notices = new core.Notices();
@@ -51,6 +63,8 @@ class App {
     this.covers = { seq: 0, desk: null, place: '', waiting: new Map() };
     this.deskTop = 0;
     this.watch = new core.DeskWatch();
+    this.hangs = new Hangs({ pages: () => this.pagesInFront(), boxed: () => !this.window.isEnabled(), box: open => this.boxOpen(open), hung: part => { this.log('page: slow to answer'); this.faults.slow(part); },
+      ended: part => { this.log('page: ended by itself, one of its frames'); this.faults.gone(part, ''); }, back: () => this.log('page: answers again'), waits: part => this.faults.happened('box_waits', part) });
     this.block = new core.CopyBlock();
     this.blocked = true;      // no program may copy our window from the screen; see copies()
     this.copiesAt = Infinity;
@@ -80,6 +94,36 @@ class App {
     this.veiled = false;      // the Desk's page may be the one of somebody who has left
   }
   log(text) { this.logger.write(text); }
+  // Which part of ours a page is, for a fault report; '' for one that we end ourselves.
+  partOf(wc) {
+    const view = v => !!v && v.webContents === wc;
+    if (view(this.desk)) return this.empties ? '' : this.state.signIn ? 'sign_in' : 'desk';
+    if (this.rights && view(this.rights.view)) return 'rights';
+    return Object.values(this.slots).some(s => view(s.view)) ? 'program' : 'browser';
+  }
+
+  // The pages in front, for the question whether they still answer: one for each process of their frames.
+  pagesInFront() {
+    const w = this.window;
+    if (!w.isVisible() || w.isMinimized()) return [];
+    const site = this.siteShown && this.deskInFront() && this.outside ? this.rights.front || this.outside.front : null, all = [];
+    for (const view of [this.veiled ? null : this.desk, site]) {
+      if (!lives(view) || view.webContents.isCrashed()) continue;
+      const wc = view.webContents, part = this.partOf(wc), frames = () => { try { return wc.mainFrame.framesInSubtree; } catch { return []; } };      // the page itself may go meanwhile
+      if (!part) continue;
+      for (const p of processes(frames(), { part, chat: this.config.chat_site, alive: win.alive })) {
+        all.push({ key: `${wc.id} ${p.id}`, part: p.part, ask: () => p.frames[0].executeJavaScript('0'),
+          // The engine tells us of the end of a page's own process only (render-process-gone), not of a frame's.
+          ended: () => !p.main && !win.alive(p.pid) && lives(view) && !wc.isCrashed() && stands(frames(), p.frames, win.alive) });
+      }
+    }
+    return all;
+  }
+  // Windows tells our window of a click that it does not get because a box is open (WM_SETCURSOR with HTERROR and the button). Heard only while one is.
+  boxOpen(open) {
+    if (!open) { this.window.unhookWindowMessage(0x20); return; }
+    this.window.hookWindowMessage(0x20, (w, l) => { if (l.readInt16LE(0) === -2 && [0x201, 0x204, 0x207].includes(l.readUInt16LE(2))) this.hangs.clicked(up()); });
+  }
 
   // ---- the window ----------------------------------------------------------------------------------------------------
 
@@ -98,7 +142,7 @@ class App {
       e.preventDefault();
       const again = up() - this.altSpace < 700;
       this.altSpace = up();
-      const f = this.front, web = !!this.outside && !!f && this.outside.has(f.webContents);
+      const f = this.front, web = !!f && this.siteHas(f.webContents);
       this.taken.add('Space');      // its keyUp still comes, and no page hears it
       if (!again && f) this.deskKey('commands', web ? 'web' : f === this.desk ? 'desk' : 'page');
     });
@@ -106,7 +150,10 @@ class App {
     w.on('restore', () => { this.fit(); this.awayChanged(false); });
     w.on('show', () => { if (!w.isMinimized() && !this.firstAt) this.awayChanged(false); });
     w.on('focus', () => { if (this.nameMark) this.layout(); this.focus(); this.questionShown(); });
-    w.on('blur', () => this.question.hidden());
+    // Ctrl may be let go where we hear nothing of it.
+    w.on('blur', () => { this.question.hidden(); this.escapes.clear(); this.switched('cancel'); });
+    // After a key that no page got, the engine keeps every release to itself until the next press: Ctrl's comes from the window's own messages (WM_KEYUP, WM_SYSKEYUP).
+    for (const m of [0x101, 0x105]) w.hookWindowMessage(m, key => { if (key.readUInt32LE(0) === 0x11 && this.switched('ctrl-up')) this.regain(200); });
     w.on('resize', () => this.layout());
     w.on('move', () => { if (this.nameMark) this.layout(); });
     // The engine is gone the moment 'session-end' is answered; what has to be on the disk is asked for here.
@@ -121,7 +168,6 @@ class App {
     this.markSaid = this.markDrawn = this.webCovered = false;
     await this.sessions();
     this.listen();
-    this.showPage('strip', 'strip', {});
     this.refresh();
     // Put away from the start: minimised out of sight and without taking the keyboard. A window that was never shown would take it.
     if (this.away) {
@@ -153,9 +199,16 @@ class App {
     this.deskGround();
   }
   // What a view shows until its page is drawn.
-  ground(name, view) { view.setBackgroundColor(name === 'strip' ? this.shades.bar : this.shades.canvas); }
+  ground(name, view) { view.setBackgroundColor(this.shades.canvas); }
   // Another page than the Desk's in its view, as the sign-in, may count on a white ground.
-  deskGround() { if (lives(this.desk)) this.desk.setBackgroundColor(!this.desk.webContents.getURL() || this.onDesk() ? this.shades.canvas : '#ffffff'); }
+  // Clear for as long as a website is in front, not only once the Desk goes above it: the picture drawn with the old ground would be seen there for a moment.
+  deskGround() {
+    if (!lives(this.desk)) return;
+    const colour = this.over || (this.siteShown && this.onDesk()) ? '#00000000' : !this.desk.webContents.getURL() || this.onDesk() ? this.shades.canvas : '#ffffff';
+    if (this.desk.ground === colour) return;      // forgotten with each page: the next one's process has to hear it anew
+    this.desk.ground = colour;
+    this.desk.setBackgroundColor(colour);
+  }
 
   fit() {
     const w = this.window;
@@ -167,31 +220,35 @@ class App {
     this.layout();
   }
 
-  // From the top: our strip with Close, support's strip, then the Desk or a page of ours; the outside websites from the Desk's bar down.
+  // From the top: support's strip, then the Desk or a page of ours; the outside websites from the Desk's bar down.
   layout() {
     const w = this.window;
     if (!w || w.isDestroyed() || w.isMinimized()) return;
     const [width, height] = w.getContentSize(), slots = this.slots, on = n => slots[n] && slots[n].page;
     if (height <= 0) return;
+    if (this.over && !this.mayLift()) { this.lower(); return; }
     const put = (view, x, y, a, b) => { if (lives(view)) view.setBounds({ x, y, width: Math.max(0, a), height: Math.max(0, b) }); };
     const whole = this.full && !on('page') ? this.full : null;      // a video or a picture a page shows full screen: support's strip stays
-    let top = whole ? 0 : STRIP, bottom = height;
-    put(slots.strip && slots.strip.view, 0, 0, width, STRIP);
+    let top = 0, bottom = height;
     if (on('support')) { put(slots.support.view, 0, top, width, BAR); top += BAR; }
     if (on('note')) { bottom -= BAR; put(slots.note.view, 0, bottom, width, BAR); }
     put(this.desk, 0, top, width, (whole ? height : bottom) - top);
     if (lives(this.desk)) this.desk.setVisible(!this.veiled);
     this.deskTop = top;
     put(slots.page && slots.page.view, 0, top, width, bottom - top);
-    const out = this.outside, there = out && this.deskInFront() ? out.front : null, shown = !!out && out.shown && this.deskInFront(), from = top + this.state.bar;
+    const out = this.outside, rights = this.rights && this.rights.view, there = out && this.deskInFront() ? this.rights.front || out.front : null, shown = this.siteShown && this.deskInFront(), from = top + this.state.bar;
     this.placeMark(shown && !whole ? { from, height: bottom - from } : null);
     const covered = !!there && !this.markOver(), front = covered ? null : there;      // no website without the name over it
-    if (covered !== this.webCovered) { this.webCovered = covered; this.webPage(); if (shown) this.focus(); }
+    const turned = covered !== this.webCovered;
+    if (turned) { this.webCovered = covered; this.webPage(); }
     put(slots.web && slots.web.view, 0, from, width, front ? BAR : bottom - from);
-    if (slots.web) slots.web.view.setVisible(shown);
-    if (out) for (const v of out.views) { v.setVisible(v === front); if (v === front) put(v, 0, from + BAR, width, bottom - from - BAR); }
+    if (slots.web) slots.web.view.setVisible(shown && !this.rights.shown);
+    put(slots.rights && slots.rights.view, 0, from, width, BAR);
+    if (slots.rights) slots.rights.view.setVisible(shown && this.rights.shown);
+    if (out) for (const v of rights ? [...out.views, rights] : out.views) { v.setVisible(v === front); if (v === front) put(v, 0, from + BAR, width, bottom - from - BAR); }
     if (slots.find) put(slots.find.view, width - FIND - 20, (front ? from + BAR : top) + 4, FIND, BAR);
     this.stack(front, whole);
+    if (turned && shown) this.focus();      // only now: a view that is not to be seen yet takes no keyboard
     this.coverAgain();
   }
 
@@ -236,9 +293,35 @@ class App {
     if (n) this.showPage('mark', 'mark', { name: core.nameText(n.name, n.now * 1000 + up() - n.at), strength: n.strength }); else { this.markDrawn = false; this.hidePage('mark'); }
   }
 
-  // Lowest first. Support's strip and Close are above everything a page can draw.
+  // The Desk above the website in front, with a clear ground: for its popups (CONTRACT.md 16). The website stays drawn below and gets no key and no click.
+  mayLift() { const s = this.state; return this.deskRuns() && this.deskInFront() && !!this.outside && this.outside.shown && !this.pageNow()[0] && !this.question.open && !s.on && !this.full && !this.stopped && !s.ending && !this.window.isMinimized() && this.window.isVisible(); }
+  lift() {
+    if (!this.mayLift()) return 'not_now';
+    if (!this.over) { this.closeFind(); this.over = { asked: null }; this.outside.look(); }
+    this.deskGround();
+    this.layout();
+    this.focus();
+    return '';
+  }
+  // quiet: the Desk said so itself.
+  lower(quiet) {
+    if (!this.over) return;
+    this.over = null;
+    this.deskGround();
+    this.layout();
+    this.focus();
+    if (!quiet) this.tellDesk('web', { type: 'over', on: false });
+  }
+  watchOver(now) {
+    const { over } = this;
+    if (!over) return;
+    if (over.asked === null) { over.asked = now; this.desk.webContents.executeJavaScript('0').then(() => { over.asked = null; }, () => {}); }
+    else if (now - over.asked >= OVER_SLOW) { this.log('web: the Desk did not answer, so the website is in front again'); this.lower(); }
+  }
+
+  // Lowest first. Support's strip is above everything a page can draw.
   stack(front, whole) {
-    const s = this.slots, order = [this.desk, s.web && s.web.view, front, s.page && s.page.view, s.find && s.find.view, s.note && s.note.view, s.strip && s.strip.view, s.support && s.support.view].filter(Boolean);
+    const s = this.slots, order = [!this.over && this.desk, s.web && s.web.view, s.rights && s.rights.view, front, this.over && this.desk, s.page && s.page.view, s.find && s.find.view, s.note && s.note.view, s.support && s.support.view].filter(Boolean);
     if (whole) { order.splice(order.indexOf(whole), 1); order.splice(order.length - (s.support ? 1 : 0), 0, whole); }
     const now = this.window.contentView.children.filter(v => order.includes(v));
     if (now.length === order.length && now.every((v, i) => v === order[i])) return;
@@ -249,6 +332,8 @@ class App {
   get front() {
     const s = this.slots;
     if (s.page && s.page.page) return s.page.view;
+    if (this.over) return this.desk;
+    if (this.rights && this.rights.shown && this.deskInFront()) return (!this.webCovered && this.rights.front) || (this.slots.rights && this.slots.rights.view) || this.desk;
     return (this.outside && this.deskInFront() && this.outside.shown && ((!this.webCovered && this.outside.front) || (s.web && s.web.view))) || this.desk;
   }
   focus() { const v = this.front; if (lives(v) && this.window.isFocused()) v.webContents.focus(); }
@@ -274,7 +359,7 @@ class App {
     this.tellDesk('visible', !away);
     this.sayWindow();
     s.barSaid = false;      // the node starts anew at each of these
-    if (away) { this.question.hidden(); this.cancelPick(); return; }
+    if (away) { this.question.hidden(); this.cancelPick(); this.escapes.clear(); this.lower(); return; }
     this.forgetAway();
     this.refresh();
     this.questionShown();
@@ -406,9 +491,28 @@ class App {
 
     this.outside = new Outside({
       config, log: t => this.log(t), ownLink: a => this.ownLink(a), ground: () => this.shades.canvas, layout: () => this.webChanged(), tell: (event, bytes) => this.tellDesk('web', event, bytes), removeView: v => this.removeView(v),
-      onKey: (wc, e, input) => this.onKey(wc, e, input, 'web'), window: () => this.window, calm: () => !this.webCovered && this.window.isVisible() && !this.window.isMinimized() && this.deskInFront() && !this.pageNow()[0] && !this.question.open && !this.stopped && !s.ending, emptyDrop: () => this.emptyDrop(), filter: this.checks.filter, fit: () => { this.fit(); this.layout(); },
+      onKey: (wc, e, input) => this.onKey(wc, e, input, 'web'), window: () => this.window, calm: () => !this.webCovered && !this.over && this.window.isVisible() && !this.window.isMinimized() && this.deskInFront() && !this.pageNow()[0] && !this.question.open && !this.stopped && !s.ending, emptyDrop: () => this.emptyDrop(), filter: this.checks.filter, fit: () => { this.fit(); this.layout(); },
     }, { never: path.join(__dirname, 'web_never.json'), dropFolder: this.drop });
     await this.outside.start();
+    this.rights = new Rights({
+      config, now: up, log: t => this.log(t), ground: () => this.shades.canvas, dropFolder: this.drop, layout: () => { this.fit(); this.layout(); }, removeView: v => this.removeView(v), onKey: (wc, e, input) => this.onKey(wc, e, input, 'web'),
+      tell: event => this.tellDesk('rights', event), strip: () => this.rightsStrip(), changed: () => this.rightsChanged(),
+      proxy: async to => { if (config.hostNames.length) await to.setProxy({ mode: 'pac_script', pacScript: this.proxy.address() }); await to.clearAuthCache(); await to.closeAllConnections(); },
+    });
+  }
+
+  // An outside website, or the sign-in service with full rights: what stands below the Desk's bar in the Desk's place.
+  get siteShown() { return !!this.outside && (this.outside.shown || this.rights.shown); }
+  siteHas(wc) { return !!this.outside && (this.outside.has(wc) || this.rights.has(wc)); }
+  rightsStrip() { if (this.rights.view) this.showPage('rights', 'rights', this.rights.state); else this.hidePage('rights'); }
+  rightsChanged() {
+    if (this.state.ending) return;
+    if (this.rights.shown) { this.lower(); this.outside.hide(); this.closeFind(); }
+    this.rightsStrip();
+    this.deskGround();
+    this.layout();
+    this.focus();
+    this.copies();
   }
 
   nameUs() { const c = core.clientCookie(this.config); return c && !this.state.ending ? this.session.cookies.set(c).catch(() => this.log('sign-in: the name of this program could not be left')) : Promise.resolve(); }
@@ -432,6 +536,7 @@ class App {
     if (this.config.hostNames.length) await this.session.setProxy({ mode: 'pac_script', pacScript: this.proxy.address() });
     await this.session.clearAuthCache();
     await this.session.closeAllConnections();
+    if (this.rights) await this.rights.proxied();
   }
 
   // Whose answer to a password question it is: the node's proxy, the outside filter, and nobody else.
@@ -478,6 +583,15 @@ class App {
       if (this.requests.closed) return this.log('download: not begun, its person signed out');
       if (bytes) this.file({ name: core.fileName(name), bytes: Buffer.from(bytes), address: f.origin + '/' }); else this.fileFailed();
     });
+    ipcMain.on('wc-escape', (e, used, changed, ago) => {
+      const f = deskFrame(e), top = !!f && !f.parent;
+      // Nothing of the Desk's had a use for it, so nothing of it is open there.
+      if (this.over && top && used === false && changed === false) this.lower();
+      if (!f && !this.siteHas(e.sender)) return;
+      // The Desk's own page says it itself for what it closes (escaped); it may write a value that is there already.
+      if (this.escapes.said('page', used !== false || (changed !== false && !(top && this.deskRuns())), up() - (Number.isFinite(ago) ? Math.max(0, ago) : 0))) this.escapedTwice();
+    });
+    ipcMain.on('wc-in-call', e => { const f = deskFrame(e); if (f && f.origin === this.config.chat_site) this.callAt = up(); });
     ipcMain.on('wc-file-link', e => { if (this.outside && e.senderFrame && this.outside.has(e.sender)) this.outside.fileLink(e.senderFrame); });
     ipcMain.on('wc-share', (e, on) => { const f = deskFrame(e); if (f && f.origin === this.config.chat_site && this.block.runs(f.frameToken, on === true, up())) this.copies(); });
     ipcMain.on('wc-click', e => { if (deskFrame(e)) this.clicked(e.sender); });
@@ -486,7 +600,10 @@ class App {
     // No way round a wrong certificate, and no certificate of the PC goes to a site.
     app.on('certificate-error', (e, wc, address, error, cert, answer) => { e.preventDefault(); this.log(`page: certificate refused, ${error}, ${core.kindOf(this.config, address)}`); answer(false); });
     app.on('select-client-certificate', (e, wc, address, list, answer) => { e.preventDefault(); answer(); });
-    powerMonitor.on('lock-screen', () => { if (this.locks) this.locks(true); });
+    powerMonitor.on('suspend', () => this.log('window: the PC goes to sleep'));
+    powerMonitor.on('resume', () => { this.log('window: the PC woke'); this.faults.woke(); });
+    for (const what of ['display-added', 'display-removed']) screen.on(what, () => this.log('window: the screens changed'));
+    powerMonitor.on('lock-screen', () => { this.log('window: locked'); if (this.locks) this.locks(true); });
   }
 
   tellPage(slot) { if (slot.ready && lives(slot.view)) slot.view.webContents.send('wc', 'state', slot.state); }
@@ -518,6 +635,7 @@ class App {
         this.tellDesk('helper', s.helper);
         if (s.ready) this.tellDesk('update', { version: s.ready });
         if (s.on) this.tellDesk('support', { type: 'state', state: 'allowed', helper: s.on.name });
+        if (this.rights.view) this.tellDesk('rights', { type: 'open', case: this.rights.case });      // the Desk loaded again
         break;
       case 'notify': if (this.notices.tell(call.kind, call.count, this.away)) this.notice(call.kind); break;
       case 'unsaved': s.unsaved = call.names; if (s.asking) this.refresh(); break;
@@ -535,10 +653,13 @@ class App {
         break;
       }
       case 'lock': this.lock(); break;
+      case 'putAway': this.putAway(); break;
+      case 'escaped': if (this.escapes.said('desk', call.used)) this.escapedTwice(); break;
       case 'restartForUpdate': if (s.ready) this.quit(true, true); break;
       case 'web.sites': if (!this.outside.setSites(call.sites)) this.log('web: the list was refused'); break;
       case 'web.open': {
         const code = this.outside.open(call.id);
+        if (!code) this.rights.show(false);
         if (!code) { this.webPage(); this.refresh(); this.focus(); }
         this.answerDesk(call.n, code);
         break;
@@ -546,8 +667,15 @@ class App {
       case 'look': if (this.page !== this.undressed) this.dress(call); break;      // not from the page of somebody who signed out
       case 'web.answered': this.outside.answered(call.id, call.state); break;
       case 'web.mark': this.markSaid = true; this.nameMark = call.mark && { ...call.mark, at: up() }; this.markNow(); this.layout(); break;
-      case 'web.show': this.outside.show(); this.focus(); break;
+      case 'web.over': { const code = call.on ? this.lift() : ''; if (!call.on) { this.lower(true); this.focus(); } this.answerDesk(call.n, code); break; }
+      case 'web.tab': if (this.deskInFront() && this.outside.tab(call.id)) { this.rights.show(false); this.webPage(); this.focus(); } break;
+      case 'web.show': this.rights.show(false); this.outside.show(); this.focus(); break;
       case 'web.hide': this.outside.hide(); this.focus(); break;
+      case 'rights.open': this.answerDesk(call.n, this.deskRuns() && this.deskInFront() ? this.rights.open(call.id) : 'not_now'); break;
+      case 'rights.time': this.rights.told(call.id, call.left); break;
+      case 'rights.close': this.rights.close(call.id); break;
+      case 'rights.show': this.rights.show(true); break;
+      case 'rights.hide': this.rights.show(false); break;
       case 'support.open': this.opened = call.id; this.watch.begins(); if (this.node) this.node.send({ t: 'support_open', id: call.id }); else this.tellDesk('support', { type: 'ended', reason: 'lost' }); break;
       case 'support.close': this.opened = ''; if (this.node) this.node.send({ t: 'support_close' }); break;
       case 'support.cover': this.cover(call.cover); break;
@@ -569,7 +697,7 @@ class App {
     this.node.send({ t: 'support_cover', seq: ++k.seq, all, boxes });
     if (hidden !== s.on.covered) { s.on.covered = hidden; this.refresh(); }
   }
-  overDesk() { return !this.deskInFront() || this.outside.shown || !!this.full || this.watch.covered || !!(this.slots.find && this.slots.find.page); }
+  overDesk() { return !this.deskInFront() || this.siteShown || !!this.full || this.watch.covered || !!(this.slots.find && this.slots.find.page); }
   // The Desk moved or something came over it: everything is covered until the Desk has said anew where its boxes are.
   coverAgain() {
     const k = this.covers, now = this.deskTop + ' ' + this.overDesk();
@@ -581,6 +709,8 @@ class App {
 
   // The Desk's page went away: another document, closed, crashed, or it does not answer. Nobody says any more what may not be seen: covered first, then closed.
   pageGone() {
+    this.lower(true);
+    this.switched('');
     if (!this.watch.left()) return;
     this.coverAgain();
     if (!this.node || !(this.state.on || this.opened || this.allowed)) return;
@@ -626,7 +756,7 @@ class App {
     this.refresh();
   }
 
-  webOut() { this.markSaid = false; this.markCover.clear(); this.nameMark = null; this.markNow(); return this.outside ? this.outside.wipe() : Promise.resolve(); }
+  webOut() { this.markSaid = false; this.markCover.clear(); this.nameMark = null; this.markNow(); return this.outside ? Promise.all([this.outside.wipe(), this.rights.wipe()]) : Promise.resolve(); }
 
   // What our sites keep in the engine (sign-ins, lists, drafts, what works without a connection) goes at a sign-out, as on a thin client: the next
   // person may sit at the same PC. Not at once: the Desk's sign-out still needs it, and so does each app's own. It goes when the Desk has been
@@ -709,6 +839,7 @@ class App {
     clearTimeout(this.settling);
     this.holds = true;
     if (!this.incomplete) win.markIn(this.data);
+    this.log('sign-in: somebody is in');
     // What the version on CEF kept, its sign-in too. Only now: until this one works, that one is the way back.
     if (!this.oldGone) fs.rm(path.join(this.data, 'profile'), { recursive: true, force: true, maxRetries: 3 }, e => { if (e) this.log(`files: the old profile stays, ${e.code}`); });
     this.oldGone = true;
@@ -780,7 +911,6 @@ class App {
   act(name, id, slot) {
     const s = this.state;
     switch (name) {
-      case 'put_away': this.putAway(); break;
       case 'sign_in': s.deskLoaded = false; this.loadDesk(); this.refresh(); break;
       case 'bluetooth_settings': shell.openExternal('ms-settings:bluetooth').catch(() => {}); break;
       case 'update_now': case 'retry': this.update(false); break;
@@ -811,8 +941,10 @@ class App {
       case 'open_site': if (!this.outside.open(id)) { this.webPage(); this.focus(); } break;
       case 'show_site': this.outside.activate(id === '-' ? '' : id); this.webPage(); this.focus(); break;
       case 'close_site': this.outside.close(id); this.webPage(); this.focus(); break;
+      case 'back': case 'forward': case 'reload': this.outside.turn(id, name); this.focus(); break;
       case 'drawn': if (this.nameMark && !this.markDrawn) { this.markDrawn = true; this.layout(); } break;
       case 'new_tab': this.outside.newTab(); this.focus(); break;
+      case 'end_rights': this.rights.end(); break;
       case 'go': this.outside.go(id); break;
       case 'ask': this.outside.ask(id); break;
       case 'ask_cancel': this.outside.askCancel(); break;
@@ -862,12 +994,13 @@ class App {
   }
   // Our own page in a tab came or went: the keyboard goes along.
   webChanged() {
+    this.deskGround();
     this.layout();
     this.webPage();
     const { page } = this.outside.state, n = page ? page.n : 0;
     if (n === this.webAt) return;
     this.webAt = n;
-    if (this.outside.shown && this.deskInFront()) this.focus();
+    if (this.outside.shown && !this.rights.shown && this.deskInFront()) this.focus();
   }
   webPage() { if (this.outside && (this.outside.shown || (this.slots.web && this.slots.web.page))) this.showPage('web', 'web', { ...this.outside.state, covered: this.webCovered }); }
 
@@ -894,12 +1027,12 @@ class App {
       wc.on('will-frame-navigate', only);
       wc.on('will-redirect', e => e.preventDefault());
       wc.setWindowOpenHandler(() => ({ action: 'deny' }));
-      wc.on('before-input-event', (e, input) => this.onKey(wc, e, input, 'page'));
-      wc.on('render-process-gone', () => { this.log('page: its process ended by itself'); slot.page = ''; if (name === 'mark') { this.markDrawn = false; this.layout(); } setTimeout(() => { if (name === 'strip') this.showPage('strip', 'strip', {}); else if (name === 'mark') this.markNow(); else this.refresh(); }, 1000); });
+      wc.on('before-input-event', (e, input) => this.onKey(wc, e, input, ['web', 'find', 'rights'].includes(name) ? 'web' : 'page'));
+      wc.on('render-process-gone', () => { this.log('page: its process ended by itself'); slot.page = ''; if (name === 'mark') { this.markDrawn = false; this.layout(); } setTimeout(() => { if (name === 'mark') this.markNow(); else this.refresh(); }, 1000); });
       wc.on('content-bounds-updated', e => e.preventDefault());
     }
     if (slot.page !== page) {
-      if (page !== 'strip') this.log('page: ' + page);
+      this.log('page: ' + page);
       Object.assign(slot, { page, state, ready: false });
       slot.view.webContents.loadURL(`${core.PAGES}/${page}.html`).catch(() => {});
       slot.view.setVisible(true);
@@ -968,7 +1101,7 @@ class App {
   }
 
   makeDesk() {
-    const { config, state: s } = this, given = Buffer.from(JSON.stringify({ desk: config.deskOrigin, chat: config.chat_site, version: 'v' + this.version })).toString('base64');
+    const { config, state: s } = this, given = Buffer.from(JSON.stringify({ desk: config.deskOrigin, chat: config.chat_site, version: 'v' + this.version, rights: this.rights.able })).toString('base64');
     const view = this.desk = new WebContentsView({ webPreferences: { session: this.session, sandbox: true, contextIsolation: true, nodeIntegration: false, nodeIntegrationInSubFrames: true, webSecurity: true, focusOnNavigation: false, plugins: true,
       backgroundThrottling: false, spellcheck: false, additionalArguments: ['--wc=' + given], disableBlinkFeatures: 'DocumentPictureInPictureAPI' } });
     const wc = view.webContents;
@@ -990,12 +1123,13 @@ class App {
     wc.on('will-redirect', e => this.goes(wc, e, true));
     wc.setWindowOpenHandler(d => { const click = this.takeClick(wc), from = wc.focusedFrame; setImmediate(() => this.newWindow(wc, from, d.url, click)); return { action: 'deny' }; });
     wc.on('will-attach-webview', e => e.preventDefault());
-    wc.on('did-start-navigation', d => { if (d.isMainFrame && !d.isSameDocument) { this.navAt = up(); clearTimeout(this.settling); this.watch.goes(); this.coverAgain(); } });
+    wc.on('did-start-navigation', d => { if (d.isMainFrame && !d.isSameDocument) { this.navAt = up(); clearTimeout(this.settling); this.lower(); this.watch.goes(); this.coverAgain(); } });
     const stays = () => { this.watch.stays(); this.coverAgain(); };
     wc.on('did-stop-loading', () => { this.settle(); if (!wc.isLoadingMainFrame()) stays(); });
-    wc.on('input-event', (e, input) => { if (/^(?:rawKeyDown|keyDown|mouseDown|touchStart|pointerDown)$/.test(input.type)) this.touched = true; });
-    wc.on('did-navigate', (e, address, status) => { this.touched = false; this.passkeys = 0; s.deskReady = false; this.started(); if (!core.isDeskPage(config, address)) this.dress(null); this.deskGround(); this.moved(address); this.committed(status, address); this.pageGone(); this.watch.stays(); this.status = status; });
+    wc.on('input-event', (e, input) => { if (/^(?:rawKeyDown|keyDown|mouseDown|touchStart|pointerDown)$/.test(input.type)) this.touched = true; if (/^(?:mouseDown|mouseWheel|touchStart|pointerDown)$/.test(input.type)) this.escapes.clear(); });
+    wc.on('did-navigate', (e, address, status) => { this.touched = false; this.passkeys = 0; this.yesAt = -Infinity; view.ground = null; s.deskReady = false; this.started(); if (!core.isDeskPage(config, address)) this.dress(null); this.deskGround(); this.moved(address); this.committed(status, address); this.pageGone(); this.watch.stays(); this.status = status; });
     wc.on('did-frame-navigate', (e, address, code, text, main, process, frame) => {
+      if (!main) this.yesAt = -Infinity;
       const f = !main && address === 'about:blank' && this.emptying.size ? webFrameMain.fromId(process, frame) : null;
       if (f) this.emptying.delete(f.frameTreeNodeId);
     });
@@ -1003,9 +1137,9 @@ class App {
     wc.on('did-finish-load', () => this.loaded(this.status, wc.getURL()));
     wc.on('did-fail-load', (e, code, text, address, main) => { if (main) { if (code === -3) { stays(); this.stayed(); } else { this.pageGone(); this.watch.stays(); this.loadFailed(code, address); } } });
     wc.on('page-title-updated', (e, title) => this.window.setTitle(title));
-    wc.on('will-prevent-unload', e => { if (this.leaving || this.empties || this.askLeave()) e.preventDefault(); });
-    wc.on('render-process-gone', () => { this.pageGone(); if (this.empties) return; this.log('page: its process ended by itself'); this.loadFailed(0, ''); });
-    wc.on('unresponsive', () => { this.watch.slow(); this.coverAgain(); this.log('page: slow to answer'); });
+    wc.on('will-prevent-unload', e => { if (this.leaving || this.empties || this.mayLeave()) e.preventDefault(); });
+    wc.on('render-process-gone', () => { view.ground = null; this.pageGone(); if (this.empties) return; this.log('page: its process ended by itself'); this.loadFailed(0, ''); });
+    wc.on('unresponsive', () => { this.lower(); this.watch.slow(); this.coverAgain(); this.log('page: slow to answer'); });
     wc.on('context-menu', (e, p) => this.menu(wc, p));
     wc.on('zoom-changed', (e, way) => this.zoom(wc, way === 'in' ? 1 : -1));
     wc.on('found-in-page', (e, r) => { if (s.finding && s.finding.wc === wc) this.showPage('find', 'find', { code: r.matches ? `${r.activeMatchOrdinal}/${r.matches}` : '0/0' }); });
@@ -1015,13 +1149,20 @@ class App {
     wc.on('destroyed', () => { if (this.desk !== view || s.ending) return; this.desk = null; this.pageGone(); Object.assign(s, { deskLoaded: false, deskTrying: false, deskReady: false, retryAt: up() + 1000 }); this.refresh(); });
   }
 
+  // The engine asks once for the Desk's page and once more for the apps' frames in it; the person answers once for one way out. The answer ends when a page or a frame has gone.
+  mayLeave() {
+    if (up() - this.yesAt < 3000) return true;
+    const yes = this.askLeave();
+    this.yesAt = yes ? up() : -Infinity;
+    return yes;
+  }
   // The question the engine would ask when a page wants to stay; its answer is needed at once, so it is Windows' own box.
   askLeave() {
     const names = this.state.unsaved.join(', ') || this.config.name;
-    return dialog.showMessageBoxSync(this.window, { type: 'none', title: this.config.name, message: `You have unsaved work in ${names}. If you close now, it will be lost.`, buttons: ['Keep working', 'Close anyway'], defaultId: 0, cancelId: 0, noLink: true }) === 1;
+    return this.faults.holds(() => dialog.showMessageBoxSync(this.window, { type: 'none', title: this.config.name, message: `You have unsaved work in ${names}. If you close now, it will be lost.`, buttons: ['Keep working', 'Close anyway'], defaultId: 0, cancelId: 0, noLink: true })) === 1;
   }
 
-  started() { this.block.clear(); this.copies(); this.state.unsaved = []; this.state.chatsGo = false; this.chats.clear(); this.requests.newPage(); if (this.outside) this.outside.hide(); this.closeFind(); }
+  started() { this.block.clear(); this.copies(); this.state.unsaved = []; this.state.chatsGo = false; this.chats.clear(); this.requests.newPage(); if (this.outside) { this.outside.hide(); this.rights.show(false); } this.closeFind(); }
   moved(address) {
     const s = this.state, a = core.parseAddress(address);
     const left = !!a && (a.origin !== this.config.deskOrigin || a.path === '/login' || a.path.startsWith('/login/')), signIn = core.atSignIn(this.config, address);
@@ -1043,7 +1184,7 @@ class App {
     Object.assign(s, { deskTrying: false, deskLoaded: true, deskEver: true, deskFailed: false, retries: 0 });
     this.proxy.accepted();
     s.signInFailed = core.signInFailed(this.config, address, status);
-    if (s.signInFailed) this.log('page: the sign-in failed, ' + status);
+    if (s.signInFailed) { this.log('page: the sign-in failed, ' + status); this.faults.happened('sign_in_failed', 'sign_in'); }
     this.refresh();
   }
   loadFailed(code, address) {
@@ -1065,6 +1206,7 @@ class App {
   recentClick(wc) { const c = this.clicks.get(wc); return !!c && up() - c.at <= CLICK; }
 
   goes(wc, e, redirect) {
+    if (e.isMainFrame) this.yesAt = -Infinity;      // the answer was for this one
     const { config } = this, to = e.url, main = e.isMainFrame, now = main ? wc.getURL() : (e.frame && e.frame.url) || '';
     if (!redirect && this.deskRuns() && !this.leaving && to !== now && this.recentClick(wc) && this.linkTaken(e, to, now, main)) {
       e.preventDefault();
@@ -1164,9 +1306,25 @@ class App {
     const k = core.keyOf(input), now = up();
     if (k.alt && k.key === 'F4') this.altF4 = now;
     if (input.key !== ' ' && input.key !== 'Alt') this.altSpace = -Infinity;
-    if (input.type === 'keyUp') { if (this.taken.delete(input.code)) e.preventDefault(); return; }
+    if (input.type === 'keyUp') {
+      if (this.taken.delete(input.code) || (this.over && from === 'web')) e.preventDefault();
+      return;
+    }
     if (input.type !== 'keyDown') return;
+    this.escape(wc, input);
+    if ((input.key === 'Control' ? !input.isAutoRepeat : !k.ctrl && !core.KeyHold.passes(input.key)) && this.switched('ctrl-up')) this.regain(200);      // it was let go where nobody heard it
+    const word = this.switching.word(input.key);
+    if (word && !k.alt) {
+      e.preventDefault();
+      this.taken.add(input.code);
+      if (word !== 'enter' || !input.isAutoRepeat) this.say(word);
+      return;
+    }
+    // Enter or an arrow still held down is none for a page, whoever has the keyboard by then: until it is let go.
+    if (input.isAutoRepeat && this.taken.has(input.code) && Object.hasOwn(core.Switching.WORDS, input.key)) { e.preventDefault(); return; }
     const holds = from === 'desk' && this.hold.holds(now), what = core.route(k);
+    // While the Desk lies above a website, no key is the website's.
+    if (this.over && from === 'web' && what !== 'desk') { e.preventDefault(); this.taken.add(input.code); this.focus(); return; }
     if (what !== 'desk' && what !== 'nothing' && (!holds || core.KeyHold.passes(input.key) || input.isComposing)) { this.taken.delete(input.code); return; }
     e.preventDefault();
     this.taken.add(input.code);
@@ -1185,18 +1343,56 @@ class App {
     if (word === 'home' && slot && slot.page === 'no-bluetooth') { this.loadDesk(); return; }
     if (!this.deskInFront()) return;
     if (!this.deskRuns()) { if (word === 'home') this.loadDesk(); return; }
-    if (this.outside.shown && word.startsWith('tab-')) { this.outside.step(word === 'tab-next' ? 1 : -1); this.webPage(); this.focus(); return; }
     // From an outside website the Desk takes the keyboard first; what is in front, the Desk decides.
-    const web = from !== 'desk' || this.outside.shown, tell = () => {
+    this.switching.begins(word);
+    const web = from !== 'desk' || this.siteShown, tell = () => {
       const number = this.hold.start(word, up());
       if (number) this.tellDesk('hold', { n: String(number), box: this.hold.box, key: word }); else this.tellDesk('key', word);
     };
-    if (web) { this.desk.webContents.focus(); setTimeout(tell, 30); } else tell();
+    if (web) { this.desk.webContents.focus(); this.regain(core.KeyHold.LONGEST); }
+    this.inTurn(tell, web);
+  }
+  // The popup's time is over: word is what the Desk hears. Ctrl+Esc opens Windows' Start menu, and Windows gives that key to nobody: our window loses the keyboard then.
+  switched(word) {
+    if (!this.switching.ends()) return false;
+    if (word) this.say(word);
+    return true;
+  }
+  // Words go to the Desk in the order of the keys, also when the first of them waits for the keyboard to be there.
+  inTurn(go, wait) {
+    if (!wait && !this.later.length) { go(); return; }
+    if (this.later.push(go) === 1) setTimeout(() => { for (const f of this.later.splice(0)) f(); }, 30);
+  }
+  say(word) { this.inTurn(() => this.tellDesk('key', word)); }
+  // The Desk had the keyboard for a word of its own and did nothing with the website in front: that one has it again.
+  regain(ms) { clearTimeout(this.regains); this.regains = setTimeout(() => { if (!this.state.ending && !this.switching.on && !this.over && this.deskInFront() && this.siteShown) this.focus(); }, ms); }
+
+  // ---- Esc twice puts the window away --------------------------------------------------------------------------------------
+
+  // The page in front that the key goes to; null when Esc means something there or more than one thing could be meant.
+  escapeWaits(wc) {
+    const s = this.state, slot = Object.entries(this.slots).find(([, x]) => lives(x.view) && x.view.webContents === wc);
+    if (this.over || s.finding || s.picking || s.asking || s.on || this.question.open || this.full || this.passkeys || up() - this.callAt < IN_CALL || (this.outside && this.outside.captures) || this.switching.on || this.hold.holds(up())) return null;
+    if (slot) return (slot[0] === 'page' && core.COVERS.includes(slot[1].page)) || slot[0] === 'rights' || (slot[0] === 'web' && !(this.outside.state.page || {}).url) ? [] : null;
+    if (this.siteHas(wc)) return ['page'];
+    const f = this.desk && wc === this.desk.webContents ? wc.focusedFrame : null;
+    return !f ? null : f.parent || !this.deskRuns() ? ['page'] : ['page', 'desk'];
+  }
+  escape(wc, input) {
+    if (core.KeyHold.passes(input.key)) return;
+    const waits = input.key === 'Escape' && !input.isAutoRepeat && !input.isComposing && !input.control && !input.alt && !input.shift && !input.meta ? this.escapeWaits(wc) : null;
+    if (!waits) this.escapes.clear(input.key === 'Escape' ? up() : undefined); else if (this.escapes.press(up(), waits)) this.escapedTwice();
+  }
+  escapedTwice() {
+    const { front } = this;
+    if (!front || !this.window.isFocused() || !this.escapeWaits(front.webContents)) return;
+    this.log('window: Esc twice');
+    this.putAway();
   }
   askHeld(text) { this.tellDesk('hold', { n: String(this.hold.number), box: this.hold.box, text }); }
 
   engineKey(wc, frame, k) {
-    const ours = this.desk && wc === this.desk.webContents, web = this.outside && this.outside.has(wc);
+    const ours = this.desk && wc === this.desk.webContents, web = this.siteHas(wc);
     if (!ours && !web) return;
     const what = core.route(k);
     if (what === 'print' && ours && frame) frame.executeJavaScript('window.print()').catch(() => {});
@@ -1331,6 +1527,7 @@ class App {
         if (this.question.open || s.on) this.tellDesk('support', { type: 'ended', reason: 'lost' });
         this.question.clear();
         s.on = null;
+        this.faults.happened('helper_crashed', 'node');
         if (!s.lostAt) s.lostAt = up();
         this.refresh();
         setTimeout(() => { if (!s.ending) this.startNode(); }, seconds * 1000);
@@ -1346,7 +1543,9 @@ class App {
       this.log(`node: ${line.state}${line.state !== 'needs_approval' && /^[a-z_]{1,40}$/.test(line.code) ? ' ' + line.code : ''}`);
       s.needsApproval = line.state === 'needs_approval';
       s.code = s.needsApproval ? line.code : '';
+      if (s.connected && line.state !== 'connected') this.faults.dropped();
       s.connected = line.state === 'connected';
+      if (s.connected) this.faults.soon();
       if (s.connected) s.lostAt = s.retryAt = 0; else if (!s.lostAt) s.lostAt = up();
       if (s.connected && s.open && !s.deskLoaded && !s.deskTrying && !this.stopped) this.loadDesk();
     } else if (line.t === 'support_ask') {
@@ -1387,10 +1586,13 @@ class App {
     if (!this.configured) return;
     this.copies();
     if (this.nameMark) this.markNow();
-    if (this.webCovered || (this.nameMark && this.outside && this.outside.shown && !lives(this.markWindow && !this.markWindow.isDestroyed() && this.slots.mark && this.slots.mark.view))) this.layout();
+    this.rights.tick();
+    if (this.webCovered || (this.nameMark && this.siteShown && !lives(this.markWindow && !this.markWindow.isDestroyed() && this.slots.mark && this.slots.mark.view))) this.layout();
     if (now >= this.copiesAt && this.holds && !this.due) this.askCopies();
     this.offline.check(now, this.config.offline_hours);
+    this.hangs.tick(now);
     this.watchDesk();
+    this.watchOver(now);
     if (now >= s.filesAt || (s.pauseWaits && (!s.unsaved.length || this.pauseWait.over(now)))) { s.filesAt = now + 15 * MINUTE; this.readUpdateFiles(); }
     if (!s.checkAt) s.checkAt = now + 2 * MINUTE;
     if (now >= s.checkAt) {
@@ -1418,6 +1620,7 @@ class App {
   readUpdateFiles() {
     const s = this.state;
     if (s.ending) return;
+    this.faults.updater(this.file_('update-status.json'));
     const old = this.file_('too-old.json'), pause = fs.existsSync(path.join(this.root, 'paused.json')), tooOld = !!old && core.isTooOld(old, this.version, win.today()), version = core.readyVersion(this.file_('update-ready.json') || '', this.version);
     if (version !== s.ready) { s.ready = version; if (version) this.tellDesk('update', { version }); }
     // A pause that comes in the middle of the work asks about what is not saved first, and again at every look at the files. After 30
@@ -1454,7 +1657,7 @@ class App {
     if (tried && tried.good === good) return;
     if (!win.writeWhole(this.pauseFile, core.pauseTry.write({ good, until: this.away ? String(Math.floor(Date.now() / 1000) + core.STARTS_AWAY_SECONDS) : '' }))) { this.log('update: the try could not be kept, so there is none'); return; }
     this.log('update: installs while paused');
-    this.apply(() => { this.log('update: did not work'); this.forgetAway(); });
+    this.apply(() => { this.log('update: did not work'); this.faults.happened('update_failed', 'update'); this.forgetAway(); });
   }
   // It says no within a moment (nothing ready, a damaged file); otherwise it is waiting for us to end.
   apply(failed) {
@@ -1481,7 +1684,7 @@ class App {
     if (s.updateState === 'working' && !ready) return;
     s.updateState = 'working';
     this.refresh();
-    const failed = () => { this.log('update: did not work'); s.updateState = 'failed'; this.refresh(); };
+    const failed = () => { this.log('update: did not work'); this.faults.happened('update_failed', 'update'); s.updateState = 'failed'; this.refresh(); };
     if (ready) return this.apply(failed);
     win.runQuietly(this.updater, ['check'], () => { this.readUpdateFiles(); if (s.ready) this.update(true); else failed(); });
   }
@@ -1499,9 +1702,12 @@ class App {
   async end(now) {
     const s = this.state;
     if (s.ending) return;
+    // Full rights end at the server first. The Desk has a moment for it; else the ERP ends them when it hears nothing more from here.
+    if (!now && this.rights && this.rights.view && !this.saidBye) { this.saidBye = true; this.rights.end(BYE, () => this.end()); return; }
     this.pageGone();
     s.ending = true;
     this.log('window: ends');
+    this.faults.ends();
     clearInterval(this.timer);
     const late = setTimeout(() => { this.log('window: the engine took too long to end'); app.exit(0); }, 8000);
     this.offline.clear();

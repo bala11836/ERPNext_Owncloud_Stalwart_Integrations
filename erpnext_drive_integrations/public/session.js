@@ -64,9 +64,16 @@
     /* DESK-KEYS-BEGIN */
     function deskKey(e){const c=e.ctrlKey,a=e.altKey,s=e.shiftKey,k=e.key||'',code=e.code||'',l=k.length===1&&k<'\u0080'?k.toLowerCase():code.replace(/^Key/,'').toLowerCase();if(e.metaKey)return'';
     if(k==='F5'||k==='BrowserRefresh')return a?'':'none';
-    if(c&&!a){if(code==='Backquote')return s?'app-previous':'app-next';if(k==='Tab')return s?'tab-previous':'tab-next';if(l==='r'||(l==='n'&&!s))return'none';}
-    if(a&&!c&&!s){if(code==='Space')return deskBoxAsked(e);if(k==='Home')return'home';if(k==='F4')return'none';}
-    return deskTyped(e);}
+    if(c&&!a){if(code==='Backquote'||k==='Tab')return deskPopAsked(e);if(l==='r'||(l==='n'&&!s))return'none';}
+    if(a&&!c&&!s){if(code==='Space')return deskBoxAsked(e);if(code==='Backquote'||k==='Home')return'home';if(k==='F4')return'none';}
+    return deskPopped(e)||deskTyped(e);}
+    /* After a popup's key the Desk has the keyboard a moment later. Until then, until it says that nothing opened ('keys-free') or for 1.5
+       seconds, the arrows and Escape are words for it, and Enter and Tab do nothing: none of them is a key of this page, Ctrl held or not.
+       And an Enter whose press this page did not have (pressed elsewhere and still held down) does nothing here. */
+    let deskPopAt=-1,deskFree=false,deskEnter=false;
+    function deskPopAsked(e){if(e.view&&e.view!==e.view.top){deskPopAt=e.timeStamp;if(!deskFree){deskFree=true;const top=e.view.top;window.addEventListener('message',m=>{if(m.source===top&&m.data?.source==='cloud-desk'&&m.data.type==='keys-free')deskPopAt=-1;});}e.view.addEventListener('blur',()=>{deskPopAt=-1;},{once:true});}return(e.code==='Backquote'?'app-':'tab-')+(e.shiftKey?'previous':'next');}
+    function deskPopped(e){if(!e.view||e.view===e.view.top)return'';const word=!e.altKey&&deskPopAt>=0&&e.timeStamp-deskPopAt<1500?['left','right','up','down','cancel','none','none'][['ArrowLeft','ArrowRight','ArrowUp','ArrowDown','Escape','Enter','Tab'].indexOf(e.key)]:'';if(word)return word;
+     if(e.key!=='Enter')return'';if(!e.repeat&&!deskEnter){deskEnter=true;e.view.addEventListener('blur',()=>{deskEnter=false;},{once:true});}return deskEnter?'':'none';}
     /* After Alt+Space the box opens a moment later, once the Desk has heard of it. What is typed until it has the keyboard goes to
        the box ('type:' and the letter), never into this page, and any other key does nothing here: an Enter would confirm something. */
     let deskBoxAt=-1;
@@ -218,6 +225,11 @@ function deskPaint(css){try{if(!deskSheet){deskSheet=new CSSStyleSheet({media:'s
   const signedOut = () => { try { if (winDesk()) window.desktopClient.signedOut(); } catch (_) { /* an older one */ } };
   if (location.pathname === '/login') signedOut();
   let awayCheck = 0;
+  // Coming back to a page asks the server at most once in 3 seconds: changing tabs quickly brought several questions a second. A
+  // sign-out seen in the cookies is never put off, and the clock below asks every 5 seconds anyway.
+  const ASK_AGAIN = 3000;
+  let askedAt = -Infinity;
+  const cameBack = () => { if (Math.abs(Date.now() - askedAt) >= ASK_AGAIN || pending() || changed()) check(); };
   const check = async () => {
     // P133: while this page is itself leaving for the sign-out (the Desk sets the flag before it navigates), the
     // new logout cookie must not send it to /signed-out: that would cancel the sign-in service's sign-out page
@@ -236,7 +248,7 @@ function deskPaint(css){try{if(!deskSheet){deskSheet=new CSSStyleSheet({media:'s
     // sign-in on another computer ends the lock as well (the Desk leaving ends the thin client's Work session).
     if ((document.visibilityState !== 'visible' && !thinDesk()) || location.pathname === '/login' || checking) return;
     if (document.visibilityState !== 'visible' && winDesk()) { if (Date.now() - awayCheck < 60000) return; awayCheck = Date.now(); }
-    checking = true;
+    checking = true; askedAt = Date.now();
     try {
       const r = await timedFetch('/api/method/erpnext_drive_integrations.portal.sso.session_status', { credentials: 'same-origin', cache: 'no-store' });
       const body = await r.json();
@@ -258,8 +270,8 @@ function deskPaint(css){try{if(!deskSheet){deskSheet=new CSSStyleSheet({media:'s
   setInterval(() => { if (pending() || changed()) check(); }, 500);
   setInterval(check, 5000);
   addEventListener('pageshow', check);
-  addEventListener('focus', check);
-  document.addEventListener('visibilitychange', check);
+  addEventListener('focus', cameBack);
+  document.addEventListener('visibilitychange', cameBack);
 
   // P01 idle recovery. The SSO proxy session in front of ERP (8 hours) can
   // expire while Frappe's own session is still valid. session_status bypasses

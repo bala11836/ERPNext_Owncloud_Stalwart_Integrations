@@ -5,6 +5,7 @@ const fs = require('node:fs');
 const { app, dialog, Menu, nativeImage } = require('electron');
 const core = require('./core.js');
 const win = require('./win.js');
+const { Faults } = require('./faults.js');
 
 // Left in the person's environment, these would weaken the engine; none of its other processes is there yet.
 for (const name of Object.keys(process.env)) if (core.weakensUs(name)) delete process.env[name];
@@ -19,8 +20,9 @@ const installed = path.basename(path.dirname(folder)).toLowerCase() === 'version
 const root = installed ? path.dirname(path.dirname(folder)) : path.join(process.env.LOCALAPPDATA || app.getPath('temp'), 'wc'), version = installed ? path.basename(folder) : app.getVersion();
 const data = path.join(root, 'data');
 fs.mkdirSync(data, { recursive: true });
-const log = new win.Log(data);
 const text = win.readWhole(path.join(folder, 'config.json'), 1 << 20), read = text === null ? { problem: 'missing' } : core.parseConfig(text), config = read.config || null;
+const faults = new Faults({ data, version, origin: config && config.hasNode ? config.deskOrigin : '', now: Date.now, up: win.up, read: win.readWhole, write: win.writeWhole });
+const log = new win.Log(data, t => faults.line(t));
 
 function engine() {
   app.setPath('userData', path.join(data, 'browser'));      // not data\profile: that was CEF's
@@ -55,8 +57,11 @@ if (bad.length) {
 }
 
 function start(autostart) {
+  faults.starts(win.lastOf(log.file, 256 * 1024));
   const cannot = why => {
     log.write('engine: did not start, ' + String((why && why.code) || (why && why.name) || 'unknown'));
+    faults.happened('start_failed', 'start');      // the next start sends it
+    faults.ends();
     dialog.showErrorBox((config && config.name) || 'wc', 'The program could not start. Restart the PC. If it happens again, ask your administrator.');
     app.exit(3);
   };
@@ -71,13 +76,23 @@ function start(autostart) {
   app.on('window-all-closed', () => {});
   app.on('second-instance', (e, args) => { if (up && !args.includes('--autostart')) up.bring(); });
   app.on('before-quit', e => { if (up && !up.state.ending) { e.preventDefault(); up.end(); } });
-  app.on('web-contents-created', (e, wc) => wc.on('will-attach-webview', x => x.preventDefault()));
+  app.on('web-contents-created', (e, wc) => {
+    wc.on('will-attach-webview', x => x.preventDefault());
+    wc.on('unresponsive', () => faults.slow(up ? up.partOf(wc) : 'start'));
+    wc.on('responsive', () => log.write('page: answers again'));
+  });
+  app.on('render-process-gone', (e, wc, why) => faults.gone(up ? up.partOf(wc) : 'start', why.reason));
+  app.on('child-process-gone', (e, why) => {
+    if (why.reason !== 'clean-exit') log.write(`${why.type === 'GPU' ? 'graphics' : 'helper'}: ended by itself, ${Math.abs(why.exitCode | 0)}`);
+    faults.helper(why.type, why.reason);
+  });
   app.whenReady().then(async () => {
     const { App } = require('./app.js');
-    const it = new App({ config, root, version, folder, pages: path.join(folder, 'pages'), away, checks, holds, stuck: left && holds });
+    const it = new App({ config, root, version, folder, pages: path.join(folder, 'pages'), away, checks, faults, holds, stuck: left && holds });
     it.icon = await app.getFileIcon(process.execPath, { size: 'normal' }).catch(() => nativeImage.createEmpty());
     await it.run();
     up = it;
+    faults.isUp();
     if (checks.ready) checks.ready(it);
   }).catch(cannot);
 }

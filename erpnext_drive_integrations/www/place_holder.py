@@ -30,9 +30,8 @@ def get_context(context):
         if sso.enabled() and sso.signed_out_elsewhere():
             frappe.local.response['location'] = sso.signin_page()
             raise frappe.Redirect
-        # P219: a thin client's mark (?thinclient=1) survives the sign-in, so the Desk sees it on its first start.
-        back = '/place_holder?thinclient=1' if frappe.form_dict.get('thinclient') == '1' else '/place_holder'
-        frappe.local.response['location'] = get_oauth2_authorize_url('authentik', back)
+        # P219: a thin client's mark (?thinclient=1) survives the sign-in, so the Desk sees it on its first start; so does ?thinclient=0.
+        frappe.local.response['location'] = sso.with_way(get_oauth2_authorize_url('authentik', sso.desk_page()))
         raise frappe.Redirect
     fullname = frappe.utils.get_fullname() or frappe.session.user
     parts = fullname.split()
@@ -93,13 +92,10 @@ def get_context(context):
     from erpnext_drive_integrations.cameras import desk as cameras_desk
     apps.extend(cameras_desk.entries())
     # Admin (P196) with its tabs (P369 step 1): Admin, Alerts, Devices (P196) and Thin clients (the waiting thin clients
-    # of P234, the session log of P236, LocalSend transfers of P311), each tab for those its page lets in; the icon
+    # of P234, the session log of P236, LocalSend transfers of P311) and Websites (P374), each tab for those its page lets in; the icon
     # shows when the person may open at least one tab.
     from erpnext_drive_integrations.admin_board import desk as admin_desk
     apps.extend(admin_desk.entries())
-    # P374: the thin clients' Web sites, only for System Manager.
-    from erpnext_drive_integrations.thinclient_sessions import desk as sessions_desk
-    apps.extend(sessions_desk.entries())
     # P189: each application only for the roles the admin named in Desk App Access (no row: everyone).
     from erpnext_drive_integrations.portal import app_access
     context.portal_apps = app_access.visible(apps)
@@ -126,6 +122,9 @@ def get_context(context):
     from erpnext_drive_integrations.portal import web_app
     context.screen_name = web_app.name_for_desk(web_app.person_on_screen(frappe.session.user, fullname))
     context.web_app = web_app.for_desk(bool(app_access.visible([{'id': 'web'}])))
+    # The box "Shortcuts", from the one list.
+    from erpnext_drive_integrations.portal import shortcuts
+    context.shortcuts = shortcuts.for_desk()
     # P277: how many files the Desk keeps open at once (Desk File Tab Settings, default 4, 2 to 12).
     from erpnext_drive_integrations.portal import file_tabs
     context.file_tabs = file_tabs.settings()

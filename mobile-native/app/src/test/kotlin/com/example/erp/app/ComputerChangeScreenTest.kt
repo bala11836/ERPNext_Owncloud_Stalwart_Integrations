@@ -268,6 +268,19 @@ class ComputerChangeScreenTest {
         assertEquals(0, sent.size)
     }
 
+    /** P412: a server that failed says only the short text while the page tries again by itself. */
+    @Test
+    fun aServerThatFailedSaysOnlyTheShortText() {
+        read = Reply.Answer(500)
+        open()
+        tap("Read the change")
+        shown("Didn't work. Trying...")
+        absent("could not answer just now")
+        read = Reply.Answer(200, fields = shownChange)
+        passNow()
+        shown("Change this setting?")
+    }
+
     @Test
     fun aFingerprintNotGivenSendsNothing() {
         sign = { what, done -> asked += what; done(false, null) }

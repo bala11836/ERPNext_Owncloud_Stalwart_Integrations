@@ -74,7 +74,7 @@ internal fun ComputerChangeScreen(server: ServerAdminLists, sign: Sign, onLeave:
                 when {
                     trouble == null -> Status(StatusKind.WAIT, "Reading the settings.")
                     trouble.auto -> {
-                        Notice(StatusKind.NONE, if (trouble.why == Why.SLOW_DOWN) byItselfNow(Why.SLOW_DOWN) else trouble.words)
+                        Notice(StatusKind.NONE, if (trouble.why == Why.SLOW_DOWN || trouble.why == Why.SERVER_FAILED) byItselfNow() else trouble.words)
                         AutoRecover(true) { version++ }
                         QuietRetry { version++ }
                     }

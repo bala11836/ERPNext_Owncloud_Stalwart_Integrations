@@ -101,7 +101,11 @@ class SessionsScreenTest {
     private val server = ServerSessions(reader, writer, Tracer())
 
     @Before
-    fun forget() = InboxIds.clear()
+    fun forget() {
+        InboxIds.clear()
+        // The network state another test left behind changes the words of a failed reading.
+        Recover.reset()
+    }
 
     @After
     fun letGo() {

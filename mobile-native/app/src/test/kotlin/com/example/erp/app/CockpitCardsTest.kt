@@ -39,6 +39,7 @@ import java.util.concurrent.CopyOnWriteArrayList
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
+import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -62,6 +63,10 @@ class CockpitCardsTest {
 
     @get:Rule
     val compose = createComposeRule()
+
+    /** The network state another test left behind changes the words of a failed reading. */
+    @Before
+    fun fresh() = Recover.reset()
 
     private val calls = CopyOnWriteArrayList<Pair<String, Map<String, String?>>>()
     private val figures = ConcurrentHashMap<String, Reply>()

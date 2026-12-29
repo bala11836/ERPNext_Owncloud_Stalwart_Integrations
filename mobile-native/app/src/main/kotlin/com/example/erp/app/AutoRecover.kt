@@ -259,9 +259,9 @@ internal fun WaitingRead(why: Why, text: String, sent: Boolean = false, tap: () 
         val line = if (after && Recover.online != false) Recovery.AFTER_SEND else byItselfNow(why)
         val own = text == why.sentence
         val busy = why == Why.SLOW_DOWN && own
-        // A 429's own sentence is that line already, and a server that failed says only the line (P412): the report of a
-        // test version still names the reason, the same words while the line changes.
-        if (own && !after && (busy || why == Why.SERVER_FAILED)) Status(StatusKind.BAD, line, Modifier.reportError(StatusKind.BAD, if (busy) line else text))
+        // A 429's own sentence is that line already, and a server that failed says only the line (P412). Reported under the
+        // reason's sentence, which stays the same while the line changes: one fault is one report.
+        if (own && !after && (busy || why == Why.SERVER_FAILED)) Status(StatusKind.BAD, line, Modifier.reportError(StatusKind.BAD, text))
         else {
             if (busy) Status(StatusKind.BAD, SlowDown.SLOW_DOWN, report = true)
             else Status(if (why == Why.NO_CONNECTION) StatusKind.NONE else StatusKind.BAD, text, report = true)

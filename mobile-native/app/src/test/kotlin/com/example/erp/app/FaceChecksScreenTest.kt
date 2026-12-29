@@ -542,13 +542,23 @@ class FaceChecksScreenTest {
     @Test
     @Config(qualifiers = "w1100dp-h800dp")
     fun aFaceListThatMustWaitNeverReadsAsAFailedDecision() {
-        show()
-        tap("Worker One")
-        mustWait = true
-        tap("Confirm with your fingerprint")
-        shown(FaceRegistration.CONFIRMED)
-        shown("Please try again later.")
-        absent("Didn't work.")
+        // Held until the screen saw it on its way: only then is the list read again after it.
+        val held = CountDownLatch(1)
+        beforeAnswer = { _, _ -> held.await(WAIT_MS, TimeUnit.MILLISECONDS) }
+        try {
+            show()
+            tap("Worker One")
+            mustWait = true
+            tap("Confirm with your fingerprint")
+            compose.waitUntil(WAIT_MS) { sent.size == 1 }
+            compose.waitForIdle()
+            held.countDown()
+            shown(FaceRegistration.CONFIRMED)
+            shown("Please try again later.")
+            absent("Didn't work.")
+        } finally {
+            held.countDown()
+        }
     }
 
     /** While a decision is on its way no reading starts by itself; once it ended, the list is read once. */

@@ -217,7 +217,7 @@ class ServerFaceRegisterTest {
         try {
             people = People(null)
             show()
-            shown("The workers could not be loaded.")
+            shown("Workers didn't load.")
             assertEquals(1, compose.onAllNodes(hasText("Try again") and hasClickAction()).fetchSemanticsNodes().size)
             people = People(listOf(FacePerson("EMP-1", "Worker One", WorkerFace.NOT_REGISTERED, true)))
             com.example.erp.app.passNow()
@@ -236,7 +236,7 @@ class ServerFaceRegisterTest {
         try {
             people = People(null, unread = Unread(Why.NO_CONNECTION, retry = true))
             show()
-            shown("The workers could not be loaded.")
+            shown("Workers didn't load.")
             // b42: no tap; the quiet "Try again" shows only after the automatic tries gave up.
             assertEquals(0, compose.onAllNodes(hasText("Try again") and hasClickAction()).fetchSemanticsNodes().size)
             people = People(listOf(FacePerson("EMP-1", "Worker One", WorkerFace.NOT_REGISTERED, true)))
@@ -356,13 +356,13 @@ class ServerFaceRegisterTest {
         .joinToString("\n") { node -> node.config[androidx.compose.ui.semantics.SemanticsProperties.Text].joinToString(" ") { it.text } }
     private fun times(text: String) = page().split(text).size - 1
 
-    /** The owner's agent, 28 Dec 2026: without a connection the reason and "read again by itself" stand once, for the workers and the agreement together. */
+    /** The owner's agent, 28 Dec 2026: without a connection the reason stands once, for the workers and the agreement together. */
     @Test
     fun withoutAConnectionTheReasonStandsOnce() {
         start.set(com.example.erp.core.Reply.NoConnection("no signal"))
         faces {
-            waitFor("${FaceRegistration.NO_WORKERS} ${FaceRegistration.NO_AGREEMENT} ${FaceRegistration.NEEDS_SERVER}")
-            for (text in listOf(FaceRegistration.NO_WORKERS, FaceRegistration.NO_AGREEMENT, "needs a connection", "with signal", com.example.erp.core.Recovery.BY_ITSELF))
+            waitFor("Workers didn't load. Agreement didn't load. Check your connection.")
+            for (text in listOf(FaceRegistration.NO_WORKERS, FaceRegistration.NO_AGREEMENT, "Check your connection.", "onnection"))
                 assertEquals(text, 1, times(text))
             assertEquals("the app reads it again by itself", 0, compose.onAllNodes(hasText("Try again") and hasClickAction()).fetchSemanticsNodes().size)
             fun reads() = listOf(asked(com.example.erp.app.ServerAttendance.BOOTSTRAP), asked(FaceRegistration.AGREEMENT))
@@ -381,14 +381,18 @@ class ServerFaceRegisterTest {
         start.set(com.example.erp.core.Reply.Answer(403, fields = mapOf("code" to "not_allowed")))
         faces {
             waitFor("${FaceRegistration.NO_WORKERS} ${Why.NOT_ALLOWED.sentence}")
-            for (text in listOf("needs a connection", "with signal", com.example.erp.core.Recovery.BY_ITSELF)) assertEquals(text, 0, times(text))
+            for (text in listOf("onnection", "with signal", "Trying...")) assertEquals(text, 0, times(text))
             repeat(2) { com.example.erp.app.passNow(); compose.waitForIdle(); Thread.sleep(200); compose.waitForIdle() }
             assertEquals("a refusal is not read by itself", 1, asked(com.example.erp.app.ServerAttendance.BOOTSTRAP))
             start.set(com.example.erp.core.Reply.Answer(500))
             tap("Try again")
-            waitFor("${FaceRegistration.NO_WORKERS} ${Why.SERVER_FAILED.sentence}")
-            assertEquals(0, times("needs a connection"))
-            assertEquals(1, times(com.example.erp.core.Recovery.BY_ITSELF))
+            waitFor("Workers didn't load. Trying...")
+            assertEquals(0, times("onnection"))
+            assertEquals(0, compose.onAllNodes(hasText("Try again") and hasClickAction()).fetchSemanticsNodes().size)
+            compose.runOnIdle { com.example.erp.app.slowNow() }
+            waitFor("Try again")
+            assertEquals("the app's own tries slowed down", 0, times("Trying..."))
+            assertEquals(1, times(FaceRegistration.NO_WORKERS))
             start.set(teamRead)
             com.example.erp.app.passNow()
             waitFor("Register Worker One")
@@ -403,7 +407,7 @@ class ServerFaceRegisterTest {
         faces {
             waitFor("Register Worker One")
             waitFor("${FaceRegistration.NO_AGREEMENT} ${Why.NOT_ALLOWED.sentence}")
-            for (text in listOf("needs a connection", "with signal", com.example.erp.core.Recovery.BY_ITSELF)) assertEquals(text, 0, times(text))
+            for (text in listOf("onnection", "with signal", "Trying...")) assertEquals(text, 0, times(text))
             agreementRead = com.example.erp.core.Reply.Answer(200, fields = mapOf("version" to "v1", "texts" to """{"English": "The agreement."}"""))
             assertEquals(1, asked(FaceRegistration.AGREEMENT))
             tap("Try again")
@@ -420,8 +424,8 @@ class ServerFaceRegisterTest {
         start.set(com.example.erp.core.Reply.Answer(403, fields = mapOf("code" to "not_allowed")))
         faces {
             waitFor("${FaceRegistration.NO_WORKERS} ${Why.NOT_ALLOWED.sentence}")
-            waitFor("${FaceRegistration.NO_AGREEMENT} ${FaceRegistration.NEEDS_SERVER}")
-            for (text in listOf(FaceRegistration.NO_WORKERS, FaceRegistration.NO_AGREEMENT, Why.NOT_ALLOWED.sentence, FaceRegistration.NEEDS_SERVER, com.example.erp.core.Recovery.BY_ITSELF))
+            waitFor("Agreement didn't load. Check your connection.")
+            for (text in listOf(FaceRegistration.NO_WORKERS, FaceRegistration.NO_AGREEMENT, Why.NOT_ALLOWED.sentence, "Check your connection."))
                 assertEquals(text, 1, times(text))
             assertEquals("the refusal's button only", 1, compose.onAllNodes(hasText("Try again") and hasClickAction()).fetchSemanticsNodes().size)
         }

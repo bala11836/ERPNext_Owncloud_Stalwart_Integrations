@@ -43,7 +43,11 @@ import androidx.compose.ui.window.SecureFlagPolicy
 import com.example.erp.app.AppDialog
 import com.example.erp.app.FaceRegistrar
 import com.example.erp.app.ServerFaceUnanswered
-import com.example.erp.app.MissingRead
+import com.example.erp.app.ActionMessage
+import com.example.erp.app.AutoRecover
+import com.example.erp.app.Panel
+import com.example.erp.app.QuietRetry
+import com.example.erp.app.Recover
 import com.example.erp.core.Unanswered
 import com.example.erp.core.Unread
 import com.example.erp.core.Agreement
@@ -53,6 +57,7 @@ import com.example.erp.app.FaceWho
 import com.example.erp.core.Enrolled
 import com.example.erp.core.FacePicks
 import com.example.erp.core.FaceRegistration
+import com.example.erp.core.Why
 import com.example.erp.core.WorkerFace
 import com.example.erp.app.TopBar
 import com.example.erp.app.Look
@@ -357,15 +362,15 @@ internal fun ServerFaceRegister(
         val noAgreement = agreementUnread
         val noWorkers = peopleUnread
         val both = noAgreement != null && noAgreement == noWorkers
-        if (noAgreement != null && !both) MissingRead(noAgreement.why, { loadAgreement() }, noAgreement.sentence(FaceRegistration.NO_AGREEMENT), noAgreement.retry)
+        if (noAgreement != null && !both) NotLoaded(noAgreement, FaceRegistration.NO_AGREEMENT) { loadAgreement() }
         val list = people
         when {
             // R13: an older server's retired `face_off`: its sentence, and no "Try again" (it would change nothing).
             faceOff -> Text(FaceRegistration.FACE_OFF, fontSize = 16.sp, color = Look.Bad)
-            noWorkers != null -> MissingRead(
-                noWorkers.why, { if (both) loadAgreement(); loadPeople() },
-                noWorkers.sentence(if (both) "${FaceRegistration.NO_WORKERS} ${FaceRegistration.NO_AGREEMENT}" else FaceRegistration.NO_WORKERS), noWorkers.retry,
-            )
+            noWorkers != null -> NotLoaded(noWorkers, if (both) "${FaceRegistration.NO_WORKERS} ${FaceRegistration.NO_AGREEMENT}" else FaceRegistration.NO_WORKERS) {
+                if (both) loadAgreement()
+                loadPeople()
+            }
             list == null -> Text("Reading the workers.", fontSize = 16.sp, color = Look.Ink)
             list.isEmpty() -> Text("Nobody is on the list to register.", fontSize = 16.sp, color = Look.Ink)
         }
@@ -424,6 +429,17 @@ internal fun ServerFaceRegister(
                 OutlinedButton(onClick = { asking = null }, modifier = Modifier.height(56.dp)) { Text("Do not ask", fontSize = 16.sp) }
             }
         }
+    }
+}
+
+/** The workers or the agreement ([what]) not loaded: read again by itself after no connection or a server failure (b42), else the reason with "Try again". */
+@Composable
+private fun NotLoaded(unread: Unread, what: String, again: () -> Unit) {
+    if (!unread.retry) return ActionMessage(StatusKind.BAD, unread.sentence(what), "Try again", again)
+    AutoRecover(true, again)
+    Panel {
+        Status(if (unread.why == Why.NO_CONNECTION) StatusKind.NONE else StatusKind.BAD, unread.sentence(what, Recover.slow), report = true)
+        QuietRetry(again)
     }
 }
 

@@ -689,7 +689,7 @@ class ServerApprovalsTest {
         documentReply = Reply.Answer(500)
         showDocument()
         waitFor(com.example.erp.core.Why.SERVER_FAILED.sentence)
-        shown(com.example.erp.core.Recovery.BY_ITSELF)
+        shown(com.example.erp.core.Recovery.byItself(com.example.erp.core.Why.SERVER_FAILED))
         absent("no connection")
         assertEquals(0, compose.onAllNodes(hasText("Try again") and hasClickAction()).fetchSemanticsNodes().size)
         documentReply = null

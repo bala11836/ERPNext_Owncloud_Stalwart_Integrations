@@ -91,8 +91,16 @@ data class People(val list: List<FacePerson>?, val off: Boolean = false, val unr
  * itself (b42, Recovery R13), never a refusal.
  */
 data class Unread(val why: Why, val retry: Boolean) {
-    /** What the faces page says: [what] could not be loaded, and why. Only no connection asks for signal. */
-    fun sentence(what: String): String = "$what ${if (why == Why.NO_CONNECTION) FaceRegistration.NEEDS_SERVER else why.sentence}"
+    /**
+     * What the faces page says: [what] didn't load, and why. Only no connection asks to check it; another failure says that
+     * the app tries while it does, and nothing more once its tries slowed down ([slow]: "Try again" shows then).
+     */
+    fun sentence(what: String, slow: Boolean = false): String = when {
+        why == Why.NO_CONNECTION -> "$what Check your connection."
+        !retry -> "$what ${why.sentence}"
+        slow -> what
+        else -> "$what Trying..."
+    }
 
     companion object {
         /** An answer came that could not be understood. */
@@ -139,8 +147,8 @@ object FaceRegistration {
     const val REGISTERED = "Registered."
     const val OWN_FACE = "You cannot register your own face. HR registers it."
     const val AFTER_DELETION = "This worker's face was deleted. Only HR or the admin can register it again."
-    const val NO_AGREEMENT = "The face agreement could not be loaded."
-    const val NO_WORKERS = "The workers could not be loaded."
+    const val NO_AGREEMENT = "Agreement didn't load."
+    const val NO_WORKERS = "Workers didn't load."
     const val NO_AGREEMENT_TEXT = "The face agreement's text is not in the company system yet. Ask your admin."
     const val TOO_FEW = "Not enough straight-on photos were taken. Take it again."
     /** R13: `face_off` is retired (no face switch since #218 c27242c1); an older server's answer still reads plainly. */

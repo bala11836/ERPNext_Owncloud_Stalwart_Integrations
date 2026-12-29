@@ -124,7 +124,7 @@ class SpreadTest {
         hold.note("m", 429, "10", wall)
         assertEquals(60_000L, hold.leftMs("m"))
         assertEquals("Please try again later.", SlowDown.SLOW_DOWN)
-        // Reads say the same words, and a pass reads them again (the hold keeps it from sending early).
+        // Reads have words of their own, and a pass reads them again (the hold keeps it from sending early).
         assertEquals(Why.SLOW_DOWN, HrRead.why(Reply.Answer(429)))
         assertEquals("a reading; a save keeps its own words", "Didn't work.", Why.SLOW_DOWN.sentence)
         assertTrue(Recovery.retries(Reply.Answer(429)))

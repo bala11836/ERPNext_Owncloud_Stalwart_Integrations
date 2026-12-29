@@ -1065,6 +1065,16 @@ class AdminListsScreensTest {
         assertEquals(2, reads.get())
     }
 
+    /** A test message is asked for, not only read: a 429 keeps the words of something sent. */
+    @Test
+    fun aTestMessageAskedToWaitKeepsItsWords() {
+        test = Reply.Answer(429)
+        compose.setContent { ErpTheme(Palettes.LIGHT) { ReceiversScreen(server, { _, done -> done(true, null) }, onLeave = {}, hears = true) } }
+        tap("Send the test message to Receiver Two")
+        shown("Please try again later.")
+        absent("Didn't work.")
+    }
+
     /** While a test message is asked for nothing is read by itself; its answer in words then stays through the reading. */
     @Test
     fun theReceiversAnswerStaysWhenTheListIsReadAgain() {

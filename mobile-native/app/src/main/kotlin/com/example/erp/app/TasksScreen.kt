@@ -60,6 +60,7 @@ import com.example.erp.core.Pending
 import com.example.erp.core.Tasks
 import com.example.erp.core.TeamTask
 import com.example.erp.core.Tone
+import com.example.erp.core.Why
 import java.time.LocalDate
 import java.time.LocalDateTime
 import java.time.ZoneId
@@ -556,7 +557,7 @@ private fun FinishedList(
             // b42: a reading lost to the connection is read again by itself, with the quiet "Try again"; a refusal keeps its own.
             if (why.second) {
                 AutoRecover(true, onMore)
-                Notice(StatusKind.NONE, "${why.first} ${byItselfNow(offline = why.first == Tasks.NO_CONNECTION)}")
+                Notice(StatusKind.NONE, "${why.first} ${byItselfNow(if (why.first == Tasks.NO_CONNECTION) Why.NO_CONNECTION else Why.SERVER_FAILED)}")
                 QuietRetry(onMore)
             } else {
                 Notice(StatusKind.NONE, why.first)

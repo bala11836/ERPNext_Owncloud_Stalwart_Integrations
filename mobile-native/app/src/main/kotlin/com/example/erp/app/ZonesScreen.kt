@@ -290,7 +290,10 @@ private fun Invitations(site: TeamSite, read: Listed<List<WalkInvitation>>?, fre
     val list = read?.value
     when {
         read == null -> Status(StatusKind.WAIT, "Reading the invitations.")
-        list == null -> Status(if (read.offline) StatusKind.NONE else StatusKind.BAD, read.problem ?: "", report = true)
+        list == null -> {
+            Status(if (read.offline) StatusKind.NONE else StatusKind.BAD, read.problem ?: "", report = true)
+            if (!sending.busy && sending.answer?.back != true) SmallAction("Try again", onDone)
+        }
         list.isEmpty() -> Text("No open invitation.", style = MaterialTheme.typography.bodyLarge, color = Look.Muted)
         else -> {
             val now = LocalDateTime.now()

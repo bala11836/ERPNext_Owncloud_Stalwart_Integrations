@@ -227,7 +227,7 @@ class RecoveryTest {
         val two = Recovery().apply { known(true); held(10_000, 0); held(2_000, 1_000) }
         assertFalse(two.pass(9_999, open))
         assertTrue(two.pass(10_000, open))
-        // The words: "shortly" for a wait, "when the connection is back" for the rest.
+        // The words: check the connection without one; for the rest that the app tries, until its tries slowed down.
         assertEquals("Check your connection.", Recovery.byItself(Why.NO_CONNECTION, slow = true))
         for (why in listOf(Why.SLOW_DOWN, Why.SERVER_FAILED)) {
             assertEquals("Didn't work. Trying...", Recovery.byItself(why))

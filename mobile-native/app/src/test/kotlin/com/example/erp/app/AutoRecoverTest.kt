@@ -145,6 +145,21 @@ class AutoRecoverTest {
         absent("Trying...")
     }
 
+    /** R7: without a network no pass goes, so "Trying..." would be untrue, also after a server that failed. */
+    @Test
+    fun aFailingServerThenNoNetworkSaysCheckYourConnection() {
+        list = Reply.Answer(429)
+        compose.setContent { ErpTheme(Palettes.LIGHT) { Column { CockpitFigures(cockpit) } } }
+        waitFor(Recovery.BY_ITSELF_SOON)
+        compose.runOnIdle { Recover.network(false) }
+        waitFor(Recovery.BY_ITSELF)
+        absent("Trying...")
+        assertEquals("Check your connection.", byItselfNow())
+        compose.runOnIdle { Recover.known(true) }
+        waitFor(Recovery.BY_ITSELF_SOON)
+        assertEquals("Didn't work. Trying...", byItselfNow())
+    }
+
     @Test
     fun aRefusalKeepsItsTryAgainAndIsNotReadByItself() {
         list = Reply.Answer(403, fields = mapOf("code" to "not_allowed"))

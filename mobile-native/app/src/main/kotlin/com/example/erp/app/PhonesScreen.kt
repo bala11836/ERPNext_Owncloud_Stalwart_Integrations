@@ -260,7 +260,7 @@ internal fun <T> rememberListed(version: Int, byItself: Boolean = false, read: (
 @Composable
 internal fun ListedProblem(read: Listed<*>, byItself: Boolean = true, again: () -> Unit) {
     val waits = read.waits
-    if (waits != null && byItself && !AdminListIds.sending) WaitingRead(waits, read.problem.orEmpty(), again)
+    if (waits != null && byItself && !AdminListIds.sending) WaitingRead(waits, read.problem.orEmpty(), tap = again)
     else ActionMessage(if (read.offline) StatusKind.NONE else StatusKind.BAD, read.problem.orEmpty(), "Try again", onAct = again)
 }
 

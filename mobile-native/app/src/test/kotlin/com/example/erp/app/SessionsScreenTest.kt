@@ -236,6 +236,17 @@ class SessionsScreenTest {
         shown("were ended")
     }
 
+    /** The devices were ended, then the list was asked to wait: "Didn't work." would be taken for the ending. */
+    @Test
+    fun aListThatMustWaitNeverReadsAsAFailedEnding() {
+        show()
+        list = Reply.Answer(429)
+        tap("End other sessions")
+        shown("2 other sign-ins were ended.")
+        shown("Please try again later.")
+        absent("Didn't work.")
+    }
+
     @Test
     fun noConnectionOffersTryAgain_andAnEmptyListSaysSo() {
         list = Reply.NoConnection("timeout")

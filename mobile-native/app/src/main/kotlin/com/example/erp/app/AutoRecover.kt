@@ -28,6 +28,7 @@ import com.example.erp.core.Recovery
 import com.example.erp.core.RequestStatus
 import com.example.erp.core.Spread
 import com.example.erp.core.Why
+import com.example.erp.core.SlowDown
 import java.util.concurrent.CopyOnWriteArraySet
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
@@ -233,30 +234,33 @@ internal fun QuietRetry(onClick: () -> Unit) {
     if (Recover.slow) SmallAction("Try again", onClick)
 }
 
-/** [Recovery.byItself] for a page that keeps no [Why]: [offline] as it knows it, else as the phone's own network tells. */
-internal fun byItselfNow(offline: Boolean = Recover.online == false): String = Recovery.byItself(if (offline) Why.NO_CONNECTION else Why.SERVER_FAILED, Recover.slow)
+/** [Recovery.byItself] now: without a network no pass goes (R7), so nothing is tried, whatever [why] was; a page that keeps no [Why] leaves it out. */
+internal fun byItselfNow(why: Why = Why.SERVER_FAILED): String = Recovery.byItself(if (Recover.online == false) Why.NO_CONNECTION else why, Recover.slow)
 
 /**
  * A part that could not be read, in place of a "Try again" card: read again by itself where that can help (R11), with
  * the quiet "Try again" once the automatic tries slowed down; otherwise (a refusal the person or the admin must act
- * on) the card with its "Try again" as before.
+ * on) the card with its "Try again" as before. [sent]: the answer to something sent stands beside it ([Recovery.AFTER_SEND]).
  */
 @Composable
-internal fun MissingRead(why: Why, again: () -> Unit, text: String = why.sentence, auto: Boolean = Recovery.auto(why), tap: () -> Unit = again) {
+internal fun MissingRead(why: Why, again: () -> Unit, text: String = why.sentence, auto: Boolean = Recovery.auto(why), sent: Boolean = false, tap: () -> Unit = again) {
     if (!auto) return ActionMessage(StatusKind.BAD, text, "Try again", tap)
     AutoRecover(true, again)
-    WaitingRead(why, text, tap)
+    WaitingRead(why, text, sent, tap)
 }
 
 /** What [MissingRead] shows of a reading that is read again by itself, for a page that joins the recovery on its own. */
 @Composable
-internal fun WaitingRead(why: Why, text: String, tap: () -> Unit) {
+internal fun WaitingRead(why: Why, text: String, sent: Boolean = false, tap: () -> Unit) {
     Panel {
-        val line = Recovery.byItself(why, Recover.slow)
+        val after = sent && why != Why.NO_CONNECTION
+        val line = if (after) Recovery.AFTER_SEND else byItselfNow(why)
+        val busy = why == Why.SLOW_DOWN && text == why.sentence
         // A 429's own sentence is that line already: said once.
-        if (text == Why.SLOW_DOWN.sentence) Status(StatusKind.BAD, line, report = true)
+        if (busy && !after) Status(StatusKind.BAD, line, report = true)
         else {
-            Status(if (why == Why.NO_CONNECTION) StatusKind.NONE else StatusKind.BAD, text, report = true)
+            if (busy) Status(StatusKind.BAD, SlowDown.SLOW_DOWN, report = true)
+            else Status(if (why == Why.NO_CONNECTION) StatusKind.NONE else StatusKind.BAD, text, report = true)
             Text(line, style = MaterialTheme.typography.bodyMedium, color = Look.Muted)
         }
         QuietRetry(tap)

@@ -35,8 +35,8 @@ package com.example.erp.core
  * |     |                                                               | 1.3 times (Spread S1 to S3); R2's arrival stays now    |
  * | R15 | the server asked to wait (b58: `SlowDown`'s busy hold)       | one pass at the hold's end, not before (a pass then    |
  * |     |                                                               | would only be answered "held"); locked or without a    |
- * |     |                                                               | network: as R3, R7. Said: "read again by itself        |
- * |     |                                                               | shortly" ([byItself])                                  |
+ * |     |                                                               | network: as R3, R7. Said: "Didn't work. Trying..."     |
+ * |     |                                                               | ([byItself])                                           |
  * | L1  | the place is still being read                                 | nothing more is asked                                  |
  * | L2  | a fix inside the site, or found where no fence is set         | done                                                   |
  * | L3  | a fix the phone marks as made up                              | done: the person reads it                              |
@@ -204,6 +204,9 @@ class Recovery(private val spread: Spread = Spread.NONE) {
 
         /** Said of a reading once the app's own tries did not help, beside "Try again"; never of something sent or signed. */
         const val NOT_HELPED = "Didn't work."
+
+        /** Beside the answer to something sent or signed "Didn't work." could be taken for that answer: these words stay there. */
+        const val AFTER_SEND = "It is read again by itself shortly."
 
         /** R11, R12, R15: what is said under a reading that failed for [why] and is read again by itself; [slow]: its tries slowed down. */
         fun byItself(why: Why, slow: Boolean = false): String = when {

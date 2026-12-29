@@ -438,7 +438,7 @@ private fun NotLoaded(unread: Unread, what: String, again: () -> Unit) {
     if (!unread.retry) return ActionMessage(StatusKind.BAD, unread.sentence(what), "Try again", again)
     AutoRecover(true, again)
     Panel {
-        Status(if (unread.why == Why.NO_CONNECTION) StatusKind.NONE else StatusKind.BAD, unread.sentence(what, Recover.slow), report = true)
+        Status(if (unread.why == Why.NO_CONNECTION) StatusKind.NONE else StatusKind.BAD, unread.sentence(what, Recover.slow, offline = Recover.online == false), report = true)
         QuietRetry(again)
     }
 }

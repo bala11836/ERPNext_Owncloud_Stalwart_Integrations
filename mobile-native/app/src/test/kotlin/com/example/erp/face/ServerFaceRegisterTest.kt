@@ -206,7 +206,7 @@ class ServerFaceRegisterTest {
         people = People(null, off = true)
         show()
         shown(FaceRegistration.FACE_OFF)
-        assertEquals(0, compose.onAllNodesWithText("could not be loaded", substring = true).fetchSemanticsNodes().size)
+        assertEquals(0, compose.onAllNodesWithText("didn't load", substring = true).fetchSemanticsNodes().size)
         assertEquals(0, compose.onAllNodes(hasText("Try again") and hasClickAction()).fetchSemanticsNodes().size)
     }
 
@@ -336,9 +336,9 @@ class ServerFaceRegisterTest {
         // A save without a final answer from before: "Send again" stands at its worker's row only.
         unanswered[FaceRegistration.key(FaceRegistration.ENROL, "EMP-1")] = Unanswered(FaceRegistration.ENROL, "EMP-1", emptyMap())
         faces {
-            waitFor("The workers could not be loaded.")
+            waitFor(FaceRegistration.NO_WORKERS)
             repeat(2) { com.example.erp.app.passNow(); compose.waitForIdle(); Thread.sleep(200); compose.waitForIdle() }
-            waitFor("The workers could not be loaded.")
+            waitFor(FaceRegistration.NO_WORKERS)
             for (text in listOf("Nobody is on the list", "Worker One", "Own Row", "Register ", "Take the face", "Send again", "Send the request")) gone(text)
             assertEquals(listOf(0, 0), listOf(asked(FaceRegistration.SITES), asked(FaceRegistration.PEOPLE)))
             assertTrue(written.isEmpty())
@@ -389,7 +389,15 @@ class ServerFaceRegisterTest {
             waitFor("Workers didn't load. Trying...")
             assertEquals(0, times("onnection"))
             assertEquals(0, compose.onAllNodes(hasText("Try again") and hasClickAction()).fetchSemanticsNodes().size)
-            compose.runOnIdle { com.example.erp.app.slowNow() }
+            // A minute of failing: the app's own tries slowed down. Locked meanwhile, so nothing is read by it.
+            compose.runOnIdle {
+                val from = com.example.erp.app.Recover.clock()
+                for (after in listOf(0L, 30_000L, 60_000L)) {
+                    com.example.erp.app.Recover.clock = { from + after }
+                    com.example.erp.app.Recover.tick(open = false)
+                }
+                androidx.compose.runtime.snapshots.Snapshot.sendApplyNotifications()
+            }
             waitFor("Try again")
             assertEquals("the app's own tries slowed down", 0, times("Trying..."))
             assertEquals(1, times(FaceRegistration.NO_WORKERS))
@@ -466,8 +474,8 @@ class ServerFaceRegisterTest {
     fun tryAgainAfterARefusedTeamReadsTheTeam() {
         start.set(com.example.erp.core.Reply.Answer(403, fields = mapOf("code" to "not_allowed")))
         faces {
-            waitFor("The workers could not be loaded.")
-            repeat(2) { tap("Try again"); compose.waitForIdle(); waitFor("The workers could not be loaded.") }
+            waitFor(FaceRegistration.NO_WORKERS)
+            repeat(2) { tap("Try again"); compose.waitForIdle(); waitFor(FaceRegistration.NO_WORKERS) }
             assertEquals(3, asked(com.example.erp.app.ServerAttendance.BOOTSTRAP))
             start.set(teamRead)
             tap("Try again")

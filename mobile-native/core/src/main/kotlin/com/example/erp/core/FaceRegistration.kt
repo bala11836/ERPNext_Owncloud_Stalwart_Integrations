@@ -93,12 +93,13 @@ data class People(val list: List<FacePerson>?, val off: Boolean = false, val unr
 data class Unread(val why: Why, val retry: Boolean) {
     /**
      * What the faces page says: [what] didn't load, and why. Only no connection asks to check it; another failure says that
-     * the app tries while it does, and nothing more once its tries slowed down ([slow]: "Try again" shows then).
+     * the app tries while it does ([offline]: without a network it tries nothing), and nothing more once its tries slowed
+     * down ([slow]) or it was asked to wait and tries nothing: "Try again" shows then.
      */
-    fun sentence(what: String, slow: Boolean = false): String = when {
-        why == Why.NO_CONNECTION -> "$what Check your connection."
+    fun sentence(what: String, slow: Boolean = false, offline: Boolean = false): String = when {
+        why == Why.NO_CONNECTION || (retry && offline) -> "$what Check your connection."
+        slow || (!retry && why == Why.SLOW_DOWN) -> what
         !retry -> "$what ${why.sentence}"
-        slow -> what
         else -> "$what Trying..."
     }
 

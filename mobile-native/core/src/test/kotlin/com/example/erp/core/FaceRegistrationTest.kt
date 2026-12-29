@@ -75,7 +75,9 @@ class FaceRegistrationTest {
         for (why in listOf(Why.SERVER_FAILED, Why.SLOW_DOWN)) {
             assertEquals("Agreement didn't load. Trying...", Unread(why, retry = true).sentence(FaceRegistration.NO_AGREEMENT))
             assertEquals("Agreement didn't load.", Unread(why, retry = true).sentence(FaceRegistration.NO_AGREEMENT, slow = true))
+            assertEquals("nothing is tried without a network", "Agreement didn't load. Check your connection.", Unread(why, retry = true).sentence(FaceRegistration.NO_AGREEMENT, offline = true))
         }
+        assertEquals("the button alone", "Workers didn't load.", Unread(Why.SLOW_DOWN, retry = false).sentence(FaceRegistration.NO_WORKERS))
         assertEquals("Workers didn't load. ${Why.NOT_ALLOWED.sentence}", Unread(Why.NOT_ALLOWED, retry = false).sentence(FaceRegistration.NO_WORKERS))
     }
 

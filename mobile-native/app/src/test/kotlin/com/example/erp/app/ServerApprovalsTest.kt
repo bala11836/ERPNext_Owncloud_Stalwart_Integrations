@@ -703,7 +703,8 @@ class ServerApprovalsTest {
         documentReply = Reply.Answer(403)
         showDocument()
         waitFor("You may not open this, or it no longer waits.")
-        absent("It is read again by itself")
+        absent("Trying...")
+        absent(com.example.erp.core.Recovery.BY_ITSELF)
         absent("Try again")
         noReadingByItself("refused")
     }
@@ -714,7 +715,8 @@ class ServerApprovalsTest {
         showDocument()
         waitFor(ApprovalDocument.UNREADABLE)
         shown("Try again")
-        absent("It is read again by itself")
+        absent("Trying...")
+        absent(com.example.erp.core.Recovery.BY_ITSELF)
         noReadingByItself("refused")
     }
 
@@ -730,7 +732,8 @@ class ServerApprovalsTest {
             showDocument()
             waitFor(ApprovalDocument.UNREADABLE)
             shown(ApprovalDocument.KEPT)
-            absent("It is read again by itself")
+            absent("Trying...")
+            absent(com.example.erp.core.Recovery.BY_ITSELF)
             documentReply = null
             noReadingByItself("held")
             box.forget()

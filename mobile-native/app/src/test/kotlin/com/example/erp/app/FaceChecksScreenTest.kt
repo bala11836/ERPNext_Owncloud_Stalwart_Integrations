@@ -96,6 +96,10 @@ class FaceChecksScreenTest {
     @Volatile
     private var offline = false
 
+    /** Set: the server asks every reading to wait. */
+    @Volatile
+    private var mustWait = false
+
     /** Set: the server does not answer a reading until the test lets it go. */
     @Volatile
     private var hang: CountDownLatch? = null
@@ -104,6 +108,7 @@ class FaceChecksScreenTest {
         reads += method to args
         hang?.await(20, TimeUnit.SECONDS)
         if (offline) return@Transport Reply.NoConnection("no signal")
+        if (mustWait) return@Transport Reply.Answer(429)
         when (method) {
             ServerAttendance.BOOTSTRAP -> Reply.Answer(200, fields = mapOf("user" to "pm@example.com",
                 "sites" to """[{"name": "S1", "label": "Site A", "approver": true}, {"name": "S2", "label": "Site B", "supervisor": true}]"""))
@@ -531,6 +536,19 @@ class FaceChecksScreenTest {
         tap("Reject with your fingerprint")
         shown(FaceRegistration.REJECTED)
         assertEquals("Not the same person.", sent.single().args["reason"])
+    }
+
+    /** On a tablet the list beside an answered decision is asked to wait: "Didn't work." would be taken for the decision. */
+    @Test
+    @Config(qualifiers = "w1100dp-h800dp")
+    fun aFaceListThatMustWaitNeverReadsAsAFailedDecision() {
+        show()
+        tap("Worker One")
+        mustWait = true
+        tap("Confirm with your fingerprint")
+        shown(FaceRegistration.CONFIRMED)
+        shown("Please try again later.")
+        absent("Didn't work.")
     }
 
     /** While a decision is on its way no reading starts by itself; once it ended, the list is read once. */

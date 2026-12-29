@@ -798,6 +798,21 @@ class ServerApprovalsTest {
         absent("on the web")
     }
 
+    /** The copy was made, then the document was asked to wait: "Didn't work." would be taken for the copy. */
+    @Test
+    fun aDocumentThatMustWaitNeverReadsAsAFailedCorrectedCopy() {
+        docstatus = 2
+        showDocument()
+        waitFor("Now: Cancelled")
+        compose.onNode(androidx.compose.ui.test.hasSetTextAction()).performTextInput("wrong rate")
+        answers += Reply.Answer(200, fields = mapOf("code" to "done", "doctype" to "Payment Entry", "name" to "DOC-payment-1", "amended_from" to "DOC-payment", "state" to "Draft", "version" to "v2"))
+        documentReply = Reply.Answer(429)
+        tap("Make a corrected copy with your fingerprint")
+        waitFor("Done: the corrected copy DOC-payment-1 is made as a draft.")
+        waitFor("Please try again later.")
+        absent("Didn't work.")
+    }
+
     /** R15, D10: a corrected copy made earlier is named; nothing new is made. */
     @Test
     fun r15_anAmendmentMadeEarlierIsNamed() {

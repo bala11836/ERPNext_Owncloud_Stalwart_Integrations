@@ -39,6 +39,7 @@ import com.example.erp.core.Inbox
 import com.example.erp.core.Jmap
 import com.example.erp.core.Said
 import com.example.erp.core.Unread
+import com.example.erp.core.SlowDown
 import com.example.erp.core.Why
 import java.io.File
 import java.util.concurrent.atomic.AtomicBoolean
@@ -204,9 +205,10 @@ internal fun DocumentPage(
                     val unread = read.unread
                     // Read again by itself only where nothing could be read (never a refusal), and not while a corrected copy
                     // is asked, sent or held.
-                    if (unread?.retry == true && !asking && !sending && !held) MissingRead(unread.why, { again++ }, read.sentence, auto = true)
+                    if (unread?.retry == true && !asking && !sending && !held) MissingRead(unread.why, { again++ }, read.sentence, auto = true, sent = said != null)
                     else {
-                        Notice(StatusKind.NONE, read.sentence)
+                        // Beside the corrected copy "Didn't work." would be taken for the copy.
+                        Notice(StatusKind.NONE, if (unread?.why == Why.SLOW_DOWN) SlowDown.SLOW_DOWN else read.sentence)
                         if (read.again) MainButton("Try again", { again++ })
                     }
                 }

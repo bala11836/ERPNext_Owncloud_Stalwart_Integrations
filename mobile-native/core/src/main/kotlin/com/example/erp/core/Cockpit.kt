@@ -159,7 +159,7 @@ object Cockpit {
     fun listable(card: NumberCard): Boolean = card.doctype?.let(DOCTYPE::matches) == true && (card.filters is List<*> || card.filters is Map<*, *>) &&
         card.parent == null && inApp(card) == null
 
-    const val NO_LIST = "This figure has no list to open."
+    const val NO_LIST = "No list for this."
 
     /** K8: the phone's own reasons, beside the server's codes. */
     const val PHONE_REFUSED = "phone_refused"

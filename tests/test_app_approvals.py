@@ -1371,6 +1371,7 @@ class Setup(unittest.TestCase):
                 return bool(made)
             return self.site.exists(doctype, name)
         fake.db.exists = exists
+        fake.db.savepoint = lambda name: None
         fake.db.set_value = lambda doctype, name, field, value, update_modified=True: self.marked.append(
             (doctype, name, field, value))
         flows = {'Old': Row(name='Old', states=[Row(state='Draft', doc_status=0, allow_edit='Employee'),
@@ -1390,7 +1391,7 @@ class Setup(unittest.TestCase):
         self.assertEqual(self.marked, [('Workflow Transition', 'T1', 'sends_for_approval', 1)],
                          'not the step straight to Approved, which is a decision')
         self.assertEqual(setup.install(), {'marked': [], 'switched': []}, 'only when the marks are first made')
-        self.assertEqual(self.tracking, [(('Workflow', None, 'track_changes', 1, 'Check'), {'for_doctype': True})] * 2,
+        self.assertEqual(self.tracking, [(('Workflow', None, 'track_changes', 1, 'Check'), {'for_doctype': True, 'validate_fields_for_doctype': False})] * 2,
                          'every change to a workflow is kept in its history')
 
     def test_saving_a_workflow_refuses_a_mark_that_would_let_a_person_decide(self):

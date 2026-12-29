@@ -38,7 +38,7 @@ phone and, by QR code, on a computer. The same fingerprint opens the locked app.
 
 ## Records
 
-`Native Sign-in Settings`, `Phone Sign-up Request`, `Phone Sign-up Settings`, `Phone App Settings`, `Presence Incident`,
+`Native Sign-in Settings`, `Phone Sign-up Request`, `Phone Sign-up Settings`, `Phone App Settings`, `Presence Incident`, `Key Mark`,
 `Promoter Exemption`, `Phone Send Token`; the framework's OAuth Bearer Token. Keys and passkeys are kept by the sign-in service.
 
 ## Kept on the phone

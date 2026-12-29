@@ -167,7 +167,7 @@ class InABrowser(shared.Browser):
                 page.wait_for_timeout(50)
             self.run_on(page, 1000)
             box = page.evaluate("""()=>{const r=id=>{const b=document.getElementById(id).getBoundingClientRect();return[b.left,b.right,b.top,b.bottom];};
-return{notice:r('ph-notice'),apps:r('ph-apps'),user:r('ph-user'),top:r('ph-top'),home:r('ph-homeview'),text:document.getElementById('ph-notice-text').clientWidth,row:document.documentElement.classList.contains('ph-notice-row'),
+return{notice:r('ph-notice'),apps:r('ph-apps'),user:r('ph-user'),top:r('ph-top'),home:r('ph-homeview'),tabs:r('ph-filetabs'),text:document.getElementById('ph-notice-text').clientWidth,row:document.documentElement.classList.contains('ph-notice-row'),
 accept:[...document.querySelectorAll('#ph-notice-acts button')].every(b=>{const x=b.getBoundingClientRect();return document.elementFromPoint(x.left+x.width/2,x.top+x.height/2)===b;})};}""")
             self.assertTrue(box['accept'], (width, 'its buttons can be pressed'))
             self.assertGreaterEqual(box['text'], 90, width)
@@ -175,7 +175,8 @@ accept:[...document.querySelectorAll('#ph-notice-acts button')].every(b=>{const 
             self.assertLessEqual(box['user'][1], width + 1, (width, 'the person stays on the screen'))
             self.assertGreaterEqual(box['apps'][1] - box['apps'][0], 40, (width, 'the applications keep room'))
             self.assertLessEqual(box['notice'][3], box['top'][3], width)
-            self.assertAlmostEqual(box['top'][3], box['home'][2], delta=1.5, msg='the applications start below the bar, %d' % width)
+            self.assertAlmostEqual(box['top'][3], box['tabs'][2], delta=1.5, msg='the row of tabs starts below the bar, %d' % width)
+            self.assertAlmostEqual(box['tabs'][3], box['home'][2], delta=1.5, msg='and the page below the row, %d' % width)
             if not box['row']:
                 self.assertLessEqual(box['notice'][1], box['apps'][0], (width, 'nothing lies over the applications'))
         self.assertTrue(box['row'], 'a line of its own where there is no room')

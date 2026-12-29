@@ -45,7 +45,8 @@ administrators holds exactly the people you expect.
 ## 3. The workflow
 
 1. **Naming the owner, once.** An administrator names a person. Within 7 days that person confirms on their own key phone with the
-   fingerprint and makes a master password. Without the password ownership is not completed. The naming can be taken back until then.
+   fingerprint and makes a master password. Without the password ownership is not completed. The naming can be taken back until then:
+   the call names the person, so another naming made in the meantime stays (28 December 2026).
 2. **Passing on.** Only the owner starts it; the next owner confirms in the same way.
 3. **Administrators.** Only the owner adds or removes one, on the phone. Administrators are equal: each may undo what another did, none may change or
    remove another administrator or the owner.
@@ -224,7 +225,16 @@ larger number of administrators, of the start and of now, so removing people doe
 
 **After the security review of 25 December 2026** (design):
 - Nobody else refuses or undoes the owner's new phone, no administrator, project manager or HR, and nobody uses up the owner's tries of the day: the daily numbers per person do not hold for it; those per phone and
-  network address do. Every re-key waits at least 48 hours, whatever `request_expiry_hours` says.
+  network address do. Every re-key waits at least 48 hours, whatever `request_expiry_hours` says. Once the 24 hours of one of the owner's ways begin, the request lives until a day after
+  their end (28 December 2026), also when the last vote came late: the owner has that day for the face check. Nobody can vote for a request that has ended.
+- An owner who also administers the sign-in service gets no new phone key by these ways (`signin_admin_account`). That is said at the first step of every way, not after the 24 hours,
+  and `owner_state` says it at any time (`signin_administrator`: true, false, or null when that service was not reached). While it does not answer, a way begins all the same and it is asked again at the end.
+  An owner without an active account there under their mail address is refused at the first step in the same way (`no_signin_account`),
+  but only while that service shows us the account of another administrator: else it may be our own access there that fails, and the way begins.
+- The master password, a code and the recovery address are taken out of what Frappe keeps of the request as soon as the call has them, and after every request: its Recorder keeps
+  every field as it was sent, and its logs hide a field by its name only. The same goes for `signup_id`, `install_id` and `key_proof`, which name the request of a new phone, in these calls and in all of
+  `phone_app/mobile_signup.py`. An error before the call began is covered where Frappe makes the row of its Error Log and the line of its log files (`ownership.quiet_logs`). A check of the password that breaks says only the kind of the error. The check "New site" makes such calls fail
+  and then searches the database, Redis, the log files and the console for the password, the code, the address and these names (`tools/new_site/secrets_in_logs.py`).
 - Who stopped a request is always shown, so nobody stops the owner unseen.
 - The server itself means a command on the server. A request or a background job never counts as that.
 - Frappe's setup wizard runs on a new site only.
@@ -265,7 +275,8 @@ It replaces decisions 13 and 26 of 1 December 2026 ("the HR Head and the admin")
   *Known limit:* somebody who answers and has no phone with the app gets the usual mail "Something waits for your decision". Its link opens a record they may not
   read on the computer: they answer in the app only. Before the app has the page nobody can ask (`answers_not_ready`), so no such mail goes out.
 - **What the confirmation takes is shown before it and told after it.** The person who is about to confirm sees which administrators lose which roles, and
-  whether nobody is HR Head afterwards (`owner_state`: `roles_to_go` with a `line` each, `no_hr_head_then` with `no_hr_head_line`). Whoever loses a role hears of it; that no HR Head is left, the owner and the administrators hear (`installed.look_for_hr_head`).
+  whether nobody is HR Head afterwards (`owner_state`: `roles_to_go` with a `line` each, `no_hr_head_then` with `no_hr_head_line`),
+  whenever there is no confirmed owner, so also after the record was rebuilt. Heads of departments who end (3a) are not on it: they stand on the owner's list afterwards. Whoever loses a role hears of it; that no HR Head is left, the owner and the administrators hear (`installed.look_for_hr_head`).
 - **Set-up has a reminder.** While nobody has confirmed as the owner, the person who is named (or stands in the site config) hears of it every 7 days, and the
   operator in the inbox of alerts, until the owner confirms.
   Agreed words: `personal_texts.TEXTS` (owner, 27 December 2026). Each message goes once for each time a role was really taken off; before the handover nobody
@@ -311,6 +322,10 @@ It replaces decisions 13 and 26 of 1 December 2026 ("the HR Head and the admin")
   - No HR Head who can sign in and is no administrator: the question is refused at once (`no_hr_head`), and one that waits stays closed. The owner and the
     administrators do not step in; the owner gives somebody the role HR Head.
   - Who may answer is looked at anew when the question is asked, started on a computer and signed.
+  - **Asking and reading work only on the administrator's own computer,** signed in there with the key phone (`computer_only`, `sign_in_again`), as the answer at a
+    computer does: a session that somebody else got hold of, an app or a key reads nothing. Ending works from anywhere: it only takes away. A record that is open for
+    this administrator already is not asked for again (`case_waits_already`). A try with a record number that does not exist is written in the record of what
+    administrators do, because the answer tells which numbers there are.
   - The owner gets no message; each case that was read is a line in the Monday report, under "Normal": what was read, whose record it was, when, and who
     approved it. The read is written with `whose` and `by` (names) for that sentence.
   - **The person is told at once** (owner, 27 December 2026: "tell her at once"; `personal_told.py`), once for each approved case, at the first reading:
@@ -336,6 +351,8 @@ It replaces decisions 13 and 26 of 1 December 2026 ("the HR Head and the admin")
     it waits `mailbox_hold_days` (14; 1 to 90; the owner's setting, the same as for mailboxes); then the owner is asked again every day. Without an answer the person is told
     **7 days** after that first question, because nobody may be left untold for ever (our default, not the owner's words; `owner_rules.NO_ANSWER_DAYS`). The question is on the owner's phone too (state `Hold`).
   - Every step (asked, refused, opened, ended, told, and what the owner decided about the message) is a line with its reason in the owner's log and, sealed, in the record of what administrators do.
+  - The job that ends all this runs every ten minutes, each case, account and question by itself: one that fails is a line in the Error Log and is tried again. After an hour
+    of failures of the same step (`FAILS_MINUTES`, fixed) one more line says so. An entry in the administrators' inbox of alerts waits for its words.
   - **Who made a record, and when, is never written again** (`custom_hr/record_maker.py`, every record type and its rows). A save that sends another `owner` or `creation` is
     not refused, the two are put back (Frappe alone refuses an ordinary save, but takes them at a cancel and in the rows of a record); so "who made it never approves it", "who linked this account" and "they may read it, they made it" cannot be got round. Only a command on
     the server itself may write them; a data import may not.
@@ -385,7 +402,7 @@ It replaces decisions 13 and 26 of 1 December 2026 ("the HR Head and the admin")
 
 | Where | What |
 |:--|:--|
-| `erpnext_drive_integrations/custom_hr/ownership.py` | the sealed record **Owner Record** (encrypted, no role has a right on it) with a copy in the sign-in registry; naming, confirming, passing on, the server commands |
+| `erpnext_drive_integrations/custom_hr/ownership.py` | the sealed record **Owner Record** (encrypted, no role has a right on it) with a copy in the sign-in registry; one change at a time (`change`: the row is locked, and compared again before it is written; `in_progress` when somebody else was first); naming, confirming, passing on, the server commands |
 | `custom_hr/administrators.py` | who is an administrator; adding, removing, leaving, pausing, lifting; the hourly check |
 | `custom_hr/installed.py` | who installed whom, the owner's list, one person one of the two roles, the heads of the departments; `tests/test_installed.py` |
 | `custom_hr/owner_recovery.py` | getting ownership back |
@@ -395,7 +412,7 @@ It replaces decisions 13 and 26 of 1 December 2026 ("the HR Head and the admin")
 | `custom_hr/personal_people.py`, `personal_templates.py`, `personal_calls.py` | who sees whose record, reports, bank accounts of employees; text with template code, and what it may ask |
 | `custom_hr/personal_window.py`, `personal_who.py`, `personal_told.py`, `personal_api.py`, Personal Data Case | one record, the window; the calls; the history (what is open stands in the sealed Owner Record) |
 | `custom_hr/owner_api.py` | the calls; [API.md](../../erpnext_drive_integrations/custom_hr/API.md), "The owner and the administrators" |
-| `tests/test_personal_data.py`, `tests/test_personal_ways.py`, `tests/test_personal_templates.py`, `tests/test_owner_and_administrators.py`, `tests/test_owner_recovery.py` | the tests |
+| `tests/test_personal_data.py`, `tests/test_personal_ways.py`, `tests/test_personal_doors.py`, `tests/test_personal_templates.py`, `tests/test_owner_and_administrators.py`, `tests/test_owner_recovery.py` | the tests |
 
 **Ways round that are refused on the server:** saving a user, a role, a role profile, a user's permissions, the rights of a record type, a share, or the
 sign-in accounts of an administrator; the import of a package; server scripts, and the System Console except reading SQL; the sign-in and directory
@@ -413,6 +430,27 @@ and the alert inbox and the owner read "Ravi changed the time zone from Kolkata 
 
 **A record that cannot be read** is never taken as "no record yet". Administrators' calls answer `owner_record_unreadable`, nobody is the owner, everybody
 else works on, and only the server repairs it.
+
+**What reaches outside the database waits until the change is stored** (28 December 2026; `request_log.after_stored`, `request_log.then`):
+
+- Messages to the recovery email wait in the sealed record and go by a job (`owner_recovery.send_mails`: at once, then every five minutes; one that fails comes
+  again after 5 to 240 minutes, and is given up after 24 hours with a line in the Error Log). After a crash right after sending, a message may come twice.
+- A code is sent after it is stored. When it cannot be sent, the person reads `mail_not_sent` as before, and it is as if no code was asked for.
+- **Stopping a request always gets through.** The call takes its locks first, in the order of asking, so however often others change the record it waits its turn. A
+  sign-in service that is away stops no stop: from the stored stop on, a key that comes of the old invitation signs nothing and is removed (`signup.taken_back`); the
+  invitation itself and a key that came of it already are removed right after, or by the sweep every five minutes, with an alert to the operator. Whether a phone
+  key may sign is asked at every use, also when the key comes from the cache (`signin_service.phone_public_key`). While this is watched, the owner's next new phone
+  proves its key, as after an undone new phone.
+- A pause is lifted in two steps: the owner's decision is stored, the key is unlocked, then the pause goes. Until then the person stays paused. When a
+  restart or a sign-in service that is away cuts it short, the owner's decision stays stored and a job goes on every five minutes until the key is known to be
+  unlocked and the pause is gone (`administrators.finish_lifts`); the owner's call answers `signin_service_error` meanwhile. The key is not locked again instead:
+  that needs the same service. An administrator can pause the person anew while a lift waits; that ends the lift. The same job looks at every standing pause
+  whether the key is really locked, and locks it where it is not. While HR's suspension for an incident stands (read from the table, not from the cache), a lift
+  removes only the pause and the key stays locked; HR's own lift opens it, and of several such incidents the lift of the last one.
+
+**The end of a window holds from the next request on** (28 December 2026): Frappe keeps roles and sessions in a cache, and a request from before the end can write
+the old ones back later. So at every request the roles are compared with the sealed record and put right (`ownership.right_cache`), and a session whose row is gone is
+refused whatever the cache says (`personal_window._session_stands`). The ten-minute job stores each step by itself, so it never holds the record while it waits.
 
 **Settings (owner):** `personal_case_minutes` 60 (5 to 60), `personal_window_days` 7 (1 to 14), `personal_window_most_days` 14 (1 to 14).
 

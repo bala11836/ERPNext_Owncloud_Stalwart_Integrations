@@ -106,6 +106,7 @@ class DB:
         self.employees = {'pm@x': 'EMP-PM', 'hr@x': 'EMP-HR'}
         self.exempt = set()
         self.incidents = {}
+        self.marks = {}       # Key Mark: what an administrator's block leaves
         self.tokens = {}
         self.commits = self.rollbacks = 0
 
@@ -134,6 +135,13 @@ class DB:
             return any(row['user'] == filters['user'] and row['state'] == filters['state']
                        for row in self.incidents.values())
         return False
+
+    def sql(self, query, values=None):
+        assert 'FOR UPDATE' in query, query
+        if 'tabKey Mark' in query:
+            return [[name] for name, row in self.marks.items() if row['user'] == values[0] and not row.get('ended_at')]
+        assert 'tabPresence Incident' in query, query
+        return [[name, row['state']] for name, row in self.incidents.items() if row['user'] == values[0]]
 
     def set_value(self, doctype, name, field, value, update_modified=True):
         if doctype == 'OAuth Bearer Token':
@@ -696,6 +704,41 @@ class AwayToday(Site):
             self.assertIn(('lift', 'pm@x'), self.calls)
             self.assertFalse(presence.suspended('pm@x'))
 
+    def test_hr_lifts_one_incident_and_the_key_waits_for_the_other(self):
+        for name, day in (('INC-1', 1), ('INC-2', 2)):
+            fake.db.incidents[name] = Incident(name=name, user='pm@x', day=datetime.date(2026, 12, day), state='Suspended')
+        fake.db.incidents['INC-3'] = Incident(name='INC-3', user='other@x', day=datetime.date(2026, 12, 1), state='Suspended')
+        with mock.patch.object(presence, 'may_decide_incident', return_value=True):
+            for name, lifts in (('INC-1', 0), ('INC-2', 1)):
+                self.sign_in('phone', user='hr@x', sid='sid-' + name)
+                answer = presence.decide_incident(name, 'Lift', 'spoke with the person, restored')
+                self.assertEqual(answer['state'], 'Lifted')
+                # the phone hears it when the key stays locked for the other incident
+                self.assertEqual(answer.get('key_still_suspended'), True if fake.db.incidents['INC-2'].state == 'Suspended' else None)
+                self.assertEqual(self.calls.count(('lift', 'pm@x')), lifts, name)
+                self.assertEqual(presence.suspended('pm@x'), not lifts)
+
+    def test_a_lift_keeps_an_administrators_mark(self):
+        """The incident is closed, nothing is sent, and the answer says so in a field of its own; also beside a second incident."""
+        for name, day in (('INC-1', 1), ('INC-2', 2)):
+            fake.db.incidents[name] = Incident(name=name, user='pm@x', day=datetime.date(2026, 12, day), state='Suspended')
+        fake.db.marks.update({'M-1': dict(user='pm@x', ended_at=None), 'M-2': dict(user='other@x', ended_at=None)})
+        self.addCleanup(fake.db.marks.clear)
+        with mock.patch.object(presence, 'may_decide_incident', return_value=True):
+            for name, still in (('INC-1', True), ('INC-2', None)):
+                self.sign_in('phone', user='hr@x', sid='sid-' + name)
+                answer = presence.decide_incident(name, 'Lift', 'spoke with the person, restored')
+                self.assertEqual((answer['state'], answer['key_kept_by_admin'], answer.get('key_still_suspended')), ('Lifted', True, still))
+                self.assertEqual(fake.db.incidents[name].signin_result, "lift_suspension: not sent, an administrator's block stays")
+            self.assertNotIn(('lift', 'pm@x'), self.calls)
+            self.assertFalse(presence.suspended('pm@x'), 'no incident is left')
+            fake.db.marks['M-1']['ended_at'] = 'now'      # ended: the next lift opens the key as always
+            fake.db.incidents['INC-2'].state = 'Suspended'
+            self.sign_in('phone', user='hr@x', sid='sid-again')
+            answer = presence.decide_incident('INC-2', 'Lift', 'spoke with the person, restored')
+            self.assertNotIn('key_kept_by_admin', answer)
+            self.assertIn(('lift', 'pm@x'), self.calls)
+
     def test_what_the_sessions_opened_ends_too_p198(self):
         """Drive, mail and chat: at an incident, at a suspension, and once for a suspended person who goes on asking."""
         from erpnext_drive_integrations.portal import phone_signout
@@ -999,6 +1042,8 @@ class WhereItIsChecked(unittest.TestCase):
         'custom_hr/ownership.py': {'name_owner': 'approve'},
         'custom_hr/administrators.py': {'leave': 'approve', 'pause': 'approve'},
         'custom_hr/owner_recovery.py': {'vote': 'approve'},
+        # P409: an outside person gets a new link; an account is released. The yes to a team goes through computer_changes.confirm
+        'outside_access/api.py': {'invite_again': 'approve', 'release': 'approve'},
         # P364: a settings change started on the admin's computer, confirmed on the key phone
         'custom_hr/computer_changes.py': {'confirm': 'approve'},
         # Q6 on #383: HR's requests for other people from the key phone
@@ -1020,6 +1065,7 @@ class WhereItIsChecked(unittest.TestCase):
         # rules (test_owner_and_administrators.py)
         ('custom_hr/owner_api.py', n) for n in ('owner_confirm', 'owner_mail_confirm', 'administrator_lift')} | {
         ('custom_hr/installed.py', 'installed_confirm'),
+        ('custom_hr/api.py', 'person_unblock'),                      # admin_tools.unblock_person, inside the request log
         ('custom_hr/content_guard.py', 'content_change_decide'),     # ownership.signed_owner, inside the request log
         ('custom_hr/mailbox_message.py', 'mailbox_message_decide'),  # ownership.signed_owner, the same way
         ('custom_hr/mailbox_access.py', 'mailbox_change_decide')}    # ownership.signed, the same way
@@ -1364,6 +1410,72 @@ class SigninService(unittest.TestCase):
         self.assertEqual(asked[0][0], 'pm@x')
         self.assertIsNone(fake.cache.get_value(signin_service._key_cache('pm@x')), 'a held key is never cached')
 
+    def test_nobody_of_a_name_and_two_of_a_name_are_not_the_same(self):
+        from erpnext_drive_integrations.phone_app import signup_authentik
+        def rows(*names):
+            answer = json.dumps({'results': [{'pk': n, 'username': name} for n, name in enumerate(names)]}).encode()
+            return signup_authentik.Client('https://x', 't', send=lambda *a: (200, answer))
+        logged, after = [], []
+        with mock.patch.object(fake, 'log_error', lambda title=None, **_: logged.append(title)), \
+                mock.patch.object(fake.db, 'after_commit', Bag(add=after.append), create=True):
+            with mock.patch.object(signin_service, 'client', return_value=rows('other@x')):
+                self.assertRaises(signin_service.NoAccount, signin_service.person_pk, 'pm@x')
+            self.assertEqual(logged, [])
+            with mock.patch.object(signin_service, 'client', return_value=rows('pm@x', 'PM@x')):
+                for lines in (1, 2, 2):
+                    with self.assertRaises(signin_service.Unavailable) as caught:
+                        signin_service.person_pk('pm@x')
+                    self.assertNotIsInstance(caught.exception, signin_service.NoAccount)
+                    self.assertEqual(len(logged), lines, 'the first is rolled back and written again; the second is stored')
+                    if lines == 2:
+                        [mark() for mark in after]
+                    after.clear()
+
+    def test_an_account_of_another_name_is_found_by_the_last_sign_in_only_when_it_is_theirs(self):
+        there = {'pk': 7, 'username': 'chief', 'uid': 'subject-7', 'email': 'Pm@x'}
+        kept = {'username': 'chief', 'userid': 'subject-7'}
+        asked = []
+
+        def look(accounts, row):
+            client = Bag(user=lambda name: accounts.get(name), pages=lambda path: asked.append(path) or [
+                {'uuid': 'mine', 'user': 7}, {'uuid': 'another', 'user': 8}])
+            with mock.patch.object(signin_service, 'client', return_value=client), mock.patch.object(fake.db, 'get_value', lambda *a, **k: row):
+                try:
+                    return signin_service.person_pk('pm@x'), signin_service.session_names('pm@x')
+                except signin_service.Unavailable as error:
+                    return type(error).__name__
+        self.assertEqual(look({'chief': there}, kept), (7, ['mine']))
+        self.assertIn('user__username=chief', asked[-1], 'their sessions too are asked for by the name they have there')
+        self.assertEqual(look({'chief': there, 'pm@x': {'pk': 1, 'username': 'pm@x'}}, dict(kept, username='pm@x'))[0], 1, 'the address first')
+        self.assertEqual(look({}, None), 'NoAccount')
+        self.assertEqual(look({}, {'username': None, 'userid': None}), 'NoAccount')
+        # Another name is kept: then nobody says that there is no account, and nobody else's is taken for it.
+        for name, accounts, row in (('gone or renamed', {}, kept), ('signed in under the address', {}, dict(kept, username='PM@x')),
+                                    ('no name kept', {}, dict(kept, username=None)), ('another subject', {'chief': dict(there, uid='subject-9')}, kept),
+                                    ('no subject kept', {'chief': dict(there, uid='')}, dict(kept, userid=None)),
+                                    ('another address', {'chief': dict(there, email='other@x')}, kept)):
+            with self.subTest(name):
+                self.assertEqual(look(accounts, row), 'NotKnown')
+
+    def test_a_kept_key_is_asked_about_at_every_use(self):
+        asked, cached = self.held(False), signin_service._key_cache('pm@x')
+        key = signin_service.phone_public_key('pm@x')
+        self.assertEqual(set(key), {'spki'})
+        self.assertEqual(signin_service.phone_public_key('pm@x'), key)
+        self.assertEqual(asked, [('pm@x', '7')] * 2, 'with its number, also when it comes from the cache')
+        kept = fake.cache.get_value(cached)
+        asked = self.held(True)
+        fake.cache.set_value(cached, kept)   # a look-up from before the stop writes it back after the stop
+        with self.assertRaises(signin_service.KeyHeld):
+            signin_service.phone_public_key('pm@x')
+        self.assertIsNone(fake.cache.get_value(cached))
+
+    def test_a_key_kept_without_its_number_is_looked_up_anew(self):
+        asked, cached = self.held(False), signin_service._key_cache('pm@x')
+        fake.cache.set_value(cached, {'spki': 'from before this version'})
+        self.assertNotEqual(signin_service.phone_public_key('pm@x')['spki'], 'from before this version')
+        self.assertEqual(asked, [('pm@x', '7')])
+
 
 DECIDED = ('Field Team Request', 'Field Attendance Entry', 'Purchase Order')
 
@@ -1596,6 +1708,10 @@ class SignedDecisions(Site):
         other = 'erpnext_drive_integrations.custom_hr.api.person_block'
         sent_after(23.9, 'approve', 'Field Team Request', method=other)()
         self.refused('signature_expired', sent_after(24.1, 'approve', 'Field Team Request', method=other))
+        # P411: an administrator lets a blocked person in again only with signal, whatever is set.
+        unblock = 'erpnext_drive_integrations.custom_hr.api.person_unblock'
+        self.refused('signature_expired', sent_after(0.05, 'approve', 'Field Team Request', method=unblock))
+        sent_after(60 / 3600, 'approve', 'Field Team Request', method=unblock)()
         # A document of no kind takes the fewest hours of any kind (payments' 0): only with signal (fail closed).
         self.refused('signature_expired', sent_after(0.05, 'approve', 'Sales Order'))
         sent_after(60 / 3600, 'approve', 'Sales Order')()

@@ -126,7 +126,7 @@ A cell that is still being typed in is no change for ONLYOFFICE yet, so in a spr
 Desk then names Drive in its question about unsaved work. Re-check both callbacks at an ONLYOFFICE upgrade.
 
 **The Desk's keys (P198, 25 December 2026):** on a thin client and in the Windows client the start page
-(`cloudFileTabKeys`) takes Ctrl + the key above Tab, Ctrl+Tab, Alt+Space and Alt+Home in every editor and hands them to the
+(`cloudFileTabKeys`) takes Ctrl + the key above Tab, Ctrl+Tab, Alt+Space, Alt + the key above Tab and Alt+Home in every editor and hands them to the
 Desk (`window.top`, `{source: 'cloud-desk-keys', type: 'key', key}`); F5, the other reload keys and Ctrl+N do nothing there (Ctrl+R, "align
 right" in a text document, too). Ctrl+PageUp / Ctrl+PageDown are the editor's own again (previous / next sheet), and
 Alt+PageUp / Alt+PageDown have no job from us. In a plain browser every key is left alone.
@@ -296,6 +296,11 @@ faulty statement; on an editor without it, filters are cleared before upload
     python3 tools/onlyoffice_filter_check.py --sudo
 
 and record the result in `filter-view-check.json`; the tests fail until the recorded image equals the pinned one.
+
+## Row height of merged cells (register OFFICE-14)
+
+`patch_sdkjs.py` also makes "Auto fit row height" count every line of a text that is wrapped in cells merged across columns.
+It is made for exactly one build; on any other the start log says `NOT applied ... (register OFFICE-14)` and the command stays ONLYOFFICE's own.
 
 ## India: typed dates read dd-mmm-yy (register OFFICE-11)
 

@@ -70,6 +70,7 @@ PROXY = ROOT / 'deployment' / 'config' / 'proxy'
 class Doc(dict):
     """An OAuth Client record in the fake site."""
     __getattr__ = dict.get
+    flags = types.SimpleNamespace()
 
     def update(self, values):
         dict.update(self, values)

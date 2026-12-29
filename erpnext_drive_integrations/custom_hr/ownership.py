@@ -23,6 +23,7 @@ ownership back: `owner_recovery.py`. Calls: `owner_api.py`. Guide: docs/guides/r
 import base64
 import contextlib
 import datetime
+import functools
 import hashlib
 import hmac
 import html
@@ -223,13 +224,40 @@ def read():
         return None   # before this update's migrate
     state, damaged = _newer(stored, _mirror())   # an emptied row too: the copy then counts
     if damaged:   # or only a change committed after this request's snapshot: a locking read sees the newest row
-        rows = frappe.db.sql(f'SELECT `{FIELD}` FROM `tab{DOCTYPE}` WHERE name=%s LOCK IN SHARE MODE', (ROW,))
+        from erpnext_drive_integrations.custom_hr import request_log
+        try:
+            rows = frappe.db.sql(f'SELECT `{FIELD}` FROM `tab{DOCTYPE}` WHERE name=%s LOCK IN SHARE MODE', (ROW,))
+        except request_log._busy():   # with `innodb_snapshot_isolation` the database refuses this and undoes the call: the app sends it again
+            request_log.in_progress()
         state, damaged = _newer(unseal(rows[0][0]) if rows else None, _mirror())
         if damaged:
             tampering('the row')
     if state is not None:
         setattr(frappe.local, READ_LOCAL, (state,))
     return state
+
+
+def at_the_start():
+    """`read`, where nothing of the request is written or locked yet. When the copy is newer than the row that this request sees, somebody changed the
+    record between the two looks, and `read` is refused: the database gives no lock on a row that changed after the first look. Then the row is
+    locked as the first statement of a new transaction, which waits its turn and sees the newest, so nobody is refused only because others are busy."""
+    from erpnext_drive_integrations.custom_hr import request_log
+    try:
+        return read()
+    except Exception as error:  # noqa: BLE001
+        if not request_log.undone(error):
+            raise
+    frappe.db.rollback()
+    forget()
+    frappe.clear_messages()
+    frappe.local.response.pop('code', None)
+    try:
+        frappe.db.sql(f'SELECT name FROM `tab{DOCTYPE}` WHERE name=%s LOCK IN SHARE MODE', (ROW,))
+        return read()   # kept for the request
+    except request_log._busy():
+        request_log.in_progress()
+    finally:
+        frappe.db.rollback()
 
 
 def current():
@@ -255,18 +283,59 @@ def forget():
 
 
 @contextlib.contextmanager
+def _no_commit():
+    """Frappe's own switch, which it sets around every hook: a commit or a full rollback inside only warns. It is private to Frappe, so a version
+    without it falls back to the second look in `change`."""
+    db, switch = frappe.db, '_disable_transaction_control'
+    if not isinstance(getattr(db, switch, None), int):
+        yield
+        return
+    setattr(db, switch, getattr(db, switch) + 1)
+    try:
+        yield
+    finally:
+        setattr(db, switch, getattr(db, switch) - 1)
+
+
+def sessions_end(user):
+    """Before an account is saved in a change. Frappe forgets the account's roles, and its sessions when the user type changes, but the rows follow
+    only with our commit (`_no_commit`): a request in between puts the old ones back into the cache. So they are taken out after it as well. One
+    that read the rows before the commit and writes later still can: `right_cache` and `personal_window._session_stands` look at every request."""
+    after_commit = getattr(frappe.db, 'after_commit', None)
+    had = [row[0] for row in frappe.db.sql('SELECT sid FROM `tabSessions` WHERE user=%s', (user,)) or []]
+    if after_commit is not None:
+        after_commit.add(lambda: (frappe.clear_cache(user=user), [frappe.cache.hdel('session', sid) for sid in had]))
+
+
+def right_cache(user, never):
+    """The cached roles of this account without `never`, for this request whatever another one writes: Frappe keeps them without any mark of how
+    old they are, so a request that began before the change can write the old ones after our last clearing. Answers whether they were there."""
+    frappe.clear_cache(user=user)
+    roles = frappe.get_roles(user)   # read anew from the table, or what such a request has just written
+    if not set(roles) & set(never):
+        return False
+    frappe.cache.hset('roles', user, [role for role in roles if role not in never])
+    return True
+
+
+@contextlib.contextmanager
 def change():
     """The one way to change the record: its row is locked first (InnoDB gives the newest committed text to a locking
     read), so two people acting at the same moment run one after the other and the second sees what the first did. What
     the block leaves in the yielded dict is sealed and written in the caller's own transaction; a refusal inside writes
-    nothing. A change inside a change is part of it."""
+    nothing. A change inside a change is part of it.
+    Nothing commits inside the block (`_no_commit`): Frappe does when it ends the sessions of an account whose user type changes, and that would
+    store half of the change and give the lock back. Should one get through all the same, the row is locked and compared once more before it is
+    written: when somebody changed it meanwhile, this call is refused and the app sends it again (`request_log.lost`)."""
     from erpnext_drive_integrations.custom_hr import request_log
     opened = getattr(frappe.local, OPEN_LOCAL, None)
     if opened is not None:
         yield opened
         return
+    def locked():
+        return frappe.db.sql(f'SELECT `{FIELD}` FROM `tab{DOCTYPE}` WHERE name=%s FOR UPDATE', (ROW,))
     try:
-        rows = frappe.db.sql(f'SELECT `{FIELD}` FROM `tab{DOCTYPE}` WHERE name=%s FOR UPDATE', (ROW,))
+        rows = locked()
     except request_log._busy():
         request_log.in_progress()
     if not rows:
@@ -278,13 +347,20 @@ def change():
     before = json.dumps(state, sort_keys=True)
     setattr(frappe.local, OPEN_LOCAL, state)
     try:
-        yield state
+        with _no_commit():
+            yield state
     finally:
         forget()
     if not state.get('handed') and (state['owner'] or json.loads(before)['owner']):
         state['handed'] = now().isoformat()
     if json.dumps(state, sort_keys=True, default=str) == before:
         return
+    try:
+        again = locked()
+    except request_log._busy():   # after a commit inside, and another call wrote since
+        again = None
+    if not again or again[0][0] != rows[0][0]:
+        request_log.lost()
     from erpnext_drive_integrations.custom_hr import installed
     installed.stamp(state, json.loads(before))
     state['v'] += 1
@@ -416,6 +492,55 @@ def signed_owner():
     return user
 
 
+CALLS = 'erpnext_drive_integrations.custom_hr.owner_api.'
+PHONE_CALLS = '.mobile_signup.'     # by name only: nothing of that module is used here
+
+
+def _hide(form, asked):
+    """In place: what the call named in `asked` (the path and `cmd`) is sent and nobody may read later."""
+    ours = CALLS in asked
+    for field in (*(rules.SECRET_FIELDS if ours else ('master_password',)), *(rules.REQUEST_FIELDS if ours or PHONE_CALLS in asked else ())):
+        if form.get(field):
+            form[field] = '********'
+
+
+def quiet_logs():
+    """The first of our own steps before every request (hooks.py), done once in a process. Frappe makes a row of the Error Log while the error is handled,
+    before `after_request`; that row and the lines of its log files both take the request from one function, `sanitized_dict`, which hides a
+    field by its name only. Ours hides these too, also when the call never began."""
+    from frappe.utils import logger
+    plain = getattr(logger, 'sanitized_dict', None)
+    if not plain or getattr(plain, 'hides_ours', False):     # gone after an upgrade: no request fails for it; the check "New site" does
+        return
+
+    @functools.wraps(plain)
+    def sanitized_dict(form_dict):
+        shown = plain(form_dict)     # a copy
+        if isinstance(shown, dict):
+            _hide(shown, f"{getattr(getattr(frappe.local, 'request', None), 'path', '')} {shown.get('cmd')}")
+        return shown
+    sanitized_dict.hides_ours = True
+    logger.sanitized_dict = sanitized_dict
+
+
+def hide_secrets(response=None, request=None):
+    """The master password, a code, the recovery address and what names a request of a new phone go out of what Frappe keeps of the request (`frappe.local.form_dict`) as soon as a
+    call has taken them, and after every request (`owner_hooks.after_request`), also one refused before its call began. Frappe's logs hide
+    a field by its name only, and its Recorder keeps every field as it came. It also keeps a copy of the headers: the signature of the phone
+    holds a plain mark (SHA-256) of the whole body, at which a password can be guessed. Never fails."""
+    from erpnext_drive_integrations.custom_hr.presence_rules import DECISION_HEADER
+    form = getattr(frappe.local, 'form_dict', None)
+    if not isinstance(form, dict):
+        return
+    asked = CALLS if request is None else f"{getattr(request, 'path', '')} {form.get('cmd')}"
+    headers = getattr(getattr(frappe.local, '_recorder', None), 'headers', None)
+    if (CALLS in asked or PHONE_CALLS in asked or form.get('master_password')) and isinstance(headers, dict):
+        for name in headers:
+            if str(name).lower() == DECISION_HEADER.lower():
+                headers[name] = '********'
+    _hide(form, asked)
+
+
 # ---------- telling people ----------
 
 def record(text, reason=''):
@@ -486,10 +611,13 @@ def _busy():
 
 def tampering(what):
     """The record or the administrators' list was changed around the system: one critical alert, repeated by the inbox."""
+    from erpnext_drive_integrations.custom_hr import request_log
     try:
         from erpnext_drive_integrations.custom_hr import app_settings
         app_settings.alert('owner-record-changed-around', rules.text('notice_tampering'), what, severity='critical')
-    except Exception:  # noqa: BLE001
+    except Exception as error:  # noqa: BLE001
+        if request_log.undone(error):
+            raise
         frappe.log_error(title='The owner record was changed around the system')
 
 
@@ -533,9 +661,15 @@ def name_owner(user):
     return {'code': 'done', 'user': person}
 
 
+def person_sent():
+    """The field `user` of the request, which the phone signed with the rest of its body. None: it was not sent."""
+    user = (getattr(frappe.local, 'form_dict', None) or {}).get('user')
+    return None if user is None else str(user)
+
+
 def withdraw_name():
-    """The naming is taken back: by any administrator while there is no owner, by the owner when passing on, or by the
-    person named."""
+    """The naming of the person sent is taken back: by any administrator while there is no owner, by the owner when passing on, or by the
+    person named. Another naming that came in the meantime is not touched. An app that sends no person takes back the one that stands."""
     from erpnext_drive_integrations.custom_hr import access, administrators
     user = signed()
     with change() as state:
@@ -545,6 +679,8 @@ def withdraw_name():
             access.is_owner(user) if state['owner'] else administrators.is_admin(user, state))
         if not allowed:
             refuse('not_allowed')
+        if person_sent() is not None and not rules.one_account(state['next']['user'], person_sent()):
+            refuse('request_too_old', frappe.ValidationError)
         person, state['next'] = state['next']['user'], None
     record(f'the naming of {person} was taken back')
     return {'code': 'done'}
@@ -579,10 +715,10 @@ def names_of(user):
 def new_password(user, master_password):
     if not master_password:
         refuse('password_needed', frappe.ValidationError)
-    problem = rules.password_problem(master_password, names_of(user))
+    problem = rules.quietly(rules.password_problem, master_password, names_of(user))
     if problem:
         refuse(problem, frappe.ValidationError)
-    return rules.password_hash(master_password)
+    return rules.quietly(rules.password_hash, master_password)
 
 
 def confirm(master_password):
@@ -611,7 +747,7 @@ def confirm(master_password):
             refuse('admin_paused')
         owner_recovery.cancel(state)
         state.update(owner={'user': user, 'sub': sub, 'employee': None, 'since': now().isoformat()}, next=None,
-                     private={'password': kept})
+                     private={'password': kept, 'password_at': now().isoformat()})
         owner_recovery.keep_face(state)
         from erpnext_drive_integrations.custom_hr import installed
         installed.handover(state, before)
@@ -623,7 +759,7 @@ def confirm(master_password):
          'notice_owner_changed', name=full_name(user))
     if before:
         tell([before['user']], 'notice_owner_was')
-    return dict({'code': 'done'}, **view())
+    return dict({'code': 'done'}, **view(ask=False))
 
 
 def _owner_records():
@@ -632,9 +768,9 @@ def _owner_records():
     personal_data.sync_owner()
 
 
-def view():
+def view(ask=True):
     """What the phone shows its own person: whether they are the owner, were named, and what is still to be set up. The
-    master password and the recovery email are told to the owner alone."""
+    master password and the recovery email are told to the owner alone. `ask=False`: without asking the sign-in service."""
     from erpnext_drive_integrations.custom_hr import access, administrators, owner_recovery
     user, state = frappe.session.user, current()
     owner_now = access.is_owner(user)
@@ -647,17 +783,28 @@ def view():
     if owner_now:
         private = state['private'] if state and state['owner'] else {}
         answer.update(to_confirm=not (state and state['owner']), master_password=bool(private.get('password')),
+                      master_password_at=shown(private.get('password_at')),   # None: not kept before 28 December 2026
                       recovery_mail=private.get('mail'), face_ready=owner_recovery.face_ready(state))
         from erpnext_drive_integrations.custom_hr import installed
         answer['list_to_confirm'] = bool(installed.waiting(state))
-    if state and not confirmed(state) and (owner_now or answer['named']):
+    if owner_now or answer['named']:
+        answer['signin_administrator'] = owner_recovery.signin_administrator(user, ask)
+    if state and not state['owner'] and (owner_now or answer['named']):   # also after the record was rebuilt, or taken back on the server
         from erpnext_drive_integrations.custom_hr import personal_roles
         answer.update(personal_roles.before_confirming(user, state))
     return answer
 
 
 def full_name(user):
-    return frappe.db.get_value('User', user, 'full_name') or user
+    """As shown in our lists and messages: the staff record's name, else the mail address (P409; owner, 28 December 2026)."""
+    from erpnext_drive_integrations.custom_hr import account_names
+    return account_names.shown(user)
+
+
+def with_address(user):
+    """"Anna (anna@x)"; the address alone when that is the name."""
+    name = full_name(user)
+    return name if name == user else f'{name} ({user})'
 
 
 # ---------- the server's last resort ----------

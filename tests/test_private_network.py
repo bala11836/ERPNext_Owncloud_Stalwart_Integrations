@@ -2,6 +2,7 @@
 the control server (Headscale v0.29's REST API, faked here), and the page's calls on a fake site with the real
 module. The API key is never returned, shown or logged."""
 import datetime
+import http.client
 import io
 import json
 import sys
@@ -9,6 +10,7 @@ import types
 import unittest
 import urllib.error
 from pathlib import Path
+from unittest import mock
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
@@ -53,10 +55,10 @@ class Settings(unittest.TestCase):
 
     def test_address_https_or_http_on_a_private_address(self):
         for url in ('https://vpn.example.com', 'https://vpn.example.com/', 'http://100.82.1.2:8085',
-                    'http://10.0.0.5:8080'):
+                    'http://10.0.0.5:8080', 'http://headscale-1:8080', 'http://headscale'):
             self.assertTrue(rules.settings(dict(RAW, base_url=url)))
         for url in ('http://vpn.example.com', 'https://vpn.example.com/api', 'https://u:p@vpn.example.com',
-                    'http://127.0.0.1:8080', 'http://8.8.8.8', 'ftp://vpn.example.com', '', None):
+                    'http://127.0.0.1:8080', 'http://8.8.8.8', 'http://localhost:8080', 'http://2130706433', 'http://0x7f000001', 'http://headscale.:8080', 'ftp://vpn.example.com', '', None):
             with self.assertRaises(rules.SettingsError, msg=url):
                 rules.settings(dict(RAW, base_url=url))
 
@@ -153,7 +155,7 @@ class FakeAnswer:
     def __exit__(self, *_):
         return False
 
-    def read(self):
+    def read(self, *_size):
         return json.dumps(self.body).encode()
 
 
@@ -163,8 +165,12 @@ class FakeServer:
     def __init__(self):
         self.calls, self.nodes = [], {'1': node(1, 'thinclient-aaaaaa'), '2': node(2, 'phone-bbbbbb', ('tag:phone',))}
         self.fail, self.fail_delete = None, set()
+        self.version, self.asked = {'version': 'v0.29.8', 'commit': '5aeae67'}, []
 
     def __call__(self, request, timeout=None):
+        if request.full_url.endswith('/version'):
+            self.asked.append(dict(request.header_items()))
+            return FakeAnswer(self.version)
         self.calls.append((request.get_method(), request.full_url, request.headers.get('Authorization'),
                            json.loads(request.data) if request.data else None))
         if self.fail or (request.get_method() == 'DELETE' and request.full_url.rsplit('/', 1)[1] in self.fail_delete):
@@ -207,11 +213,104 @@ class Client(unittest.TestCase):
         self.assertNotIn(KEY, str(caught.exception))
         self.assertEqual(caught.exception.status, 401)
 
+    def test_nothing_is_sent_before_the_server_says_who_it_is(self):
+        self.client.nodes()
+        self.client.nodes()
+        self.assertEqual(self.server.asked, [{'Accept': 'application/json'}], 'asked once, without the key')
+        for other in ({}, [], {'version': 'v0.29.8'}, {'version': 'yes', 'commit': 'x'}, {'status': 'pass'}):
+            server = FakeServer()
+            server.version = other
+            with self.assertRaises(headscale.HeadscaleError) as caught:
+                headscale.Headscale(rules.settings(RAW), opener=server).nodes()
+            self.assertEqual((caught.exception.code, server.calls), ('another_server', []), other)
+
+    def test_a_containers_name_leads_inside_only(self):
+        config = rules.settings(dict(RAW, base_url='http://headscale-1:8080'))
+        for address, inside in (('172.18.0.5', True), ('203.0.113.9', False), ('8.8.8.8', False), ('127.0.0.1', False), ('169.254.169.254', False)):
+            server = FakeServer()
+            with mock.patch.object(headscale.socket, 'getaddrinfo', return_value=[(2, 1, 6, '', (address, 0))]):
+                try:
+                    headscale.Headscale(config, opener=server).nodes()
+                except headscale.HeadscaleError as error:
+                    self.assertEqual(error.code, 'another_server')
+            self.assertEqual((bool(server.asked), bool(server.calls)), (inside, inside), address)
+
+    def test_a_real_server_that_is_another_one_or_redirects_never_sees_the_key(self):
+        import http.server
+        import threading
+        seen = []
+
+        class Other(http.server.BaseHTTPRequestHandler):
+            def do_GET(self):
+                seen.append((self.path, self.headers.get('Authorization')))
+                headscale_here = self.server.known and self.path == '/version'
+                self.send_response(200 if headscale_here else self.server.status)
+                self.send_header('Location', '/elsewhere')
+                self.end_headers()
+                self.wfile.write(b'{"version": "v0.29.8", "commit": "x"}' if headscale_here else b'<!DOCTYPE html>')
+
+            def log_message(self, *_args):
+                pass
+        server = http.server.HTTPServer(('127.0.0.1', 0), Other)
+        threading.Thread(target=server.serve_forever, daemon=True).start()
+        self.addCleanup(server.server_close)
+        self.addCleanup(server.shutdown)
+        config = dict(rules.settings(RAW), base_url=f'http://127.0.0.1:{server.server_port}')
+        for server.known, server.status in ((False, 404), (False, 200), (False, 302)):
+            seen.clear()
+            with self.assertRaises(headscale.HeadscaleError) as caught:
+                headscale.Headscale(config).nodes()
+            self.assertEqual((caught.exception.code, seen), ('another_server', [('/version', None)]), server.status)
+        seen.clear()
+        server.known, server.status = True, 302
+        with self.assertRaises(headscale.HeadscaleError) as caught:
+            headscale.Headscale(config).nodes()
+        self.assertEqual((caught.exception.status, [path for path, _ in seen]), (302, ['/version', '/api/v1/node']), 'the redirect is not followed')
+
     def test_unreachable(self):
         def down(*_args, **_kwargs):
             raise urllib.error.URLError('refused')
         with self.assertRaises(headscale.HeadscaleError):
             headscale.Headscale(rules.settings(RAW), opener=down).nodes()
+
+    def test_an_answer_that_cannot_be_read_never_breaks_the_page(self):
+        class Deep(FakeAnswer):
+            def read(self, *_size):
+                return b'[' * 200000 if not _size else (b'[' * 200000)[:_size[0]]
+
+        class Broken(FakeAnswer):
+            def read(self, *_size):
+                raise http.client.IncompleteRead(b'{')
+        for where in ('/version', '/node'):
+            for what in ('status line', 'deep', 'broken off'):
+                server = FakeServer()
+
+                def answer(request, timeout=None):
+                    if not request.full_url.endswith(where):
+                        return server(request, timeout)
+                    if what == 'status line':
+                        raise http.client.BadStatusLine('SSH-2.0')
+                    return (Deep if what == 'deep' else Broken)({})
+                with self.assertRaises(headscale.HeadscaleError, msg=(where, what)) as caught:
+                    headscale.Headscale(rules.settings(RAW), opener=answer).nodes()
+                self.assertEqual((str(caught.exception), caught.exception.code),
+                                 ('The control server could not be reached.', 'another_server' if where == '/version' else ''), (where, what))
+
+    def test_an_answer_that_is_no_object(self):
+        for body in ([], None, 'x', 7):
+            def answer(request, timeout=None):
+                return self.server(request, timeout) if request.full_url.endswith('/version') else FakeAnswer(body)
+            with self.assertRaises(headscale.HeadscaleError, msg=body) as caught:
+                headscale.Headscale(rules.settings(RAW), opener=answer).nodes()
+            self.assertEqual(str(caught.exception), 'The control server could not be reached.')
+
+    def test_a_proxy_that_says_the_server_is_down_is_not_another_server(self):
+        for status, code in ((502, ''), (503, ''), (504, ''), (404, 'another_server'), (500, 'another_server')):
+            def answer(request, timeout=None):
+                raise urllib.error.HTTPError(request.full_url, status, 'x', {}, io.BytesIO(b''))
+            with self.assertRaises(headscale.HeadscaleError) as caught:
+                headscale.Headscale(rules.settings(RAW), opener=answer).nodes()
+            self.assertEqual((str(caught.exception), caught.exception.code), ('The control server could not be reached.', code), status)
 
     def test_register_tag_expire(self):
         new = self.client.register('hskey-authreq-ABCDEFGH')
@@ -288,7 +387,10 @@ def fake_frappe(conf, roles, user='admin@example.com'):
     frappe.throw = throw
     frappe.get_roles = lambda: list(roles)
     frappe.whitelist = lambda **_: (lambda fn: fn)
-    frappe.log_error = lambda title=None, message=None: frappe.logged.append((title, message))
+    frappe.log_error = lambda title=None, message=None, defer_insert=False: frappe.logged.append((title, message))
+    marks = set()
+    frappe.cache = types.SimpleNamespace(make_key=lambda key: 'site|' + key,
+                                         set=lambda key, value, nx=False, ex=None: None if key in marks else marks.add(key) or True)
     frappe.activity = []  # Activity Log rows: subject, user
 
     def get_all(doctype, filters=None, fields=None, **_):
@@ -333,6 +435,20 @@ class Page(unittest.TestCase):
         custom_hr.presence = presence
         self.addCleanup(custom_hr.__dict__.pop, 'presence', None)
         return api
+
+    def test_another_server_is_logged_once_and_the_row_outlives_the_refusal(self):
+        api = self.load()
+        self.server.version = {}
+        rows = []
+        self.frappe.log_error = lambda **more: rows.append(more)
+        for _ in range(3):
+            with self.assertRaises(Refused) as refused:
+                api.devices()
+            self.assertEqual(str(refused.exception), 'The control server could not be reached.')
+        self.assertEqual([(r['message'], r['defer_insert']) for r in rows], [('cloud_private_network.base_url', True)])
+        self.frappe.cache.set = mock.Mock(side_effect=OSError('no cache'))
+        with self.assertRaises(Refused):
+            api.devices()
 
     def test_only_administrators(self):
         api = self.load(roles=('HR Manager',))
@@ -752,6 +868,17 @@ class Join(unittest.TestCase):
         self.server.fail = 503
         self.assertEqual(phone.remove_nodes_job('worker@example.com', 'kill_switch'), 0)
         self.assertTrue(self.frappe.logged)
+
+    def test_the_removal_names_an_answer_that_cannot_be_read(self):
+        phone = self.load()
+
+        def broken(*_args, **_kwargs):
+            raise http.client.BadStatusLine('SSH-2.0')
+        with mock.patch.object(phone, '_client', lambda config: headscale.Headscale(config, opener=broken)):
+            self.assertEqual(phone.remove_nodes_job('worker@example.com', 'kill_switch'), 0)
+        self.assertEqual(self.frappe.logged, [('private-network: phone nodes not removed',
+                                               'kill_switch: The control server could not be reached. another_server')])
+
 
 if __name__ == '__main__':
     unittest.main()

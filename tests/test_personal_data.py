@@ -8,6 +8,7 @@ import datetime
 import importlib
 import json
 import sys
+import threading
 import types
 import unittest
 from pathlib import Path
@@ -22,7 +23,7 @@ from erpnext_drive_integrations.notifications import service as notifications  #
 from erpnext_drive_integrations.custom_hr import (access, permissions, personal_data, personal_hooks,  # noqa: E402
                                                    personal_insights, personal_roles, personal_rules, presence)
 from erpnext_drive_integrations.custom_hr import personal_rules as rules  # noqa: E402
-from erpnext_drive_integrations.custom_hr import personal_told  # noqa: E402
+from erpnext_drive_integrations.custom_hr import computer_changes, personal_told, presence, request_log  # noqa: E402
 from erpnext_drive_integrations.custom_hr import personal_window as window  # noqa: E402
 from erpnext_drive_integrations.admin_record import rules as record_rules  # noqa: E402
 from owner_site import gates  # noqa: E402
@@ -32,6 +33,9 @@ HR = 'hema@x'
 
 
 ASKED = 'Anna asks to read one personal record. Open the request to see which one and why.'
+
+
+REAL_CHECK = computer_changes.require_admin_computer     # the tests of one record put another in its place
 
 
 class Roles(OwnerSite):
@@ -255,9 +259,17 @@ class NobodyActsAsAnother(OwnerSite):
         self.assertEqual(self.code(self.world.event, 'User Permission', 'validate', Row(user=PERSON, allow='Branch')), 'owner_only')
 
 
+def readable_types(test):
+    """Every record type can be read and has no fields: one that cannot be read is refused (`administrators._feeds`)."""
+    patch = mock.patch.object(fake, 'get_meta', lambda *a, **k: types.SimpleNamespace(fields=[], get_field=lambda field: None), create=True)
+    patch.start()
+    test.addCleanup(patch.stop)
+
+
 class RightsAndLevels(OwnerSite):
     def setUp(self):
         super().setUp()
+        readable_types(self)
         self.make_owner()
 
     def refused(self, doctype, event, doc, **more):
@@ -825,6 +837,7 @@ class Windows(OwnerSite):
         self.pushed = []
         for patch in (mock.patch.object(presence, 'setting', side_effect=lambda key: self.numbers[key] if key in self.numbers else before(key)),
                       mock.patch.object(window, '_note', side_effect=lambda *a, **k: self.pushed.append((a, k))),
+                      mock.patch.object(computer_changes, 'require_admin_computer', lambda **_: (fake.session.user, {})),
                       mock.patch.object(fake, 'get_meta', self.meta, create=True), *self.phones()):
             patch.start()
             self.addCleanup(patch.stop)
@@ -878,8 +891,10 @@ class Windows(OwnerSite):
                   Row(fieldname='secret', label='Secret', fieldtype='Password')]
         return types.SimpleNamespace(fields=fields, has_field=lambda name: name in {f.fieldname for f in fields})
 
-    def asked(self, by=A):
-        return self.done(by, window.ask, 'Salary Slip', 'SLIP-1', self.WHY)['case']
+    def asked(self, by=A, kind='Salary Slip', name='SLIP-1'):
+        # Some tests open several cases of one record at a time, in place of several records: what is open refuses no question here.
+        with mock.patch.object(window, '_entries', lambda *a, **k: {}):
+            return self.done(by, window.ask, kind, name, self.WHY)['case']
 
     def later(self, **time):
         patch = mock.patch.object(gates, 'NOW', [gates.NOW[0] + datetime.timedelta(**time)])
@@ -1079,7 +1094,7 @@ class Windows(OwnerSite):
     def slip(self, employee=f'EMP-{PERSON}', by=HR, hold_back=None, kind='Salary Slip', **values):
         """An approved case about this employee: its ID. What was told before is forgotten."""
         self.world.committed.setdefault(kind, {})['TOLD'] = {'employee': employee, **values}
-        case = self.done(A, window.ask, kind, 'TOLD', self.WHY)['case']
+        case = self.asked(kind=kind, name='TOLD')
         self.done(by, window.decide, case, True, hold_back)
         self.world.notices.clear()
         return case
@@ -1502,13 +1517,13 @@ class Windows(OwnerSite):
 
     def fails_for(self, name, broken, error=ValueError):
         """`window.<name>` fails for this account or case, inside the step and after what the step wrote before it."""
-        was, logged = getattr(window, name), []
+        was, logged, self.lines = getattr(window, name), [], []
 
         def call(*args, **more):
             if broken in (args[0], args[1] if len(args) > 1 else None, getattr(args[1] if len(args) > 1 else None, 'name', None)):
                 raise error('a name')
             return was(*args, **more)
-        patches = [mock.patch.object(window, name, call), mock.patch.object(fake, 'log_error', lambda title=None, message=None, **_: logged.append(message))]
+        patches = [mock.patch.object(window, name, call), mock.patch.object(fake, 'log_error', lambda title=None, message=None, **_: (logged.append(message), self.lines.append((title, message))))]
         for patch in patches:
             patch.start()
             self.addCleanup(patch.stop)
@@ -1545,28 +1560,729 @@ class Windows(OwnerSite):
         self.assertEqual((cases[first]['state'], cases[second]['state']), ('Waiting', 'Ended'), 'what the failed one wrote is undone')
         self.assertEqual(logged, [f'the question of case {first}: ValueError'])
 
-    def test_a_deadlock_ends_the_run(self):
+    def hours(self):
+        return [message for title, message in self.lines if title.endswith('has failed for an hour')]
+
+    def test_a_step_that_fails_for_an_hour_is_one_more_line_and_no_alert_yet(self):
+        self.world.committed['User'][A]['roles'].append('Records Window Pay')
+        self.fails_for('_put_roles', A)
+        alerts = len(self.world.alerts)
+        for _ in range(6):
+            self.ticks(minutes=10)
+        self.assertEqual(self.hours(), [], '50 minutes')
+        since = (gates.NOW[0] - datetime.timedelta(minutes=50)).isoformat()
+        for _ in range(3):
+            self.ticks(minutes=10)
+        self.assertEqual(self.hours(), [f'the window roles of one account: at every run since {since}'], 'once')
+        self.assertEqual(self.world.alerts[alerts:], [], 'its words are not agreed')
+
+    def test_a_run_that_worked_starts_the_hour_again(self):
+        for _ in range(3):
+            self.world.committed['User'][A]['roles'].append('Records Window Pay')
+            self.fails_for('_put_roles', A)
+            for _ in range(4):
+                self.ticks(minutes=10)
+            self.assertEqual(self.hours(), [])
+            self.put_right()
+            self.ticks(minutes=10)
+
+    def commits_inside(self, then, forced=True):
+        """Saving A's account ends sessions, and Frappe commits there (`frappe.sessions.delete_session`): once, as the user type changes once."""
+        was, done = window._put_roles, []
+
+        def call(user, roles):
+            was(user, roles)
+            if user == A and not done:
+                done.append(user)
+                held = fake.db._disable_transaction_control
+                if forced:   # as if Frappe had no such switch any more
+                    fake.db._disable_transaction_control = 0
+                self.world.commit()
+                fake.db._disable_transaction_control = held
+                then()
+        return mock.patch.object(window, '_put_roles', call)
+
+    def test_a_step_that_lost_its_savepoint_ends_alone(self):
+        first, second = self.opened(user=A), self.opened(user=B)
+
+        def fails():
+            raise ValueError('a name')
+        logged = []
+        with self.commits_inside(fails), mock.patch.object(fake, 'log_error', lambda title=None, message=None, **_: logged.append(message)):
+            self.ticks(days=8)
+        cases = self.world.committed['Personal Data Case']
+        self.assertEqual((cases[first]['state'], cases[second]['state']), ('Open', 'Ended'))
+        self.assertEqual(logged, [f'the end of case {first}: ValueError'])
+        self.assertEqual(list(self.state()['open']), [first])
+        self.assertEqual(ownership._mirror(), self.state())
+        self.ticks(minutes=10)
+        self.assertEqual((self.state()['open'], self.world.committed['Personal Data Case'][first]['state']), ({}, 'Ended'))
+        self.assertEqual(ownership._mirror(), self.state())
+
+    def another_call(self):
+        """Somebody else's request changes the record and commits, in a thread of its own."""
+        def run():
+            fake.local.request, fake.local.response = None, {}
+            with ownership.change() as state:
+                state['marker'] = 'kept'
+            self.world.commit()
+        thread = threading.Thread(target=run)
+        thread.start()
+        thread.join(20)
+        self.assertEqual(self.sealed()['marker'], 'kept')
+
+    def sealed(self):
+        return ownership.unseal(self.world.committed['Owner Record'][ownership.ROW]['sealed'])
+
+    def test_a_change_that_lost_its_lock_writes_over_nobody(self):
+        case = self.opened(user=A)
+        self.act(OWNER)
+        with self.commits_inside(self.another_call):
+            self.assertEqual(self.code(window.finish, case), 'in_progress', 'as when the row is held by somebody else: the call is sent again')
+        self.assertEqual((self.sealed()['marker'], list(self.state()['open'])), ('kept', [case]))
+        self.assertEqual(ownership._mirror(), self.sealed())
+        self.assertEqual(self.done(OWNER, window.finish, case)['state'], 'Ended')
+        self.assertEqual((self.sealed()['marker'], self.state()['open']), ('kept', {}))
+        self.assertEqual(ownership._mirror(), self.sealed())
+
+    def test_nothing_commits_inside_a_change(self):
+        """Frappe's commit where it ends sessions waits for the end of the call: all of a change is stored, or nothing."""
+        case = self.opened(user=A)
+
+        def fails():
+            raise ValueError
+        self.act(OWNER)
+        with self.commits_inside(fails, forced=False):
+            self.assertRaises(ValueError, window.finish, case)
+        self.assertEqual(fake.db._disable_transaction_control, 0)
+        self.world.rollback()
+        self.assertIn(window.ROLES['pay'], self.roles())
+        self.assertEqual(list(self.state()['open']), [case])
+        with self.commits_inside(lambda: None, forced=False):
+            self.assertEqual(self.done(OWNER, window.finish, case)['state'], 'Ended')
+        self.assertEqual((self.state()['open'], self.roles()), ({}, {'System Manager'}))
+
+    def test_a_call_that_lost_its_lock_is_sent_again_with_the_same_id_and_the_same_signature(self):
+        """What the commit kept of it goes: its row in the log of calls, and that its signature was used."""
+        from erpnext_drive_integrations.custom_hr import owner_api, presence, request_log
+        rid, put, lost = '4f1c1a52-6f0e-4a63-9d5c-0c3b7f4f2a11', administrators._set_role, []
+
+        def puts(user, give):
+            put(user, give)
+            if not lost:
+                lost.append(user)
+                held, fake.db._disable_transaction_control = fake.db._disable_transaction_control, 0
+                self.world.commit()
+                fake.db._disable_transaction_control = held
+                self.another_call()
+        signs = mock.patch.object(presence, 'require_signed_decision', side_effect=lambda *a: presence.once_only('signed', OWNER, rid, 120))
+        self.act(OWNER)
+        with mock.patch.object(administrators, '_set_role', puts), signs:
+            self.assertEqual(self.code(owner_api.administrator_add, PERSON, request_id=rid), 'in_progress')
+            self.assertEqual(self.world.committed.get('App Request') or {}, {})
+            alerts = len(self.world.alerts)
+            self.assertEqual(self.done(OWNER, owner_api.administrator_add, PERSON, request_id=rid)['code'], 'done')
+            again = self.done(OWNER, owner_api.administrator_add, PERSON, request_id=rid)
+        self.assertEqual((again['code'], again.get('repeated')), ('done', True))
+        self.assertIn(PERSON, self.state()['admins'])
+        self.assertEqual(self.sealed()['marker'], 'kept')
+        self.act(PERSON)
+        administrators.check_request()
+        with self.on_server():
+            administrators.check()
+        self.assertEqual(self.world.alerts[alerts:], [], 'nobody is told of tampering')
+        self.assertEqual(request_log.LOG, 'App Request')
+
+    def test_a_session_that_ended_is_out_of_the_cache_after_the_commit_too(self):
+        case, out = self.opened(user=A), []
+        with mock.patch.object(self.world, 'sessions', {'one': A, 'two': B}), \
+                mock.patch.object(fake.cache, 'hdel', lambda *a: out.append(a), create=True):
+            self.act(OWNER)
+            window.finish(case)
+            self.assertEqual(out, [])
+            self.world.commit()
+        self.assertEqual(out, [('session', 'one')])
+
+    def test_a_record_that_changed_after_this_calls_first_look_is_asked_again(self):
+        """The copy is newer than what this call sees, and the database refuses the locking read of a row that changed since (error 1020)."""
         class Busy(Exception):
             pass
+        newer, sql = dict(self.state(), v=self.state()['v'] + 1), fake.db.sql
 
-        def told_as_in_progress(_):
-            try:
+        def refuses(query, *args, **more):
+            if 'SHARE MODE' in query:
                 raise Busy
-            except Busy:
-                raise fake.ValidationError('in progress')
-        self.opened()
-        with mock.patch.object(ownership, '_busy', lambda: (Busy,)):
-            for error, seen in ((Busy, Busy), (told_as_in_progress, fake.ValidationError)):
-                logged = self.fails_for('_put_roles', A, error)
-                self.assertRaises(seen, self.ticks, days=8)
-                self.assertEqual(logged, [], 'the database has given up everything; the next run does it again')
-                self.put_right()
+            return sql(query, *args, **more)
+        self.act(OWNER)
+        ownership.forget()
+        alerts = len(self.world.alerts)
+        with mock.patch.object(fake, 'QueryDeadlockError', Busy, create=True), mock.patch.object(fake.db, 'sql', refuses), \
+                mock.patch.object(ownership, '_mirror', lambda: newer):
+            self.assertEqual(self.code(ownership.current), 'in_progress')
+        self.assertEqual(len(self.world.alerts), alerts, 'nobody tampered')
+
+    def test_at_the_start_of_a_request_a_record_that_just_changed_is_read_again_under_a_lock(self):
+        class Busy(Exception):
+            pass
+        kept, sql, asked = self.state(), fake.db.sql, []
+        newer = [dict(kept, v=kept['v'] + 1), kept]
+
+        def refuses(query, *args, **more):
+            if 'SHARE MODE' in query:
+                asked.append(query.split(' FROM')[0])
+                if len(asked) == 1:
+                    raise Busy
+            return sql(query, *args, **more)
+        for check in (administrators.check_request, window.before_work):
+            asked.clear()
+            looks = iter(newer)
+            self.act(A)
+            ownership.forget()
+            with mock.patch.object(fake, 'QueryDeadlockError', Busy, create=True), mock.patch.object(fake.db, 'sql', refuses), \
+                    mock.patch.object(fake, 'clear_messages', lambda: None, create=True), \
+                    mock.patch.object(ownership, '_mirror', lambda: next(looks, kept)):
+                check()
+            self.assertEqual(asked, ['SELECT `sealed`', 'SELECT name'], check.__name__)
+            self.assertNotIn('code', fake.local.response)
+
+    def test_a_click_while_somebody_else_ends_the_window_looks_again(self):
+        """Refused by the database, or the account was saved in between: the click goes on, and the person sees nothing of it."""
+        class Meanwhile(Exception):
+            pass
+        for name in ('QueryDeadlockError', 'TimestampMismatchError'):
+            for times in (1, 2, 3):
+                with self.subTest(name, times=times):
+                    self.opened(user=A)
+                    self.later(days=8)
+                    put, failed = window._put_roles, []
+
+                    def puts(*args):
+                        if len(failed) < times:
+                            failed.append(1)
+                            raise Meanwhile
+                        return put(*args)
+                    self.act(A)
+                    with mock.patch.object(fake, name, Meanwhile, create=True), mock.patch.object(window, '_put_roles', puts), \
+                            mock.patch.object(fake, 'clear_messages', lambda: None, create=True):
+                        if times == 3:
+                            self.assertRaises(Meanwhile, window.before_work)
+                            self.world.rollback()
+                            ownership.forget()
+                        else:
+                            window.before_work()
+                            self.assertNotIn('code', fake.local.response)
+                    if times == 3:
+                        self.done(A, window.before_work)
+                    self.assertEqual((self.state()['open'], self.roles()), ({}, {'System Manager'}))
+
+    def test_everybody_locks_the_case_then_the_record_then_the_account(self):
+        """`finish`, the next click and the ten-minute job in one order, or two of them wait for each other."""
+        ways = {'finish': lambda case: self.done(OWNER, window.finish, case), 'click': lambda case: self.done(A, window.before_work),
+                'job': lambda case: self.ticks(minutes=10)}
+        for name, way in ways.items():
+            with self.subTest(name):
+                case, order, put = self.opened(user=A), [], window._put_roles
+                if name != 'finish':
+                    self.later(days=8)
+                read, sql = fake.db.get_value, fake.db.sql
+
+                def reads(doctype, filters, *args, **more):
+                    if doctype == window.DOCTYPE and more.get('for_update'):
+                        order.append('case')
+                    return read(doctype, filters, *args, **more)
+
+                def asks(query, *args, **more):
+                    if 'FOR UPDATE' in query:
+                        order.append('record')
+                    return sql(query, *args, **more)
+                with mock.patch.object(fake.db, 'get_value', reads), mock.patch.object(fake.db, 'sql', asks), \
+                        mock.patch.object(window, '_put_roles', lambda *a: (order.append('account'), put(*a))):
+                    way(case)
+                self.assertEqual(list(dict.fromkeys(order)), ['case', 'record', 'account'])
+                self.assertEqual(self.state()['open'], {})
+
+    def test_a_commit_inside_a_change_that_nobody_used_is_no_reason_to_refuse(self):
+        case = self.opened(user=A)
+        with self.commits_inside(lambda: None):
+            self.assertEqual(self.done(OWNER, window.finish, case)['state'], 'Ended')
+        self.assertEqual((self.state()['open'], self.roles()), ({}, {'System Manager'}))
+        self.assertEqual(ownership._mirror(), self.sealed())
+
+    def test_a_change_that_was_undone_leaves_no_copy(self):
+        """Two changes in one step: the first is written, the second fails, the step is undone."""
+        first, second = self.opened(user=A), self.opened(user=B)
+        put, end = window._put_roles, window._end
+
+        def puts(user, roles):
+            put(user, roles)
+            if user == A:
+                with ownership.change() as state:
+                    state['marker'] = 'undone'
+
+        def ends(case, because):
+            if case == first:
+                raise ValueError('a name')
+            end(case, because)
+        kept = ownership._mirror()
+        with mock.patch.object(window, '_put_roles', puts), mock.patch.object(window, '_end', ends), mock.patch.object(fake, 'log_error'):
+            self.later(days=8)
+            with self.on_server():
+                self.world.rollback()
+                window._alone('one', lambda: window._end_when_over(first))
+                self.world.commit()
+                self.assertEqual(ownership._mirror(), kept, 'the copy of what was undone is not written')
+                self.assertNotIn('marker', self.sealed())
+                window._alone('two', lambda: window._end_when_over(second))
+                self.world.commit()
+        self.assertEqual(list(self.state()['open']), [first])
+        self.assertEqual(ownership._mirror(), self.sealed())
+
+    def test_the_roles_come_off_before_the_record_at_the_next_click_too(self):
+        self.opened(user=A)
+        self.later(days=8)
+        with self.commits_inside(self.another_call):
+            self.act(A)
+            window.before_work()
+        self.assertEqual((self.state()['open'], self.sealed()['marker'], self.roles()), ({}, 'kept', {'System Manager'}))
+        self.assertEqual(ownership._mirror(), self.sealed())
+
+    def test_two_changes_in_one_request_are_one_after_the_other(self):
+        self.act(OWNER)
+        for value in ('one', 'two'):
+            with ownership.change() as state:
+                state['marker'] = value
+        self.world.commit()
+        self.assertEqual(self.sealed()['marker'], 'two')
+
+    def test_a_commit_while_a_window_ends_loses_nobody_elses_change(self):
+        self.opened(user=A)
+
+        with self.commits_inside(self.another_call):
+            self.ticks(days=8)
+        self.assertEqual((self.state()['open'], self.state().get('marker')), ({}, 'kept'))
+        self.assertEqual(ownership._mirror(), self.state())
+
+    def test_an_answer_at_the_moment_a_question_runs_out_stands(self):
+        case, was = self.asked(A), window._rows
+
+        def rows(filters):
+            found = was(filters)
+            if filters == {'state': 'Waiting'}:
+                self.world.committed['Personal Data Case'][case]['state'] = 'Open'   # another call was first
+            return found
+        with mock.patch.object(window, '_rows', rows):
+            self.ticks(days=8)
+        self.assertEqual(self.world.committed['Personal Data Case'][case]['state'], 'Open')
+
+    def test_a_deadlock_ends_its_own_step_only(self):
+        """The database gives up one transaction, and each step has its own: the others stand, and the next run does this one again."""
+        class Busy(Exception):
+            pass
+        first, second = self.opened(user=A), self.opened(user=B)
+        with mock.patch.object(fake, 'QueryDeadlockError', Busy, create=True):
+            logged = self.fails_for('_put_roles', A, Busy)
+            self.ticks(days=8)
+        self.assertEqual(logged, [f'the end of case {first}: Busy', 'the window roles of one account: Busy'])
+        self.assertEqual(list(self.state()['open']), [first])
+        self.assertEqual(self.world.committed['Personal Data Case'][second]['state'], 'Ended')
+        self.put_right()
+        self.ticks(minutes=10)
+        self.assertEqual(self.state()['open'], {})
+
+    def test_the_job_gives_its_locks_back_before_it_waits_for_the_next_case(self):
+        """Else it holds the record while it waits for a case, and whoever ends that case holds the case and waits for the record."""
+        cases, order = [self.opened(user=A), self.opened(user=B)], []
+        read, sql, commit = fake.db.get_value, fake.db.sql, self.world.commit
+
+        def reads(doctype, filters, *args, **more):
+            if doctype == window.DOCTYPE and more.get('for_update'):
+                self.assertFalse(self.world.tx().holds, 'the record is held while a case is asked for')
+                self.assertEqual(order[-1:], ['commit'], 'the lock is the first of its transaction')
+                order.append(filters)
+            return read(doctype, filters, *args, **more)
+
+        def asks(query, *args, **more):
+            order.append('record')
+            return sql(query, *args, **more)
+
+        def commits():
+            commit()
+            if not fake.db._disable_transaction_control:
+                order.append('commit')
+        with mock.patch.object(fake.db, 'get_value', reads), mock.patch.object(fake.db, 'sql', asks), mock.patch.object(fake.db, 'commit', commits):
+            self.ticks(days=8)
+        self.assertEqual([each for each in order if each in cases], sorted(cases))
+        self.assertEqual(self.state()['open'], {})
+
+    def test_a_read_that_ends_its_case_locks_the_case_first(self):
+        import inspect
+        text = inspect.getsource(window.read)
+        self.assertLess(text.index('_hold(case)'), text.index('_end(case'))
+
+    def old_cache(self, user, *roles):
+        """The cached roles as a request from before the change writes them again right after every clearing."""
+        kept = {user: list(roles)}
+        for patch in (mock.patch.object(fake, 'get_roles', lambda who=None: list(kept.get(who or fake.session.user, []))),
+                      mock.patch.object(fake.cache, 'hset', lambda name, key, value: kept.update({key: value}), create=True)):
+            patch.start()
+            self.addCleanup(patch.stop)
+        return kept
+
+    def test_a_role_that_is_only_left_in_the_cache_gives_nothing(self):
+        case = self.opened(user=A)
+        self.done(OWNER, window.finish, case)
+        kept = self.old_cache(A, 'System Manager', 'Employee', window.ROLES['pay'])
+        self.act(A)
+        window.before_work()
+        self.assertEqual(kept[A], ['System Manager', 'Employee'])
+
+    def test_an_administrators_role_that_is_only_left_in_the_cache_is_no_tampering(self):
+        self.done(OWNER, administrators.remove, A)
+        kept, alerts = self.old_cache(A, 'System Manager', 'Employee'), len(self.world.alerts)
+        self.act(A)
+        administrators.check_request()
+        self.assertEqual((kept[A], self.world.alerts[alerts:]), (['Employee'], []))
+        self.world.committed['User'][A]['roles'].append('System Manager')   # really there: refused as always
+        kept[A].append('System Manager')
+        self.act(A)
+        self.assertEqual(self.code(administrators.check_request), 'admin_not_confirmed')
+
+    def test_the_cached_roles_are_forgotten_after_the_commit_too(self):
+        case, cleared = self.opened(user=A), []
+        with mock.patch.object(fake, 'clear_cache', lambda user=None, **_: cleared.append(user)):
+            self.act(OWNER)
+            window.finish(case)
+            self.assertEqual(cleared, [])
+            self.world.commit()
+            self.assertEqual(set(cleared), {A})
+            self.done(OWNER, administrators.remove, B)
+            self.act(OWNER)
+            with administrators.owner_changes(C, False):
+                pass
+            self.world.commit()
+        self.assertEqual(set(cleared), {A, B, C}, 'also when the owner changes a role on the phone')
+
+    def test_a_session_whose_row_is_gone_is_over_whatever_the_cache_says(self):
+        import types
+        out, rows = [], {'hash of one'}
+        sessions = types.ModuleType('frappe.sessions')
+        sessions.hash_sid = lambda sid: f'hash of {sid}'
+        self.act(A)
+        with mock.patch.dict(sys.modules, {'frappe.sessions': sessions}),                 mock.patch.object(window, '_session_row', lambda kept: [[A]] if kept in rows else []),                 mock.patch.object(fake.cache, 'hdel', lambda *a: out.append(a), create=True):
+            fake.session.sid, fake.local.session_obj = 'one', types.SimpleNamespace(sid='one')
+            window._session_stands()
+            rows.clear()
+            with self.assertRaises(fake.AuthenticationError):
+                window.before_work()
+            self.assertEqual((out, fake.local.response.get('session_expired')), ([('session', 'hash of one')], 1))
+            for sid, session in ((A, types.SimpleNamespace(sid='one')), ('Guest', types.SimpleNamespace(sid='Guest')), ('one', None)):
+                fake.session.sid, fake.local.session_obj = sid, session   # a token, nobody, a job
+                window._session_stands()
+
+    def test_a_lift_unlocks_the_key_once_it_is_stored(self):
+        from erpnext_drive_integrations.custom_hr import owner_api, signin_service
+        self.done(C, administrators.pause, B, 'taken over by somebody')
+        rid, lifts = '4f1c1a52-6f0e-4a63-9d5c-0c3b7f4f2a12', []
+
+        def lifted(user, why):
+            lifts.append(bool(self.sealed()['paused'][B].get('lifted')))
+            if len(lifts) == 1:
+                raise signin_service.Unavailable('away')
+        with mock.patch.object(signin_service, 'lift_suspension', lifted):
+            self.act(OWNER)
+            self.assertEqual(self.code(owner_api.administrator_lift, B, request_id=rid), 'signin_service_error')
+            self.assertIn('lifted', self.state()['paused'][B], 'nobody knows whether the key works: the job goes on until it is known')
+            self.assertEqual(self.world.committed.get('App Request') or {}, {})
+            self.assertEqual(self.done(OWNER, owner_api.administrator_lift, B, request_id=rid)['code'], 'done')
+            self.assertEqual(self.state()['paused'], {})
+            self.assertTrue(self.done(OWNER, owner_api.administrator_lift, B, request_id=rid)['repeated'])
+        self.assertEqual(lifts, [True, True])
+
+    def test_a_lift_whose_answer_was_lost_leaves_no_paused_person_with_a_working_key(self):
+        from erpnext_drive_integrations.custom_hr import signin_service
+        for known in (True, False):
+            with self.subTest(known=known):
+                self.done(C, administrators.pause, B, 'taken over by somebody')
+                there = [mock.Mock(return_value=None) if known else mock.Mock(side_effect=signin_service.Unavailable('away'))]
+                with mock.patch.object(signin_service, 'lift_suspension', side_effect=signin_service.Unavailable('no answer')), \
+                        mock.patch.object(signin_service, 'suspension', there[0]):
+                    if known:   # the service says that the key is unlocked: done
+                        self.assertEqual(self.done(OWNER, administrators.lift, B)['code'], 'done')
+                    else:
+                        self.act(OWNER)
+                        administrators.lift(B)
+                        self.world.commit()
+                        self.assertEqual(self.code(request_log.then), 'signin_service_error')
+                        self.later(minutes=6)
+                        with self.on_server():
+                            administrators.finish_lifts()
+                        self.assertIn('lifted', self.state()['paused'][B], 'and again in five minutes')
+                if not known:
+                    with self.on_server():
+                        administrators.finish_lifts()   # the service is back
+                self.assertEqual(self.state()['paused'], {})
+
+    def test_a_record_that_could_not_be_changed_after_the_unlock_is_changed_by_the_job(self):
+        self.done(C, administrators.pause, B, 'taken over by somebody')
+        self.act(OWNER)
+        administrators.lift(B)
+        self.world.commit()
+        with mock.patch.object(ownership, 'change', side_effect=ValueError):
+            self.assertRaises(ValueError, request_log.then)
+        self.assertIn('lifted', self.state()['paused'][B])
+        self.later(minutes=6)
+        with self.on_server():
+            administrators.finish_lifts()
+        self.assertEqual(self.state()['paused'], {})
+
+    def test_a_new_pause_ends_a_lift_that_still_waits_and_its_key_is_locked_for_sure(self):
+        from erpnext_drive_integrations.custom_hr import signin_service
+        self.done(C, administrators.pause, B, 'taken over by somebody')
+        with mock.patch.object(signin_service, 'lift_suspension', side_effect=signin_service.Unavailable('away')):
+            self.act(OWNER)
+            administrators.lift(B)
+            self.world.commit()
+            self.assertEqual(self.code(request_log.then), 'signin_service_error')
+        with mock.patch.object(signin_service, 'suspend_key', side_effect=signin_service.Unavailable('away')):
+            self.assertEqual(self.done(A, administrators.pause, B, 'seen again by somebody')['code'], 'partly')
+        pause = self.state()['paused'][B]
+        self.assertEqual((pause['by'], pause.get('lifted')), (A, None))
+        self.calls.append(('lift', B))   # the unlocking whose answer was lost is carried out only now
+        tries = []
+
+        def suspends(user, why):
+            tries.append(user)
+            if len(tries) == 1:
+                raise signin_service.Unavailable('away')
+            self.calls.append(('suspend', user))
+        with self.on_server(), mock.patch.object(signin_service, 'lift_suspension') as lifts, \
+                mock.patch.object(signin_service, 'suspend_key', side_effect=suspends) as locks:
+            for _ in range(3):
+                administrators.finish_lifts()
+        self.assertEqual((lifts.call_count, locks.call_count), (0, 2), 'until it is known, and not after')
+        self.assertEqual(set(self.state()['paused'][B]), {'by', 'at', 'reason'})
+
+    def incident(self, state, user=B):
+        self.world.committed.setdefault('Presence Incident', {})['INC-1'] = {'user': user, 'state': state}
+
+    def keys(self, user=B):
+        """The locks and unlocks of this person's key, oldest first."""
+        return [what for what, who, *_ in [c for c in self.calls if len(c) > 1] if who == user and what in ('suspend', 'lift')]
+
+    def test_a_lift_leaves_the_key_locked_while_hrs_incident_stands(self):
+        self.done(C, administrators.pause, B, 'taken over by somebody')
+        self.incident('Suspended')
+        self.assertEqual(self.done(OWNER, administrators.lift, B)['code'], 'done')
+        self.assertEqual((self.state()['paused'], self.keys()), ({}, ['suspend']), 'the pause goes, the key stays locked')
+
+    def test_an_incident_that_is_over_or_of_another_person_holds_no_key(self):
+        for state, user in (('Lifted', B), ('Cleared', B), ('Open', B), ('Suspended', C)):
+            with self.subTest(state=state, user=user):
+                self.done(C if user == B else A, administrators.pause, B, 'taken over by somebody')
+                self.incident(state, user)
+                self.done(OWNER, administrators.lift, B)
+                self.assertEqual((self.state()['paused'], self.keys()[-1]), ({}, 'lift'))
+
+    def test_a_key_that_hr_suspends_while_it_is_unlocked_is_locked_again(self):
+        from erpnext_drive_integrations.custom_hr import signin_service
+        self.done(C, administrators.pause, B, 'taken over by somebody')
+
+        def lifted(user, why):
+            self.calls.append(('lift', user))
+            self.incident('Suspended')
+        with mock.patch.object(signin_service, 'lift_suspension', lifted):
+            self.assertEqual(self.done(OWNER, administrators.lift, B)['code'], 'done')
+        self.assertEqual((self.state()['paused'], self.keys()), ({}, ['suspend', 'lift', 'suspend']))
+
+    def test_the_pause_stays_until_the_key_of_an_incident_is_known_to_be_locked(self):
+        from erpnext_drive_integrations.custom_hr import signin_service
+        away = signin_service.Unavailable('away')
+        with mock.patch.object(signin_service, 'suspend_key', side_effect=away):
+            self.done(C, administrators.pause, B, 'taken over by somebody')
+            self.incident('Suspended')
+            self.act(OWNER)
+            administrators.lift(B)
+            self.world.commit()
+            self.assertEqual(self.code(request_log.then), 'signin_service_error')
+        self.assertIn('lifted', self.state()['paused'][B])
+        self.later(minutes=6)
+        with self.on_server():
+            administrators.finish_lifts()
+        self.assertEqual((self.state()['paused'], self.keys()), ({}, ['suspend']))
+
+    def test_the_job_locks_the_key_of_every_standing_pause_that_is_not_locked(self):
+        from erpnext_drive_integrations.custom_hr import signin_service
+        with mock.patch.object(signin_service, 'suspend_key', side_effect=signin_service.Unavailable('away')):
+            self.assertEqual(self.done(C, administrators.pause, B, 'taken over by somebody')['code'], 'partly')
+            with self.on_server():
+                administrators.finish_lifts()
+        self.assertEqual(self.keys(), [])
+        with self.on_server():
+            administrators.finish_lifts()
+            administrators.finish_lifts()
+        self.assertEqual((self.keys(), list(self.state()['paused'])), (['suspend'], [B]), 'once, and the pause stands')
+
+    def test_a_person_without_an_account_there_is_not_reported_for_ever(self):
+        from erpnext_drive_integrations.custom_hr import signin_service
+        self.done(C, administrators.pause, B, 'taken over by somebody')
+        logged = []
+        with mock.patch.object(fake, 'log_error', lambda title=None, **_: logged.append(title)), self.on_server():
+            none, found = signin_service.NoAccount('x'), {'return_value': 5}
+            for error, others, lines in ((none, found, 0), (none, {'side_effect': none}, 1), (signin_service.Unavailable('away'), found, 1)):
+                fake.cache.delete_value('p398:logged:' + B + ':The key of a paused administrator is not known to be locked')
+                logged.clear()
+                with mock.patch.object(signin_service, 'suspension', side_effect=error), mock.patch.object(signin_service, 'person_pk', **others):
+                    administrators.finish_lifts()
+                    administrators.finish_lifts()
+                self.assertEqual(len(logged), lines, 'once an hour; nobody at all is seen there when our account may see nobody')
+
+    def test_one_person_who_is_not_known_there_does_not_end_the_look_for_others(self):
+        from erpnext_drive_integrations.custom_hr import signin_service
+        unsure, none, away = signin_service.NotKnown('x'), signin_service.NoAccount('x'), signin_service.Unavailable('away')
+        self.assertIsInstance(unsure, signin_service.Unavailable)
+        for answers, seen, asked in (([unsure, 5], True, 2), ([none, 5], True, 2), ([away, 5], False, 1), ([unsure] * 9, False, None)):
+            with mock.patch.object(signin_service, 'person_pk', side_effect=answers) as asks:
+                self.assertIs(administrators._sees_somebody(B), seen)
+            self.assertEqual(asks.call_count, asked or len({*ownership.users(), *self.state()['admins']} - {B}))
+
+    def test_a_line_that_was_rolled_back_is_written_again(self):
+        from erpnext_drive_integrations.custom_hr import signin_service
+        logged = []
+        with mock.patch.object(fake, 'log_error', lambda title=None, **_: logged.append(title)), self.on_server():
+            for end in (fake.db.rollback, fake.db.commit, fake.db.commit):
+                signin_service.log_hourly(B, 'a line of the test')
+                end()
+        self.assertEqual(len(logged), 2)
+
+    def test_a_person_without_an_account_there_can_be_lifted(self):
+        from erpnext_drive_integrations.custom_hr import signin_service
+        gone = signin_service.NoAccount('x')
+        self.done(C, administrators.pause, B, 'taken over by somebody')
+        with mock.patch.object(signin_service, 'suspension', side_effect=gone), mock.patch.object(signin_service, 'lift_suspension', side_effect=gone):
+            self.assertEqual(self.done(OWNER, administrators.lift, B)['code'], 'done')
+        self.assertEqual(self.state()['paused'], {})
+
+    def test_the_second_question_about_incidents_is_the_first_of_its_transaction(self):
+        order, commit = [], fake.db.commit
+        self.done(C, administrators.pause, B, 'taken over by somebody')
+        self.act(OWNER)
+        with mock.patch.object(fake.db, 'commit', lambda: (order.append('commit'), commit())), \
+                mock.patch.object(presence, 'held_by_incident', lambda user: order.append('asks')):
+            administrators._open_key(B)
+        self.assertEqual(order.count('asks'), 2)
+        self.assertEqual([order[n - 1] for n, each in enumerate(order) if each == 'asks'], ['commit'] * 2)
+
+    def test_a_key_locked_by_the_job_while_the_pause_was_lifted_is_unlocked_again(self):
+        from erpnext_drive_integrations.custom_hr import signin_service
+        for incident, last in (('Lifted', 'lift'), ('Suspended', 'suspend')):
+            with self.subTest(incident=incident):
+                with mock.patch.object(signin_service, 'suspend_key', side_effect=signin_service.Unavailable('away')):
+                    self.done(C, administrators.pause, B, 'taken over by somebody')
+
+                def locks(user, why):
+                    self.calls.append(('suspend', user))
+                    if self.state()['paused']:   # the owner's lift is carried out in the middle of it
+                        self.incident(incident)
+                        with ownership.change() as state:
+                            state['paused'].pop(B)
+                        self.world.commit()
+                with mock.patch.object(signin_service, 'suspend_key', locks), self.on_server():
+                    administrators.finish_lifts()
+                self.assertEqual((self.state()['paused'], self.keys()[-1]), ({}, last))
+
+    def test_a_person_whose_lift_waits_may_be_paused_in_the_list_too(self):
+        def may():
+            self.act(A)
+            return next(each['may_pause'] for each in administrators.people()['items'] if each['user'] == B)
+        self.assertIs(may(), True)
+        self.done(C, administrators.pause, B, 'taken over by somebody')
+        self.assertIs(may(), False)
+        self.act(OWNER)
+        administrators.lift(B)
+        self.world.commit()
+        self.assertIs(may(), True)
+
+    def test_a_step_that_failed_after_the_commit_lets_the_same_signature_pass_again(self):
+        rid = '4f1c1a52-6f0e-4a63-9d5c-0c3b7f4f2a15'
+        self.act(OWNER)
+        presence.once_only('signed', OWNER, rid, 60)
+        self.world.commit()   # and with it Frappe forgets what waited for a rollback
+        fake.local.response = {}
+        self.assertEqual(self.code(presence.once_only, 'signed', OWNER, rid, 60, 0, True), 'signature_used')
+        presence.once_only('another', OWNER, rid, 60)
+        request_log.after_stored(mock.Mock(side_effect=ValueError))
+        self.assertRaises(ValueError, request_log.then)
+        presence.once_only('another', OWNER, rid, 60, 0, True)
+
+    def test_an_undone_call_is_never_gone_on_with(self):
+        class Busy(Exception):
+            pass
+        from erpnext_drive_integrations.custom_hr import access, app_settings
+        with mock.patch.object(fake, 'QueryDeadlockError', Busy, create=True):
+            for error in (Busy, ValueError):
+                self.act(OWNER)
+                raises = mock.Mock(side_effect=error)
+                with mock.patch.object(access, 'works_here', raises), mock.patch.object(fake, 'get_doc', raises), \
+                        mock.patch.object(app_settings, 'alert', raises), mock.patch.object(window.personal_texts, 'agreed', return_value=True), \
+                        mock.patch.object(window.personal_texts, 'text', return_value='x'):
+                    for call in (lambda: window._works_here(A), lambda: window._tell([A], 'x'), lambda: ownership.tampering('x')):
+                        if error is Busy:
+                            self.assertRaises(Busy, call)
+                        else:
+                            call()   # its own fault stops nothing
+
+    def test_a_record_type_that_cannot_be_read_is_taken_for_one_that_copies(self):
+        with mock.patch.object(fake, 'get_meta', side_effect=ValueError, create=True):
+            self.assertTrue(administrators._feeds('Some Type', 'employee', options='Employee'))
+            self.act(A)
+            self.assertEqual(self.code(administrators.guard_property, fake._dict(
+                doc_type='Some Type', field_name='employee', property='options', value='Employee')), 'server_only')
+
+    def test_a_lift_that_was_cut_short_is_finished(self):
+        from erpnext_drive_integrations.custom_hr import signin_service
+        self.done(C, administrators.pause, B, 'taken over by somebody')
+        self.act(OWNER)
+        administrators.lift(B)
+        self.world.commit()   # and the server restarts here
+        self.act(B)
+        self.assertEqual(self.code(administrators.check_request), 'admin_paused', 'not half lifted')
+        with self.on_server(), mock.patch.object(signin_service, 'lift_suspension') as lifts:
+            administrators.finish_lifts()
+            self.assertEqual(lifts.call_count, 0, 'its call may still be under way')
+            self.later(minutes=5)
+            administrators.finish_lifts()
+            self.assertEqual(lifts.call_count, 1)
+            administrators.finish_lifts()
+        self.assertEqual((lifts.call_count, self.state()['paused']), (1, {}))
+
+    def test_leaving_is_finished_with_the_same_id_after_a_commit_that_got_through(self):
+        from erpnext_drive_integrations.custom_hr import owner_api
+        rid, put, lost = '4f1c1a52-6f0e-4a63-9d5c-0c3b7f4f2a13', administrators._set_role, []
+
+        def puts(user, give):
+            put(user, give)
+            if not lost:
+                lost.append(user)
+                held, fake.db._disable_transaction_control = fake.db._disable_transaction_control, 0
+                self.world.commit()
+                fake.db._disable_transaction_control = held
+                self.another_call()
+        alerts = len(self.world.alerts)
+        self.act(A)
+        with mock.patch.object(administrators, '_set_role', puts):
+            self.assertEqual(self.code(owner_api.administrator_leave, request_id=rid), 'in_progress')
+            self.assertEqual((self.roles(), A in self.state()['admins']), (set(), True), 'the role is off, the record not yet changed')
+            self.act(A)
+            administrators.check_request()
+            self.assertEqual(self.done(A, owner_api.administrator_leave, request_id=rid)['code'], 'done')
+            self.assertTrue(self.done(A, owner_api.administrator_leave, request_id=rid)['repeated'])
+        self.assertEqual((A in self.state()['admins'], self.sealed()['marker'], self.world.alerts[alerts:]), (False, 'kept', []))
 
     def test_nobody_is_asked_to_hold_back_a_message_that_nobody_gets(self):
         self.slip(hold_back='An investigation')
         for employee in (f'EMP-{A}', None):
             self.world.committed['Salary Slip']['TOLD'] = {'employee': employee}
-            case = self.done(A, window.ask, 'Salary Slip', 'TOLD', self.WHY)['case']
+            case = self.asked(name='TOLD')
             self.world.notices.clear()
             self.done(HR, window.decide, case, True, 'An investigation')
             self.assertEqual(self.notes('asks not to tell'), [], employee)
@@ -1835,6 +2551,124 @@ class Windows(OwnerSite):
         self.asked()
         self.act(A)
         self.assertEqual(self.code(window.ask, 'Salary Slip', 'SLIP-1', self.WHY), 'case_waits_already')
+
+    def test_a_record_that_is_open_already_is_not_asked_for_again(self):
+        case = self.asked()
+        self.done(HR, window.decide, case, True)
+        rang = len(self.rang)
+        self.act(A)
+        self.assertEqual(self.code(window.ask, 'Salary Slip', 'SLIP-1', self.WHY), 'case_waits_already')
+        self.assertEqual(len(self.rang), rang, 'nobody is asked twice')
+        self.done(A, window.ask, 'Salary Slip', 'SLIP-2', self.WHY)      # another record
+        self.done(B, window.ask, 'Salary Slip', 'SLIP-1', self.WHY)      # another administrator
+        self.done(A, window.finish, case)
+        again = self.done(A, window.ask, 'Salary Slip', 'SLIP-1', self.WHY)['case']      # over: asked anew
+        self.done(HR, window.decide, again, True)
+        self.later(minutes=61)
+        self.done(A, window.ask, 'Salary Slip', 'SLIP-1', self.WHY)
+
+    def test_a_try_with_a_number_that_does_not_exist_is_written_down(self):
+        self.act(A)
+        self.pushed.clear()
+        self.assertEqual(self.code(window.ask, 'Salary Slip', 'SLIP-77', self.WHY), 'record_not_found')
+        self.assertEqual(self.pushed, [(('refused', 'Salary Slip', 'SLIP-77', None), {'code': 'record_not_found'})])
+
+    def test_asking_and_reading_need_the_own_computer_signed_in_with_the_key_phone(self):
+        case = self.asked()
+        self.done(HR, window.decide, case, True)
+        calls = ((window.ask, 'Salary Slip', 'SLIP-2', self.WHY), (window.mine,), (window.read, case))
+
+        def refused(code):
+            def check(**_):
+                fake.local.response['code'] = code
+                raise fake.PermissionError(code)
+            return mock.patch.object(computer_changes, 'require_admin_computer', check)
+        read = len(self.pushed)
+        for code in ('computer_only', 'sign_in_again'):
+            with refused(code):
+                for call in calls:
+                    self.act(A)
+                    self.assertEqual(self.code(*call), code, call[0].__name__)
+                self.act(PERSON)
+                self.assertEqual(self.code(window.mine), 'administrator_unknown', 'who is no administrator reads that')
+        self.assertEqual(len(self.pushed), read, 'nothing was opened and nobody asked')
+        with refused('computer_only'):
+            self.done(A, window.finish, case)     # it only takes away: from anywhere
+        self.assertEqual(self.world.committed['Personal Data Case'][case]['state'], 'Ended')
+
+    def test_the_real_check_of_the_computer_stands_behind_it(self):
+        from erpnext_drive_integrations.portal import mobile, sso
+        case = self.asked()
+        self.done(HR, window.decide, case, True)
+        real = REAL_CHECK
+        day = {'device': 'qr', 'created': 1}
+        for name, token, record, late, code in (('the app', object(), day, False, 'computer_only'), ('no sign-in with the key phone', None, None, False, 'computer_only'),
+                                                ("a phone's browser", None, {'device': 'phone'}, False, 'computer_only'), ('too long ago', None, day, True, 'sign_in_again'),
+                                                ('the own computer', None, day, False, None)):
+            with self.subTest(name), mock.patch.object(computer_changes, 'require_admin_computer', real), mock.patch.object(mobile, 'token_binding_now', lambda: token), \
+                    mock.patch.object(fake, 'get_request_header', lambda *a: None, create=True), mock.patch.object(sso, 'session_subject', lambda: record and 'sub'), \
+                    mock.patch.object(sso, 'current_record', lambda: record), mock.patch.object(computer_changes, '_too_long_ago', lambda row: late):
+                self.act(A, 'qr')
+                if code:
+                    self.assertEqual(self.code(window.read, case), code)
+                else:
+                    self.assertEqual(window.read(case)['record_name'], 'SLIP-1')
+
+    def test_what_waits_is_read_at_the_own_computer_too(self):
+        from erpnext_drive_integrations.custom_hr import personal_api
+        case = self.asked()
+        for user in (HR, OWNER):
+            self.act(user)
+            with mock.patch.object(computer_changes, 'require_admin_computer', side_effect=fake.PermissionError('computer_only')) as check, \
+                    self.assertRaises(fake.PermissionError):
+                personal_api.waiting()
+            check.assert_called_once_with(heads=True, owner=True)
+        self.act(HR)
+        with mock.patch.object(computer_changes, 'require_admin_computer', return_value=(HR, {})):
+            self.assertEqual([row['name'] for row in personal_api.waiting()['waiting']], [case])
+
+    def test_the_end_has_its_zone_and_the_seconds_left_and_the_record_its_person(self):
+        self.world.committed['Employee']['EMP-1'] = {'employee_name': 'Some One'}
+        case = self.asked()
+        self.done(HR, window.decide, case, True)
+        self.later(minutes=20)
+        self.act(A)
+        found, (row,) = window.read(case), window.mine()['cases']
+        end = ownership.when(ownership.readable()['open'][case]['until'])
+        for each in (found, row):
+            until = datetime.datetime.fromisoformat(each['until'])
+            self.assertIsNotNone(until.tzinfo)
+            self.assertEqual((until, each['left_s']), (end.replace(microsecond=0), 40 * 60))
+        self.assertEqual(found['whose'], 'Some One')
+        self.world.committed['Salary Slip']['SLIP-9'] = {'employees': [Row(doctype='Payroll Employee Detail', employee=e) for e in ('EMP-1', 'EMP-2')]}
+        several = self.done(A, window.ask, 'Salary Slip', 'SLIP-9', self.WHY)['case']
+        self.done(HR, window.decide, several, True)
+        self.act(A)
+        self.assertIsNone(window.read(several)['whose'], 'about several people')
+        self.assertNotIn('whose', str(window.mine()), 'the list names nobody')
+
+    def test_the_list_says_who_closed_it(self):
+        def said(case):
+            self.act(A)
+            row = next(row for row in window.mine()['cases'] if row['name'] == case)
+            return row['state'], row['closed_by'], row['closed_by_name'], row['until'], row['left_s']
+        head = ownership.full_name(HR)
+        case = self.asked()
+        self.assertEqual(said(case), ('Waiting', None, None, None, None))
+        self.done(A, window.finish, case)
+        self.assertEqual(said(case), ('Ended', 'you', None, None, None))
+        case = self.asked()
+        self.done(HR, window.decide, case, False)
+        self.assertEqual(said(case), ('Refused', 'other', head, None, None))
+        case = self.asked()
+        self.done(HR, window.decide, case, True)
+        self.done(HR, window.finish, case)
+        self.assertEqual(said(case), ('Ended', 'other', head, None, None))
+        case = self.asked()
+        self.done(HR, window.decide, case, True)
+        self.later(minutes=61)
+        self.done(A, window._end_what_is_over, A)     # their own request came upon it: not their act
+        self.assertEqual(said(case), ('Ended', 'system', None, None, None))
 
     def test_a_changed_row_opens_nothing(self):
         case = self.asked()
@@ -2200,6 +3034,7 @@ class TheOtherApps(OwnerSite):
 
     def setUp(self):
         super().setUp()
+        readable_types(self)
         self.make_owner()
 
     def test_the_tax_papers_are_pay(self):
@@ -2311,7 +3146,7 @@ class TheOtherApps(OwnerSite):
         module = types.SimpleNamespace(docfield_properties={'label': 'Data', 'in_global_search': 'Check', 'fetch_from': 'Small Text', 'permlevel': 'Int'})
         with mock.patch.dict('sys.modules', {'frappe.custom.doctype.customize_form.customize_form': module}), \
                 mock.patch.object(fake.db, 'exists', lambda kind, name=None: 'Employee-pan_number'), \
-                mock.patch.object(fake, 'get_meta', lambda *a, **k: types.SimpleNamespace(get_field=lambda field: self.field()), create=True), \
+                mock.patch.object(fake, 'get_meta', lambda *a, **k: types.SimpleNamespace(fields=[], get_field=lambda field: self.field()), create=True), \
                 mock.patch.object(fake, 'get_doc', lambda *a, **k: self.field(stored, name='Employee-pan_number', permlevel=0)):
             for df in ({'in_global_search': 1}, {'permlevel': 0}, {'fetch_from': 'user.birth_date'}):
                 self.act(A, 'qr')
@@ -2356,7 +3191,8 @@ class TheOtherApps(OwnerSite):
 
         class Meta:
             get_field = staticmethod(lambda field: shipped if field == 'personal_email' else None)
-        search = types.SimpleNamespace(sync_global_search=lambda: built.append('waiting ones'), rebuild_for_doctype=built.append)
+        search = types.SimpleNamespace(sync_global_search=lambda: built.append('waiting ones'), rebuild_for_doctype=built.append,
+                                       delete_global_search_records_for_doctype=lambda doctype: None)
         with mock.patch.object(fake, 'get_all', get_all), mock.patch.object(fake, 'get_meta', lambda *a, **k: Meta, create=True), \
                 mock.patch.object(fake.db, 'set_value', lambda kind, name, values, **k: wrote.append((name, values))), \
                 mock.patch.object(fake, 'delete_doc', lambda kind, name, **k: gone.append(name), create=True), \

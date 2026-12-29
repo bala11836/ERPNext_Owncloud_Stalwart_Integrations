@@ -105,6 +105,13 @@ def may_reach(user_id):
     return bool(conf) and (conf['test_recipients'] is None or user_id in conf['test_recipients'])
 
 
+def too_long():
+    """What a job that ran too long is stopped with: never one message's error, so it is let through. Asked for only when
+    something was raised: rq is there wherever Frappe runs, not in the tests."""
+    from rq.timeouts import JobTimeoutException
+    return JobTimeoutException
+
+
 def http(url, payload, timeout):
     """The one place a request leaves for Telegram: (HTTP status, the answer as a dict)."""
     import requests
@@ -129,6 +136,8 @@ def call(method, payload, done=()):
     try:
         status, data = http(f'{API}/bot{conf["token"]}/{method}', payload, TIMEOUT)
     except TelegramError:
+        raise
+    except too_long():
         raise
     except Exception:  # noqa: BLE001 - whatever it is, its text may hold the address with the token
         raise TelegramError(UNREACHABLE) from None

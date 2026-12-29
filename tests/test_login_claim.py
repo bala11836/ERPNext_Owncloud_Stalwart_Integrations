@@ -88,7 +88,7 @@ class Mappings(list):
 
 class Authentik(unittest.TestCase):
     def setUp(self):
-        self.keys = Rows([types.SimpleNamespace(pk=7, user=None, confirmed=True)])
+        self.keys = Rows([types.SimpleNamespace(pk=7, user=None, confirmed=True, credential_id='abc')])
         self.event = event()
         mapping = lambda name, text, scope='profile': types.SimpleNamespace(name=name, expression=text, scope_name=scope, description='')
         self.mappings = Rows([mapping('openid', '# scope\nreturn {}', 'openid'),
@@ -136,7 +136,7 @@ class Authentik(unittest.TestCase):
 
 
 class TheRule(Authentik):
-    YES = {'unformat_login': 'passkey'}
+    YES = {'unformat_login': 'passkey', 'unformat_passkey': hashlib.sha256(b'unformat-passkey-v1:abc').hexdigest()}
 
     def test_a_passkey(self):
         self.assertEqual(self.claim(event()), self.YES, 'after a user name: amr says only mfa')
@@ -146,6 +146,10 @@ class TheRule(Authentik):
         self.assertEqual(self.claim(event(auth_method='auth_webauthn_pwl', auth_method_args=named)), self.YES)
         theirs = {'mfa_devices': [device()], 'unformat_device': 'qr', 'unformat_device_pks': [7]}
         self.assertEqual(self.claim(event(auth_method_args=theirs)), self.YES, 'beside P173')
+
+    def test_a_passkey_without_a_number(self):
+        self.keys[0].credential_id = ''
+        self.assertEqual(self.claim(event()), {'unformat_login': 'passkey'}, 'which one is not said; that it was one is')
 
     def test_anything_else_gives_nothing(self):
         args = lambda *devices, **more: {'auth_method_args': dict(more, mfa_devices=list(devices))}
@@ -184,6 +188,7 @@ class TheRule(Authentik):
     def test_the_erps_own_words(self):
         code = (ROOT / 'erpnext_drive_integrations/portal/sso.py').read_text(encoding='utf-8')
         self.assertIn(f'LOGIN_CLAIM = "{lc.CLAIM}"', code)
+        self.assertIn(f'PASSKEY_CLAIM = "{lc.CLAIMS[1]}"', code)
         self.assertIn('"passkey" if (claims or {}).get(LOGIN_CLAIM) == "passkey" else None', code)
 
 
@@ -196,7 +201,7 @@ class WhichSession(Authentik):
         return self.claim(found, session=types.SimpleNamespace(uuid=uuid, user=types.SimpleNamespace(pk=5)), text=lc.expression([FLOW], gates))
 
     def test_the_session_and_the_gate(self):
-        name, passkey = {'unformat_session': self.UUID, 'unformat_acting': False}, {'unformat_login': 'passkey'}
+        name, passkey = {'unformat_session': self.UUID, 'unformat_acting': False}, TheRule.YES
         self.assertEqual(self.got(self.GATE), {**name, 'unformat_gate': True, **passkey})
         self.assertEqual(self.got(self.GATE, auth_method='password'), {**name, 'unformat_gate': True}, 'each on its own')
         for address, more in (('10.0.1.25', {}), ('203.0.113.7', {}), (None, {}), (self.GATE, {'gates': ()}), (self.GATE, {'user': 6}),
@@ -239,7 +244,7 @@ class TheTool(Authentik):
         lc.apply(PROFILE, self.receipt)
         self.assertEqual(lc.check(PROFILE), [])
         self.assertEqual([p.name for p in self.providers if any(m.name == lc.MAPPING for m in p.property_mappings)], ['ERP'])
-        self.assertEqual(self.claim(event(), text=self.mappings[-1].expression), {'unformat_login': 'passkey'})
+        self.assertEqual(self.claim(event(), text=self.mappings[-1].expression), TheRule.YES)
         self.mappings[-1].expression += '# changed by hand'
         self.assertEqual(lc.check(PROFILE), ['renew the scope mapping unformat-login-claim'])
         self.providers[1].property_mappings.add(self.mappings[-1])

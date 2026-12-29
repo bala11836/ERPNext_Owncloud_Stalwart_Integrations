@@ -84,6 +84,9 @@ chip sign. It does not prove that the program is an unaltered WC, nor to the ERP
 
 ### Updates
 
+**Fault reports:** the app asks over stdin, `{"t":"fault_sign","seq","sha256"}`, and gets `{"t":"fault_signed","seq","machine_key","name","signature"}`, the signature empty when there is none. Signed is only our own text
+(`pc-fault-v1`, our site, the digest), six a minute at most. The helper has no such call, so no page can ask.
+
 `GET /updates/status` tells the Desk what the updater wrote in `update-status.json`: `{"machine_key", "version", "last_good", "reason"}`. The Desk
 passes it to the ERP, which alerts the administrators of a PC that gets no updates (`desktop_updates/pcs.py`). It is only what the PC says of itself.
 

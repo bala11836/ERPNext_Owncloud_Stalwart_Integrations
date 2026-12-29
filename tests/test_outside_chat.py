@@ -83,18 +83,24 @@ sys.modules.update({'frappe': fake, 'frappe.utils': utils, 'frappe.utils.passwor
 
 class Cache:
     def __init__(self):
-        self.store = {}
+        self.store, self.until = {}, {}
 
     def make_key(self, key):
         return key
 
     def get(self, key):
-        return self.store.get(key)
+        if key in self.until and NOW[0] >= self.until[key]:
+            self.store.pop(key, None)
+        value = self.store.get(key)
+        return value.encode() if isinstance(value, str) else value     # as Redis answers
 
     def set(self, key, value, ex=None, nx=False):
-        if nx and key in self.store:
+        if nx and self.get(key) is not None:
             return None
         self.store[key] = value
+        self.until.pop(key, None)
+        if ex:
+            self.until[key] = NOW[0] + timedelta(seconds=ex)
         return True
 
     def pipeline(self):
@@ -114,6 +120,9 @@ class Cache:
 
 
 fake.cache = Cache()
+TooLong = type('JobTimeoutException', (Exception,), {})     # rq's own is an Exception too
+TIMEOUTS = types.ModuleType('rq.timeouts')
+TIMEOUTS.JobTimeoutException = TooLong
 
 
 def _match(row, filters):
@@ -160,6 +169,8 @@ class DB:
 
     def set_value(self, doctype, name, field, value=None, update_modified=True):
         TABLES[doctype][name].update(field if isinstance(field, dict) else {field: value})
+        if update_modified:
+            TABLES[doctype][name]['modified'] = NOW[0]
 
     def get_singles_dict(self, doctype, cast=False):
         return dict(SINGLES.get(doctype, {}))
@@ -243,6 +254,7 @@ class Doc:
         if not self._d.get('name'):
             self._d['name'] = 'oc%05d' % COUNTER[0]
         self._d['creation'] = NOW[0] + timedelta(microseconds=COUNTER[0])
+        self._d['modified'] = NOW[0]
         self._run('validate')
         TABLES.setdefault(self.doctype, {})[self.name] = dict(self._d)
         object.__setattr__(self, '_before', dict(self._d))
@@ -252,6 +264,7 @@ class Doc:
     def save(self, ignore_permissions=False):
         assert self._before is not None, 'saved before it was inserted'
         self._run('validate')
+        self._d['modified'] = NOW[0]
         TABLES[self.doctype][self.name] = dict(self._d)
         object.__setattr__(self, '_before', dict(self._d))
         self._run('on_update')
@@ -290,7 +303,7 @@ fake.enqueue = enqueue
 
 from erpnext_drive_integrations.admin_alerts import api as inbox  # noqa: E402
 from erpnext_drive_integrations.chat_rooms import sync as chat_sync  # noqa: E402
-from erpnext_drive_integrations.chat_rooms.matrix import Bot  # noqa: E402
+from erpnext_drive_integrations.chat_rooms.matrix import Bot, ChatError  # noqa: E402
 from erpnext_drive_integrations.outside_chat import api, rooms, rules, service, telegram  # noqa: E402
 from erpnext_drive_integrations.outside_chat.doctype.outside_chat_consent import outside_chat_consent  # noqa: E402
 from erpnext_drive_integrations.outside_chat.doctype.outside_chat_contact import outside_chat_contact  # noqa: E402
@@ -324,7 +337,7 @@ class Telegram:
     """Telegram, behind the one function every call goes through."""
 
     def __init__(self):
-        self.calls, self.fail, self.next_id = [], None, 900
+        self.calls, self.fail, self.next_id, self.silent = [], None, 900, set()
 
     def http(self, url, payload, timeout):
         assert url.startswith(f'{telegram.API}/bot{TOKEN}/'), 'the call does not carry the bot\'s token'
@@ -336,6 +349,10 @@ class Telegram:
             raise RuntimeError(f'connection to {url} failed')   # as an HTTP library would say it: with the address
         if self.fail == 'down':
             return 502, {}
+        if self.fail == 'late':
+            raise TooLong('the job ran too long')
+        if self.fail == 'silent' or payload.get('chat_id') in self.silent:
+            raise telegram.TelegramError(telegram.UNREACHABLE)
         if method == 'sendMessage':
             self.next_id += 1
             return 200, {'ok': True, 'result': {'message_id': self.next_id}}
@@ -350,6 +367,7 @@ class ChatServer:
 
     def __init__(self):
         self.rooms, self.aliases, self.accounts, self.count, self.down = {}, {}, set(), 0, False
+        self.silent, self.waits = set(), []     # rooms (or 'all') without any answer, and how often somebody waited for one
 
     def room(self, alias_or_id):
         return self.rooms[self.aliases.get(alias_or_id, alias_or_id)]
@@ -376,6 +394,10 @@ class ChatServer:
         assert headers['Authorization'] == 'Bearer ' + CHAT_TOKEN
         if self.down:
             return 502, b''
+        silent = 'all' in self.silent or next((r for r in self.silent if urllib.parse.quote(r) in url or r in urllib.parse.unquote(url)), None)
+        if silent:
+            self.waits.append(silent)
+            raise ChatError('The chat server could not be reached.')
         parsed = urllib.parse.urlsplit(url)
         path = urllib.parse.unquote(parsed.path).split('/_matrix/client/v3', 1)[1]
         query = dict(urllib.parse.parse_qsl(parsed.query))
@@ -573,6 +595,10 @@ def verified(sender, number):
     return hook(share(sender, number))
 
 
+def next_minute():
+    NOW[0] += timedelta(minutes=1)
+
+
 def log(**filters):
     rows = [r for r in TABLES[rules.MESSAGE].values() if _match(r, filters)]
     return sorted(rows, key=lambda r: r['creation'])
@@ -599,6 +625,9 @@ def everything_written():
 
 class Site(unittest.TestCase):
     def setUp(self):
+        rq = mock.patch.dict(sys.modules, {'rq': types.ModuleType('rq'), 'rq.timeouts': TIMEOUTS})
+        rq.start()
+        self.addCleanup(rq.stop)
         setup()
         patches = [mock.patch.object(telegram, 'http', lambda url, payload, timeout: TG[0].http(url, payload, timeout)),
                    mock.patch.object(chat_sync, 'bot', lambda: Bot('http://chat-synapse:8008', SERVER, CHAT_TOKEN,
@@ -814,7 +843,7 @@ class Address(Site):
         self.assertFalse(enabled('outside_chat', {'outside_chat': False}))
         self.assertTrue(enabled('outside_chat', {'outside_chat': True}))
         self.assertTrue(enabled('phone_app', {}), 'the other features stay on unless switched off')
-        self.assertIn('"outside_chat", "support_help", "personal", "pay", "presence", "api_keys", "admin_record", "owner"):', text)
+        self.assertIn('"outside_chat", "support_help", "fault_logs", "personal", "pay", "presence", "api_keys", "admin_record", "owner", "outside_access"):', text)
         from erpnext_drive_integrations.outside_chat import hooks as fragment
         for methods in list(fragment.scheduler_events['cron'].values()) + [fragment.scheduler_events['hourly']]:
             for method in methods:
@@ -1094,6 +1123,7 @@ class Landing(Site):
         CHAT[0].down = True
         hook(message(5001, 'Sent into a long outage'))
         for _ in range(6):
+            next_minute()
             service.heal()
         row = log(direction='In', text='Sent into a long outage')[0]
         self.assertEqual((row['delivery'], row['tries']), (rules.FAILED, 5))
@@ -1116,6 +1146,51 @@ class Rooms(Site):
         event = CHAT[0].say(room_id(room), '@%s:%s' % (who, SERVER), body)
         rooms.pull()
         return event
+
+    def test_a_silent_room_keeps_no_other_back_and_a_silent_server_costs_one_wait_a_run(self):
+        every = [room['name'] for room in service.rooms_list()]
+        for silent in ([every[0]], [every[1], every[2]], every[:-1], every):
+            asked = []
+
+            def read(chat, room, values, done):
+                asked[-1].append(room['name'])
+                if room['name'] in silent:
+                    raise ChatError('no answer')
+
+            with mock.patch.object(rooms, '_pull_room', read):
+                for _ in range(len(every) + 1):
+                    asked.append([])
+                    rooms.pull()
+            for run in asked:
+                self.assertLessEqual(len(set(run) & set(silent)), 1, (silent, asked))
+            self.assertEqual({name for run in asked for name in run}, set(every), (silent, asked))
+            if len(silent) == 1:
+                self.assertEqual(set(asked[0]) | set(asked[1]), set(every), 'the second run reads what the first did not')
+
+    def test_the_run_after_one_that_took_too_long_begins_after_the_room_it_stopped_at(self):
+        asked = []
+
+        def read(chat, room, values, done):
+            asked.append(room['name'])
+            raise TooLong('the job ran too long')
+
+        with mock.patch.object(rooms, '_pull_room', read):
+            for _ in range(3):
+                with self.assertRaises(TooLong):
+                    rooms.pull()
+        self.assertEqual(asked, [room['name'] for room in service.rooms_list()][:3])
+
+    def test_a_chat_server_that_does_not_answer_is_asked_once_in_a_run_a_room_it_refuses_stops_no_other(self):
+        for status, all_asked in ((None, False), (403, True)):
+            asked = []
+
+            def no(chat, room, values, done):
+                asked.append(room['name'])
+                raise ChatError('no', status)
+
+            with mock.patch.object(rooms, '_pull_room', no):
+                self.assertEqual(rooms.pull()['failed'], len(asked))
+            self.assertEqual(len(asked) > 1, all_asked, asked)
 
     def test_each_room_is_made_for_its_listed_members_and_says_what_it_is(self):
         self.assertEqual(self.members('PUR'), ['@asha.d:' + SERVER])
@@ -1446,6 +1521,7 @@ class Secrets(Site):
         CHAT[0].down = True
         hook(message(5001, 'into an outage'))
         for _ in range(8):
+            next_minute()
             service.heal()
         self.assertEqual({a[1] for a in ALERTS}, {'webhook-refused', 'not-shown-pur'})
         fake.conf['cloud_outside_chat'] = {'bot_token': TOKEN + '!', 'webhook_secret': SECRET}

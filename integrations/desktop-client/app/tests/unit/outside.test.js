@@ -8,14 +8,17 @@ let clears = () => Promise.resolve(), way = () => Promise.resolve();
 const nothing = () => {}, wait = ms => new Promise(d => setTimeout(d, ms));
 const makeSession = name => Object.assign(new EventEmitter(), {
   name, cleared: 0, webRequest: { onBeforeRequest: nothing, onBeforeSendHeaders: nothing, onHeadersReceived: nothing },
-  setProxy() { return way(); }, setSpellCheckerEnabled: nothing, setDownloadPath: nothing, registerPreloadScript: nothing, setPermissionRequestHandler: nothing, setPermissionCheckHandler: nothing, setDisplayMediaRequestHandler: nothing,
+  setProxy() { return way(); }, setSpellCheckerEnabled: nothing, setDownloadPath: nothing, registerPreloadScript: nothing, setPermissionRequestHandler(h) { this.asks = h; }, setPermissionCheckHandler: nothing, setDisplayMediaRequestHandler: nothing,
   clearData() { this.cleared++; return clears(this); }, clearStorageData: async () => {}, clearCache: async () => {}, clearAuthCache: async () => {}, clearHostResolverCache: async () => {}, closeAllConnections: async () => {},
 });
 class View {
   setBackgroundColor(c) { this.grounds.push(c); }
   constructor({ webPreferences }) {
     this.session = webPreferences.session;
-    this.webContents = Object.assign(new EventEmitter(), { loaded: [], gone: false, getURL() { return this.at || ''; }, isDestroyed() { return this.gone; }, close() { this.gone = true; this.emit('destroyed'); }, async loadURL(a) { this.loaded.push(a); }, setWebRTCIPHandlingPolicy: nothing, setWindowOpenHandler(h) { this.asks = h; } });
+    this.webContents = Object.assign(new EventEmitter(), { loaded: [], gone: false, getURL() { return this.at || ''; }, isDestroyed() { return this.gone; }, close() { this.gone = true; this.emit('destroyed'); }, async loadURL(a) { this.loaded.push(a); }, setWebRTCIPHandlingPolicy: nothing, setWindowOpenHandler(h) { this.asks = h; },
+      busy: false, isLoading() { return this.busy; }, did: [], reload() { this.did.push('reload'); }, stop() { this.did.push('stop'); } });
+    const wc = this.webContents, all = wc.past = [], did = wc.did;
+    wc.navigationHistory = { now: -1, getActiveIndex() { return this.now; }, length: () => all.length, getEntryAtIndex: i => ({ url: all[i] }), goBack() { did.push('back'); }, goForward() { did.push('forward'); } };
     views.push(this);
     this.grounds = [];
   }
@@ -424,4 +427,96 @@ test('a new window with a command of the server is loaded nowhere, whether the D
     App.prototype.newWindow.call(it, null, null, erp + '/desk/x', true);
     assert.deepEqual(did, [runs ? ['open-link', { path: '/desk/x' }] : erp + '/desk/x']);
   }
+});
+
+test('a late answer to the one who left sets no cookie, whatever page came since', async () => {
+  const { App } = require('../../src/app.js'), erp = 'https://erp.example.com', any = () => new Proxy(function () {}, { get: (t, k) => k === 'then' ? undefined : t[k] || (t[k] = any()), apply: () => undefined });
+  const on = {}, web = new Proxy({}, { get: (t, k) => (...a) => { on[k] = a.at(-1); } }), desk = { webRequest: web, on: nothing, cookies: { on: nothing } }, rest = any();
+  const was = engine.session.fromPartition;
+  engine.session.fromPartition = name => name === 'wc-pages' ? rest : new Proxy(desk, { get: (t, k) => t[k] || nothing });
+  const it = Object.assign(Object.create(App.prototype), { config: { sites: [erp], deskOrigin: erp, desk: erp + '/app', hostNames: ['erp.example.com'] }, configured: true, began: new Map(), leftAt: 0, wipedTo: 0, past: new Set(), cookieAt: new Map(), requests: any(), log: nothing, state: {}, clicks: new Map(),
+    useProxy: async () => {}, nameUs: async () => {}, person: async () => ({}), deskRuns: () => false, slots: {}, drop: '.' });
+  try { await it.sessions().catch(e => { if (!on.onHeadersReceived) throw e; }); } finally { engine.session.fromPartition = was; }
+  const asks = id => on.onBeforeRequest({ id, resourceType: 'xhr', url: erp + '/late' }, nothing), answer = id => { let got; on.onHeadersReceived({ id, responseHeaders: { 'Set-Cookie': ['sid=x'], other: ['1'] } }, a => { got = a; }); return got.responseHeaders ? Object.keys(got.responseHeaders) : 'as it is'; };
+  const goes = () => it.goes({ getURL: () => erp + '/login' }, { isMainFrame: true, url: erp + '/app', preventDefault: nothing }, false);
+  asks(1);
+  await wait(50);      // the clock ticks in steps
+  it.leftAt = require('../../src/win.js').up();      // A has left
+  assert.deepEqual(answer(1), ['other']);
+  goes();
+  assert.deepEqual(answer(1), ['other'], 'also when the main page has gone on');
+  await wait(50);      // the clock ticks in steps
+  asks(2);
+  assert.equal(answer(2), 'as it is', 'the next person signs in');
+});
+
+test('one answer about unsaved work is for one way out, and a sign-out is none', async () => {
+  const { App } = require('../../src/app.js'), { up } = require('../../src/win.js');
+  let asked = 0, says = true;
+  const it = Object.assign(Object.create(App.prototype), { yesAt: -Infinity, leftAt: up(), config: { sites: [], deskOrigin: 'https://erp.example.com' }, deskRuns: () => false, log: nothing, clicks: new Map(), askLeave: () => { asked++; return says; } });
+  const may = () => [it.mayLeave(), asked];
+  assert.deepEqual(may(), [true, 1], 'just after a sign-out it is asked');
+  assert.deepEqual(may(), [true, 1], 'the app in the Desk goes with it');
+  it.goes({ getURL: () => '' }, { isMainFrame: true, url: 'https://erp.example.com/app', preventDefault: nothing }, false);
+  says = false;
+  assert.deepEqual([may(), may()], [[false, 2], [false, 3]], 'a no is asked again');
+});
+
+test('back, forward and reload: grey where there is nothing, and a form is never sent again', async t => {
+  const { o, opens } = await make(t), { webContents: wc } = await opens(), ways = () => { const { back, forward, loading, reload } = o.state.tabs[0]; return [back, forward, loading, reload]; };
+  const all = () => { wc.did.length = 0; for (const what of ['back', 'forward', 'reload', 'constructor']) o.turn('bank', what); return wc.did.join(); };
+  wc.past.push('about:blank', 'https://bank.example.net/', 'https://bank.example.net/2', 'https://other.example.org/');
+  wc.navigationHistory.now = 1;
+  assert.deepEqual([ways(), all()], [[false, true, false, true], 'forward,reload'], 'behind the first page there is only the empty one');
+  wc.navigationHistory.now = 2;
+  assert.deepEqual([ways(), all()], [[true, false, false, true], 'back,reload'], 'nor to a site that is not on the list');
+  wc.busy = true;
+  assert.equal(all(), 'back,stop');
+  wc.busy = false;
+  wc.asked = 'POST';
+  wc.emit('did-navigate', {}, 'https://bank.example.net/2');
+  assert.deepEqual([ways()[3], all()], [false, 'back']);
+  wc.emit('did-navigate', {}, 'https://bank.example.net/2');
+  assert.equal(ways()[3], true, 'the next page');
+  o.turn('nobody', 'back');
+  o.show();
+  o.newTab();
+  o.turn(o.state.active, 'reload');
+  assert.equal(o.state.tabs[1].reload, undefined, 'our own page has none');
+});
+
+test('the Desk hears what stands on each tab, and shows one by its id', async t => {
+  const { o, told, opens } = await make(t), view = await opens(), last = () => told.filter(x => x.type === 'tabs').pop().tabs;
+  view.webContents.getTitle = () => 'what the website says';
+  view.webContents.emit('page-title-updated');
+  o.setSites([{ ...bank, name: 'Example\u202e\u0007 ' + 'x'.repeat(150) }]);
+  o.newTab();
+  const [first, second] = last();
+  assert.deepEqual([first.id, first.site, first.active, first.current, first.title.length, /^Example x+$/.test(first.title)], ['bank', 'bank', false, false, 80, true]);
+  assert.deepEqual([second.title, second.current, second.active], ['New tab', true, true]);
+  o.go('other.example.org/secret?x=1');
+  assert.equal(last()[1].title, 'other.example.org');
+  assert.ok(!/secret|what the/.test(JSON.stringify(told.filter(x => x.type === 'tabs'))));
+  o.hide();
+  assert.equal(o.tab('nobody'), false);
+  assert.deepEqual([o.shown, o.state.active], [false, second.id]);
+  assert.equal(o.tab('bank'), true);
+  assert.deepEqual([o.shown, last()[0].current], [true, true]);
+});
+
+test('a page that got the microphone or the camera may be in a call, until it is left', async t => {
+  const { o, opens } = await make(t);
+  let asks;
+  const { webContents: wc, session } = await opens(), may = (permission, mediaTypes) => { asks(wc, permission, () => {}, { requestingUrl: bank.url, mediaTypes }); return o.captures; };
+  asks = session.asks;
+  assert.equal(may('media', ['audio']), false, 'not for this site');
+  o.setSites([{ ...bank, media: true }]);
+  assert.deepEqual([may('fullscreen'), may('media', []), may('media', ['audio'])], [false, false, true]);
+  o.newTab();
+  assert.equal(o.captures, true, 'in a tab behind too');
+  wc.emit('did-navigate', {}, bank.url);
+  assert.equal(o.captures, false);
+  may('media', ['video']);
+  o.close('bank');
+  assert.equal(o.captures, false);
 });

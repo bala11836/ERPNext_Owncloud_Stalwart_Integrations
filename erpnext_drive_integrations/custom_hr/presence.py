@@ -40,6 +40,7 @@ _whitelist = getattr(frappe, 'whitelist', None) or (lambda **_kwargs: (lambda fu
 from erpnext_drive_integrations.custom_hr import presence_rules as rules
 
 INCIDENT = 'Presence Incident'
+MARK = 'Key Mark'   # what an administrator's block leaves on a person's key (admin_tools.py); a Lift leaves the key as it is while one stands
 EXEMPTION = 'Promoter Exemption'
 # An incident (owner, D2 of 2 December 2026): Open (the person's sessions ended, the day flagged); HR (or the admin)
 # confirms it, Suspended (the key is suspended now), or clears it, Cleared; a suspension is Lifted by HR or the admin.
@@ -622,6 +623,7 @@ def made_offline_at():
 
 
 NO_RELEASE_LOCAL = 'p217_no_release'
+MARK_LOCAL = 'p217_mark'
 
 
 DECIDES_LOCAL = 'p217_decides'
@@ -722,6 +724,13 @@ def keep_pay_mark():
         _set_local(NO_RELEASE_LOCAL, True)
 
 
+def release_mark():
+    """The signature of this request counts again: the request was undone (also `request_log.lost`, after a commit emptied `after_rollback`)."""
+    release = _local(MARK_LOCAL)
+    if release:
+        release()
+
+
 def once_only(signature, user, request_id, window, resend=0, strict=False):
     """A signature counts for one request: a second request with it is refused `signature_used`, unless the first one's
     answer is kept under its request ID (a resend after a lost answer, which `request_log.once` answers). `strict`:
@@ -741,9 +750,10 @@ def once_only(signature, user, request_id, window, resend=0, strict=False):
         # with a payout keeps it (`keep_pay_mark`) unless the owner's `pay_resend_after_rollback` is yes and RazorpayX
         # still keys the payout by the entry's name; a Payment Entry made in this very request always keeps it, as a
         # rollback gives its name back (`keep_mark_for`). A pay carried out and committed is answered by request_log.
+        _set_local(MARK_LOCAL, lambda: None if _local(NO_RELEASE_LOCAL) else cache.delete_value(key))
         after_rollback = getattr(frappe.db, 'after_rollback', None)
         if after_rollback is not None and hasattr(after_rollback, 'add'):
-            after_rollback.add(lambda: None if _local(NO_RELEASE_LOCAL) else cache.delete_value(key))
+            after_rollback.add(release_mark)
         return
     if not strict and frappe.db.exists(request_log.LOG, {'request_id': request_id, 'user': user}):
         return
@@ -1065,6 +1075,19 @@ def suspended(user):
     return value
 
 
+def held_by_incident(user, but=None):
+    """Whether an incident of this person, other than `but`, is Suspended: from the table, never from the cache (`suspended`), and with a lock, so a
+    decision that HR is taking at this moment (`decide_incident` holds the row) is waited for."""
+    rows = frappe.db.sql(f'SELECT name, state FROM `tab{INCIDENT}` WHERE user=%s FOR UPDATE', (user,))
+    return any(state == SUSPENDED and name != but for name, state in rows)
+
+
+def held_by_mark(user):
+    """Whether an administrator's mark on this person's key has not ended: from the table and with a lock, as `held_by_incident`. A block that is
+    being written now is waited for; one that begins now waits until this transaction ends, because it writes its mark before its key step."""
+    return bool(frappe.db.sql(f'SELECT name FROM `tab{MARK}` WHERE user=%s AND ended_at IS NULL FOR UPDATE', (user,)))
+
+
 def forget_suspended(user):
     try:
         frappe.cache.delete_value(_suspended_key(user))
@@ -1253,16 +1276,25 @@ def decide_incident(name, decision, reason, version=None):
     if doc.state not in sources:
         refuse(_('This incident is already decided.'), 'decided', frappe.ValidationError)
     guard(rules.APPROVE, INCIDENT, name)
-    from erpnext_drive_integrations.custom_hr import administrators, ownership, signin_service
+    from erpnext_drive_integrations.custom_hr import administrators, ownership, request_log, signin_service
     if decision == 'Suspend' and ownership.is_owner_account(doc.user):
         ownership.refuse('owner_only')      # P398: nobody suspends the owner
     if decision == 'Lift' and administrators.paused(doc.user):
         ownership.refuse('admin_paused')    # P398: only the owner lifts an administrator's pause
-    result = None
+    result, still, marked = None, False, False
     try:
         if decision == 'Suspend':
             signin_service.suspend_key(doc.user, f'{doc.why} on {doc.day}: {INCIDENT} {doc.name}: {reason}')
             result = 'suspend_key: done'
+        elif decision == 'Lift':
+            try:
+                still, marked = held_by_incident(doc.user, but=doc.name), held_by_mark(doc.user)   # both under the locks of this decision
+            except request_log._busy():
+                request_log.in_progress()   # someone else decided at this moment: nothing is sent, and the app sends this again
+        if marked:
+            result = "lift_suspension: not sent, an administrator's block stays"
+        elif still:
+            result = 'lift_suspension: not sent, another incident is Suspended'   # the lift of the last one opens the key
         elif decision == 'Lift':
             signin_service.lift_suspension(doc.user, f'{INCIDENT} {doc.name}: {reason}')
             result = 'lift_suspension: done'
@@ -1288,7 +1320,12 @@ def decide_incident(name, decision, reason, version=None):
         notices.resolve(INCIDENT, doc.name, doc.state)
     except Exception:  # noqa: BLE001
         pass
-    return {'name': doc.name, 'state': doc.state, 'version': str(doc.modified)}
+    out = {'name': doc.name, 'state': doc.state, 'version': str(doc.modified)}
+    if still:
+        out['key_still_suspended'] = True      # another incident holds the key: lifted here, locked until that one is lifted
+    if marked:
+        out['key_kept_by_admin'] = True        # an administrator's block stands: the incident is closed, the key stays as it is
+    return out
 
 
 def incidents(state=None):

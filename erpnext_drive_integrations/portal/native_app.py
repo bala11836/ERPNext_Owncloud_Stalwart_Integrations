@@ -182,6 +182,7 @@ def _write(name, values):
     if not changed:
         return 'unchanged'
     doc.update(changed)
+    doc.flags.ignore_links = True   # an old link in it that leads nowhere must not keep the client open
     doc.save(ignore_permissions=True)
     return 'updated'
 

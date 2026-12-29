@@ -123,6 +123,14 @@ saves and recovers stuck files.
   spreadsheets and left of the language and zoom controls in documents and presentations; the top right keeps the
   ⋮ and the ✕ on every screen size.
 
+- **A document that works for long or waits for its server should not stop the Desk** (28 December 2026). The editor's pages ask for a
+  browser process of their own; a browser short of memory may decline (register OFFICE-13). All open documents share it, so they can still hold up one another; a message box of the browser
+  (`alert`) in a document still stops the whole window.
+- **"Auto fit row height" shows the whole text of merged cells** (owner, 29 December 2026; register OFFICE-14). For text that is wrapped in cells
+  merged across columns, the row gets the height of all its lines: by the command (right-click the row's number, "Set row height") or a double
+  click on the row's lower edge. One Ctrl+Z takes it back. The row then keeps this height, as if set by hand: give the command again when the text
+  grows. Hidden rows, turned text and cells merged over several rows stay as they are. If an editor upgrade changes ONLYOFFICE's code, the
+  start log says "NOT applied (register OFFICE-14)" and the command shows one line again.
 - **The Open dialog is large, closes with Esc and lists files changed recently** (owner, 16 December 2026, "agreed,
   go"; P275, first version of P268). The size: about 75% of the screen (87% of its width and height; before, Drive's
   own 80% by 60%). "Changed", not "opened": Drive keeps no record of who opened a file, and its search has no
@@ -178,8 +186,9 @@ saves and recovers stuck files.
 | Date-filter re-check | `tools/onlyoffice_filter_check.py`, record `integrations/onlyoffice/filter-view-check.json` |
 | Tests | `tests/test_onlyoffice_editor.py`, `test_onlyoffice_private_views.py`, `test_onlyoffice_sheetview_filter.py`, `test_editor_safety.py`, `test_drive_open_dialog.py`, `test_site_locale.py` |
 | Locale (ERP and editor region) | `erpnext_drive_integrations/portal/site_locale.py`, Desk Web Settings, patch `portal/patches/locale_defaults.py` |
-| Date-filter correction, India typed dates (dd-mmm-yy) | `integrations/onlyoffice/patch_sdkjs.py`, run before the editor starts |
-| Upstream register | OFFICE-1 to OFFICE-11 |
+| Date-filter correction, India typed dates (dd-mmm-yy), row height of merged cells | `integrations/onlyoffice/patch_sdkjs.py`, run before the editor starts |
+| The editor's own browser process | the header `Origin-Agent-Cluster: ?1` in `deployment/production/office-onlyoffice.traefik.yaml` and `tools/prepare_ingress.py`; `tests/test_editor_own_process.py`; trial with the real editor `integrations/onlyoffice/own-process-test/trial.py` |
+| Upstream register | OFFICE-1 to OFFICE-14 |
 
 **Settings:**
 

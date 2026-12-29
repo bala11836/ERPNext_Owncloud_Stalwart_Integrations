@@ -47,7 +47,8 @@ def install():
 def install_tracking():
     """Every change to a workflow (its transitions and their marks included) is kept in its version history."""
     from frappe.custom.doctype.property_setter.property_setter import make_property_setter
-    make_property_setter('Workflow', None, 'track_changes', 1, 'Check', for_doctype=True)
+    make_property_setter('Workflow', None, 'track_changes', 1, 'Check', for_doctype=True,
+                         validate_fields_for_doctype=False)   # an old field of somebody else would end the update
 
 
 def check_marks(doc, method=None):
@@ -65,8 +66,8 @@ def install_marks():
     """Make the two marks; the first time, tick "Sends for approval" on the existing sending steps. Answers the
     transitions ticked."""
     first_time = not frappe.db.exists('Custom Field', {'dt': TRANSITION, 'fieldname': rules.SENDS})
-    from frappe.custom.doctype.custom_field.custom_field import create_custom_fields
-    create_custom_fields({TRANSITION: MARKS}, update=True)
+    from erpnext_drive_integrations.migrate_steps import own_fields
+    own_fields({TRANSITION: MARKS})
     if not first_time:
         return []
     marked = []

@@ -136,6 +136,13 @@ def check_bundle_signature(out, keyring):
         return tcenrol.gpgv_ok(data, sig, keyring, work)
 
 
+def front_page(settings):
+    """Whether desk_url names a site's front ("/") and not the Desk's own page. A static page can stand there: its link loses the thin
+    client's mark (the Desk then shows no Browser), and the lock finds no sign-in page. Only a warning: on some sites the front is the Desk."""
+    url = settings.get('desk_url') or ''
+    return bool(url) and urlsplit(url).path in ('', '/')
+
+
 def main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     ap.add_argument('--profile', required=True)
@@ -174,6 +181,8 @@ def main(argv=None):
         os.chmod(tmp, 0o644)
         os.replace(tmp, out / name)
         print(f'logo published as {name}')
+    if front_page(settings):
+        print('warning desk_url_front_page: desk_url is the front of the site. Write the Desk\'s own page: the same address with /place_holder', file=sys.stderr)
     path = sign(settings, a.key, a.out, a.gnupghome)
     # Never print the settings themselves (addresses are private): the serial and the file names only.
     print(f"signed settings serial {settings['serial']}: {path} and {path.name}.sig")

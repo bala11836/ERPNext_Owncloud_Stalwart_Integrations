@@ -568,7 +568,7 @@ class AnHrHead(Computer):
         self.assertEqual(answered, [('CASE-1', self.HEAD)])
 
     def test_nothing_else_is_shown_or_confirmed(self):
-        for page in (PAGE, 'desktop_updates'):   # started while they were an administrator
+        for page in (PAGE, 'desktop_updates', *(() if self.owner else ('full_rights',))):   # started while they were an administrator
             self.computer(self.HEAD)
             change = self.begun(page)
             self.phone(self.HEAD)
@@ -584,9 +584,70 @@ class AnOwnerWhoIsNoAdministrator(AnHrHead):
         super().setUp()
         self.owner = True
 
+    def test_the_yes_to_full_rights_is_the_owners(self):
+        from erpnext_drive_integrations.custom_hr import full_rights
+        with mock.patch.object(full_rights, 'about', lambda row: ('Full Rights Window', '', None)), \
+                mock.patch.object(full_rights, 'approve', lambda row, user, note: {'code': 'done'}):
+            change = self.begun('full_rights')
+            self.phone(self.HEAD)
+            self.assertEqual(self.request(api.computer_change, change)['page'], 'full_rights')
+            self.confirm(change, page='full_rights', key='CASE-1', value='Anna: SLIP-1', before='')
+
     def test_without_being_the_owner_nothing_starts(self):
         self.owner = False
         self.turned_away('not_allowed', computer_changes.require_admin_computer, True, True)
+
+
+class AHeadOfADepartment(AnHrHead):
+    """The head says yes to a team from outside this way (P409, owner, 28 December 2026), and does nothing else here."""
+    ROLES, heads = ['Employee'], True
+
+    def setUp(self):
+        from erpnext_drive_integrations.custom_hr import installed
+        patch = mock.patch.object(installed, 'heads', lambda: {self.HEAD: {'Accounts'}} if self.heads else None)
+        patch.start()
+        self.addCleanup(patch.stop)
+        super().setUp()
+
+    def begun(self, page):
+        user, record = computer_changes.require_admin_computer(outside=True)
+        return self.request(computer_changes.keep, user, record, page, 'CASE-1', '', 'Anna: SLIP-1', REASON)['change']
+
+    def test_the_answer_for_a_record_goes_the_whole_way(self):
+        change, answered = self.begun('outside_access'), []
+        self.assertEqual(self.request(api.computer_change_status, change)['state'], 'waiting')
+        self.phone(self.HEAD)
+        service = types.SimpleNamespace(about=lambda row: ('Outside Access', '', None),
+                                        approve=lambda row, user, note: answered.append((row.setting_key, user)) or {'code': 'done'})
+        with mock.patch.object(computer_changes, '_carrier', lambda page: {'outside_access': service}[page]):
+            self.assertEqual(self.request(api.computer_change, change)['label'], 'Outside Access')
+            self.confirm(change, page='outside_access', key='CASE-1', value='Anna: SLIP-1', before='')
+        self.assertEqual(answered, [('CASE-1', self.HEAD)])
+
+    def test_nothing_else_is_shown_or_confirmed(self):
+        super().test_nothing_else_is_shown_or_confirmed()
+        self.computer(self.HEAD)
+        change = self.begun('personal_data')
+        self.phone(self.HEAD)
+        self.turned_away('not_allowed', api.computer_change, change)
+        self.confirm_refused('not_allowed', change, page='personal_data', key='CASE-1', value='Anna: SLIP-1', before='')
+
+    def test_no_setting_from_the_phone_either(self):
+        self.phone(self.HEAD)
+        body = dict(page=PAGE, key=KEY, value='5', reason=REASON, before='3')
+        self.sign(body, RID(7))
+        self.turned_away('not_allowed', api.admin_setting_set, **body)
+        self.assertEqual((self.values[KEY], self.saves), ('3', 0))
+
+    def test_a_head_no_longer(self):
+        change = self.begun('outside_access')
+        self.heads = False
+        self.turned_away('not_allowed', api.computer_change_status, change)
+        self.phone(self.HEAD)
+        with self.assertRaises(Exception):
+            self.request(api.computer_change, change)
+        self.computer(self.HEAD)
+        self.turned_away('not_allowed', computer_changes.require_admin_computer, True, True, True)
 
 
 class TheLastLook(Computer):

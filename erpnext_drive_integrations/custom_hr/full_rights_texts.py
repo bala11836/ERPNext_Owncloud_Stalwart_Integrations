@@ -25,8 +25,20 @@ TEXTS = {
 # Told to the owner at once also while nobody else is told anything (`personal_window.quiet`): somebody may have rights they should not have.
 WARNINGS = frozenset({'notice_full_rights_found', 'notice_full_rights_unknown', 'notice_full_rights_not_checked', 'notice_full_rights_server',
                       'notice_full_rights_others', 'notice_full_rights_link'})
-# For the pages: `before` stands before the field for the reason. A lost passkey is no reason for full rights.
+# For the page /full-rights: `before` stands before the field for the reason (a lost passkey is no reason for full rights), `why` in quotes below a question. `title`
+# is also the name of the sign-in service's own page for it.
 SCREEN = {
+    'title': 'Full rights for a short time',
+    'ask': 'Ask the owner',
+    'cancel': 'Cancel',
+    'no_reason': 'Please write why you need this.',
+    'asked': 'The owner was asked. You get a message when they answer.',
+    'take_back': 'Take it back',
+    'open': 'Open full rights',
+    'end': 'End full rights now',
+    'why': 'Reason: "{reason}".',
+    'approve': 'Approve',
+    'refuse': 'Refuse',
     'before': 'Has somebody lost their passkey? They ask for a new key on their own phone.',
     'reason': 'What do you need full rights for?',
     'over': 'Full rights have ended. Ask again if you need more time.',

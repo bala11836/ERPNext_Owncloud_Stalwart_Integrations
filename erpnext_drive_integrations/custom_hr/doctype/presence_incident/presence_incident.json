@@ -30,6 +30,7 @@
       "fieldtype": "Link",
       "options": "User",
       "reqd": 1,
+      "search_index": 1,
       "in_list_view": 1,
       "read_only": 1
     },

@@ -116,6 +116,13 @@ def prepare(source, output):
     apply_locale_overrides(output, json.loads((source / "integrations/mail/locale-overrides.json").read_text()))
     apply_source_patches(output, json.loads((source / "integrations/mail/source-patches.json").read_text(encoding="utf-8")))
     make_readable(output)
+    write_source_archive(output)
+    return output
+
+
+def write_source_archive(output):
+    """The source of the webmail as we build it, which its page offers (AGPL). Written last, so it gets its own mode: with a
+    private umask only root could read it, and the page answered 500."""
     archive = output / "public/cloud-customization-source.zip"
     archive.parent.mkdir(exist_ok=True)
     with zipfile.ZipFile(archive, "w", zipfile.ZIP_DEFLATED) as zipped:
@@ -128,7 +135,8 @@ def prepare(source, output):
             if path.name.startswith(".env") or path.suffix in {".pem", ".key", ".zip"}:
                 continue
             zipped.write(path, relative)
-    return output
+    archive.parent.chmod(0o755)
+    archive.chmod(0o644)
 
 
 if __name__ == "__main__":

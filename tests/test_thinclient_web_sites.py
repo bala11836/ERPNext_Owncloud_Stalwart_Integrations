@@ -170,6 +170,12 @@ class Publisher(unittest.TestCase):
         with self.assertRaises(pub.SettingsError):
             pub.settings(env, '/nonexistent')
 
+    def test_the_front_of_a_site_is_named_and_the_desks_own_page_is_not(self):
+        for url, front in (('https://desk.example.com/', True), ('https://desk.example.com', True), ('https://desk.example.com/place_holder', False), ('', False)):
+            self.assertEqual(pub.sign_settings.front_page({'desk_url': url}), front, url)
+        example = json.loads((ROOT / 'integrations/thinclient/profile.example.json').read_text(encoding='utf-8'))
+        self.assertFalse(pub.sign_settings.front_page(example))
+
     def test_who_may_call(self):
         import hashlib
         config = {'allow': [pub.ipaddress.ip_address('100.64.0.20')],
@@ -427,8 +433,17 @@ class Publisher(unittest.TestCase):
             with mock.patch.object(pub, 'publish', lambda c, listing: published.append(listing) or 7), \
                     mock.patch.object(pub, 'nudge', lambda c, what: 0), mock.patch.object(pub, 'log', lambda t: None):
                 body = self.largest_valid_body()
+                self.assertEqual(post(json.dumps(body).encode()), (200, {'ok': True, 'serial': 7, 'nudged': 0, 'warnings': ['desk_url_front_page']}))
+                published.clear()
+                self.profile.write_text(self.profile.read_text().replace(DESK, DESK + '/place_holder'))
                 self.assertEqual(post(json.dumps(body).encode()), (200, {'ok': True, 'serial': 7, 'nudged': 0}))
                 self.assertEqual(published[0]['upload_sites'], body['upload_sites'])
+                kept = self.profile.read_text()
+                for damage in (lambda: self.profile.write_text('{'), lambda: self.profile.write_text('[]'), self.profile.unlink):   # after the publish: it stays done
+                    damage()
+                    self.assertEqual(post(json.dumps(body).encode()), (200, {'ok': True, 'serial': 7, 'nudged': 0}))
+                self.profile.write_text(kept)
+                del published[1:]
                 # Refused by the announced length, before a byte of it is read: only the announcement is sent, because
                 # a client that is still sending when the refusal comes may see a broken pipe instead.
                 line = http.client.HTTPConnection('127.0.0.1', server.server_port, timeout=20)

@@ -6,14 +6,14 @@ const fs = require('node:fs');
 const path = require('node:path');
 const vm = require('node:vm');
 
-function desk(turn = 0, kept = new Map()) {
+function desk(turn = 0, kept = new Map(), more = {}) {
   const sent = [], heard = {}, left = [];
   class RTC { setConfiguration() {} getConfiguration() {} get signalingState() { return ''; } }
   class Look { observe() {} unobserve() {} }
-  const page = { Blob, performance, setTimeout, URL, atob, console, process: { argv: ['--wc=' + btoa(JSON.stringify({ desk: 'https://erp.example.com', chat: '', version: '1.2.3' }))], isMainFrame: true },
+  const page = { Blob, performance, setTimeout, URL, atob, console, process: { argv: ['--wc=' + btoa(JSON.stringify({ desk: 'https://erp.example.com', chat: '', version: '1.2.3', ...more }))], isMainFrame: true },
     HTMLVideoElement: class {}, Document: class {}, RTCPeerConnection: RTC, ResizeObserver: Look, addEventListener: (name, fn) => { if (name === 'pagehide') left.push(fn); }, setInterval() {}, origin: 'https://erp.example.com',
     navigator: { credentials: { get: async o => o, create: async o => o } },
-    document: { hasFocus: () => true, getElementById: () => null, querySelector: () => null }, open() {} };
+    document: { hasFocus: () => true, getElementById: () => null, querySelector: () => null }, open() {}, drawn: [], requestAnimationFrame(f) { this.drawn.push(f); } };
   page.sessionStorage = { getItem: k => (kept.has(k) ? kept.get(k) : null), setItem: (k, v) => { kept.set(k, String(v)); }, clear: () => kept.clear() };
   page.window = page.self = page.top = page;
   page.require = name => {
@@ -89,4 +89,49 @@ test('web.open and web.give answer, each to its own call', async () => {
   d.tell('answer', { n: 99, ok: true });
   assert.deepEqual([await one, await two, await three].map(plain), [{ ok: true }, { ok: false, code: 'not_listed' }, { ok: true }]);
   for (const bad of [undefined, null, {}, { name: 'x' }, { name: 'x', blob: 'text' }]) assert.deepEqual(plain(await d.api.web.give(bad)), { ok: false, code: 'no_file' });
+});
+
+test('over a website only once the page is drawn, and the last word counts', async () => {
+  const d = desk(), said = () => d.sent.filter(x => x[1] === 'web.over').map(x => JSON.parse(x[2])), frame = () => d.page.drawn.splice(0).forEach(f => f());
+  d.page.requestAnimationFrame = f => d.page.drawn.push(f);
+  const one = d.api.web.over(true);
+  frame();
+  assert.deepEqual(said(), []);
+  frame();
+  const [[n, on]] = said();
+  assert.equal(on, true);
+  d.tell('answer', { n, ok: true });
+  assert.deepEqual(plain(await one), { ok: true });
+  const two = d.api.web.over(true), three = d.api.web.over(false);
+  frame();
+  frame();
+  assert.deepEqual(plain(await two), { ok: false, code: 'not_now' });
+  assert.deepEqual(said().map(x => x[1]), [true, false], 'the first never comes after it');
+  d.tell('answer', { n: said()[1][0], ok: true });
+  assert.deepEqual(plain(await three), { ok: true });
+});
+
+test('what ends a popup is heard without the keyboard too, other words are not', () => {
+  const d = desk(), got = [];
+  d.api.on('key', k => got.push(k));
+  d.page.document.hasFocus = () => false;
+  for (const k of ['app-next', 'left', 'ctrl-up', 'cancel']) d.tell('key', k);
+  assert.deepEqual(got, ['ctrl-up', 'cancel']);
+  assert.deepEqual(plain(d.api.can), ['lock', 'keys-1225', 'web', 'support', 'over-web', 'put-away']);
+  assert.equal(d.api.rights, undefined);
+});
+
+test('full rights: only where the program has a sign-in service, and no address goes with it', async () => {
+  const d = desk(0, new Map(), { rights: true }), got = [];
+  assert.ok(d.api.can.includes('full-rights') && Object.isFrozen(d.api.rights));
+  d.api.rights.on('rights', e => got.push(e));
+  d.tell('rights', { type: 'beat', case: 'C1' });
+  assert.deepEqual(plain(got), [{ type: 'beat', case: 'C1' }]);
+  const opened = d.api.rights.open('C1');
+  d.api.rights.time('C1', null);
+  d.api.rights.close('C1');
+  const said = plain(d.sent).filter(x => String(x[1]).startsWith('rights.')).map(x => x.slice(1));
+  assert.deepEqual(said.map(x => x[0]), ['rights.open', 'rights.time', 'rights.close']);
+  d.tell('answer', { n: JSON.parse(said[0][1])[0], ok: true });
+  assert.deepEqual(plain(await opened), { ok: true });
 });

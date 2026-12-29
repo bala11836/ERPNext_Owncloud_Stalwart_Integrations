@@ -6,6 +6,46 @@
   const HINT = 'Type or paste a website address', NEW = 'New tab';
   if (!wc) return;
   const make = (kind, name, text) => { const e = document.createElement(kind); e.className = name; if (text !== undefined) e.textContent = text; return e; };
+  // Back and forward are arrows, reload a half circle with an arrow; while the page loads it stops that.
+  const WAYS = [['back', 'Back', 'M12 4 6 10l6 6'], ['forward', 'Forward', 'm8 4 6 6-6 6'], ['reload', 'Reload', 'M4 10a6 6 0 0 1 10.6-3.9L16 8M16 3.5V8h-4.5']];
+  function way([name, title, line]) {
+    const b = make('button', 'way'), NS = 'http://www.w3.org/2000/svg', svg = document.createElementNS(NS, 'svg'), path = document.createElementNS(NS, 'path');
+    b.type = 'button';
+    b.dataset.way = name;
+    b.title = title;
+    b.setAttribute('aria-label', title);
+    svg.setAttribute('viewBox', '0 0 20 20');
+    svg.setAttribute('aria-hidden', 'true');
+    path.setAttribute('d', line);
+    svg.append(path);
+    b.append(svg);
+    return b;
+  }
+  // A tab stays the same element: a page that loads says so while the mouse button is down on it.
+  const tabsNow = new Map();
+  function tab(t, active) {
+    let b = tabsNow.get(t.id);
+    if (!b) {
+      tabsNow.set(t.id, b = make('div', 'tab'));
+      b.setAttribute('role', 'tab');
+      b.tabIndex = 0;
+      b.dataset.site = t.id;
+      const ways = make('span', 'ways'), x = make('button', 'close', '\u00d7');
+      ways.append(...WAYS.map(way));
+      x.type = 'button';
+      b.append(ways, make('span', 'icon'), make('span', 'name'), x);
+    }
+    const name = t.name || NEW, [ways, icon, text, x] = b.children, on = { back: !!t.back, forward: !!t.forward, reload: !!(t.reload || t.loading) };
+    b.setAttribute('aria-selected', String(t.id === active));
+    b.title = name;
+    if (t.name) b.removeAttribute('aria-label'); else b.setAttribute('aria-label', name);
+    for (const w of ways.children) w.disabled = !on[w.dataset.way];
+    ways.lastChild.classList.toggle('busy', !!t.loading);
+    if (text.textContent !== name) { text.textContent = name; icon.replaceWith(t.name ? letter(t, 'icon') : make('span', 'icon', '+')); }
+    x.title = t.name ? 'Close ' + t.name : 'Close';
+    x.setAttribute('aria-label', x.title);
+    return b;
+  }
   const letter = (site, name) => { const e = make('span', name, (site.name || '?').trim().charAt(0).toUpperCase()); e.setAttribute('aria-hidden', 'true'); return e; };
   // Our page in the tab in front. It is made anew only for another one, so that what the person types stays; nothing of it stays after its tab.
   let at = 0, wrong = 0;
@@ -68,22 +108,9 @@
     const { tabs = [], sites = [], active = '', page = null, covered = false } = state || {};
     ownPage(page);
     grid.parentElement.hidden = !!page || covered;      // a website waits behind this for the name over it
-    strip.replaceChildren(...tabs.map((t) => {
-      const b = make('div', 'tab');
-      b.setAttribute('role', 'tab');
-      b.setAttribute('aria-selected', String(t.id === active));
-      b.tabIndex = 0;
-      const name = t.name || NEW;
-      b.title = name;
-      b.dataset.site = t.id;
-      const x = make('button', 'close', '\u00d7');
-      x.type = 'button';
-      x.title = t.name ? 'Close ' + t.name : 'Close';
-      x.setAttribute('aria-label', x.title);
-      b.append(t.name ? letter(t, 'icon') : make('span', 'icon', '+'), make('span', 'name', name), x);
-      if (!t.name) b.setAttribute('aria-label', name);
-      return b;
-    }));
+    for (const id of tabsNow.keys()) if (!tabs.some((t) => t.id === id)) tabsNow.delete(id);
+    const row = tabs.map((t) => tab(t, active));
+    if (row.length !== strip.children.length || row.some((b, i) => b !== strip.children[i])) strip.replaceChildren(...row);
     home.setAttribute('aria-selected', String(!active));
     grid.replaceChildren(...sites.map((s) => {
       const b = make('button', 'tile');
@@ -94,7 +121,11 @@
     }));
   }
   const site = (e) => { const b = e.target.closest('[data-site]'); return b && b.dataset.site; };
-  strip.addEventListener('click', (e) => { const id = site(e); if (e.isTrusted && id) wc.act(e.target.closest('.close') ? 'close_site' : 'show_site', id); });
+  strip.addEventListener('click', (e) => {
+    const id = site(e), way = e.target.closest('.ways');
+    if (!e.isTrusted || !id) return;
+    if (!way) wc.act(e.target.closest('.close') ? 'close_site' : 'show_site', id); else if (e.target.closest('[data-way]')) wc.act(e.target.closest('[data-way]').dataset.way, id);      // beside a grey one: nothing
+  });
   strip.addEventListener('auxclick', (e) => { const id = site(e); if (e.isTrusted && id && e.button === 1) wc.act('close_site', id); });
   strip.addEventListener('keydown', (e) => { if (e.isTrusted && e.key === 'Enter' && e.target.matches('.tab')) wc.act('show_site', site(e)); });
   home.addEventListener('click', (e) => { if (e.isTrusted) wc.act('show_site', '-'); });

@@ -34,10 +34,12 @@ import time
 
 import frappe
 
+from erpnext_drive_integrations import cache_hash
 from erpnext_drive_integrations.private_network import thinclient_approval as rules
 from erpnext_drive_integrations.private_network import tpm_proof as proof
 
 CHALLENGES = 'p366:tpm-challenges'
+USED = 'p366:tpm-challenge-used'
 PENDING = 'p366:tpm-pending'
 MAX_CHALLENGES = 200      # fixed: anyone may ask, so at most this many open challenges at once
 MAX_PENDING = 100
@@ -155,12 +157,12 @@ def challenge(name=None, machine_key=None, code=None, ek=None, ak=None, ek_cert=
         _log(error.code, name, False, {'step': 'challenge', 'address': _address()})
         frappe.db.commit()
         _refuse('This TPM cannot prove this thin client.', error.code)
-    entries = frappe.cache.hgetall(CHALLENGES) or {}
+    entries = cache_hash.read(CHALLENGES)
     now = time.time()
     for key, entry in entries.items():
         if not isinstance(entry, dict) or now - float(entry.get('at') or 0) > proof.CHALLENGE_SECONDS:
             frappe.cache.hdel(CHALLENGES, key)
-    if len(frappe.cache.hgetall(CHALLENGES) or {}) >= MAX_CHALLENGES:
+    if len(cache_hash.read(CHALLENGES)) >= MAX_CHALLENGES:
         _refuse('Too many thin clients are proving themselves now. Try again in a minute.', 'busy')
     secret = os.urandom(proof.SECRET_BYTES)
     id_object, encrypted_seed = proof.make_credential(ek_area, ak_name, secret)
@@ -187,8 +189,10 @@ def prove(id=None, secret=None, quote=None, signature=None, log=None, cmdline=No
     is refused with its code (the PC then shows today's approval page). key_signature (P394): the session key's own word
     that this proof is its start's; read only when the proof fails (`thinclient_keys.after_failure`)."""
     challenge_id = id if isinstance(id, str) and CHALLENGE_ID.fullmatch(id) else ''
-    found = frappe.cache.hgetall(CHALLENGES) or {}
+    found = cache_hash.read(CHALLENGES)
     entry = found.get(challenge_id) if challenge_id else None
+    if entry and not frappe.cache.set(frappe.cache.make_key(f'{USED}:{challenge_id}'), 1, nx=True, ex=2 * proof.CHALLENGE_SECONDS):
+        entry = None   # of two requests at the same moment only one gets it (as once.take)
     if challenge_id:
         frappe.cache.hdel(CHALLENGES, challenge_id)   # once, whatever happens below
     name = (entry or {}).get('name')
@@ -260,7 +264,7 @@ def prove(id=None, secret=None, quote=None, signature=None, log=None, cmdline=No
 def _recorded(entry, checked, detail):
     """A TPM that proved itself but is not approved (yet): kept for the admin's approval of this code."""
     if entry['code']:
-        pending = frappe.cache.hgetall(PENDING) or {}
+        pending = cache_hash.read(PENDING)
         if len(pending) >= MAX_PENDING:
             for key in sorted(pending, key=lambda k: float((pending[k] or {}).get('at') or 0))[:len(pending) // 2]:
                 frappe.cache.hdel(PENDING, key)
@@ -278,7 +282,7 @@ def pin_after_approval(entry):
     TPM for it, or another one; a blocked TPM stays blocked. Never undoes the approval."""
     try:
         key = f'{entry["code"]}:{entry.get("tpm") or ""}'
-        pending = (frappe.cache.hgetall(PENDING) or {}).get(key)
+        pending = cache_hash.read(PENDING).get(key)
         if not isinstance(pending, dict) or pending.get('six') != entry.get('tpm') or \
                 pending.get('name') != entry['name'] or pending.get('machine_key') != entry['machine_key']:
             return

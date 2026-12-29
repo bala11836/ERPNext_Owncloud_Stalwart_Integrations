@@ -206,8 +206,7 @@ def person(user):
     """The chosen person's own name and role word (S4's service.role_word without a site: Admin or HR Head, else
     none; none for a disabled account)."""
     from erpnext_drive_integrations.custom_hr.service import role_word
-    name = frappe.db.get_value('Employee', {'user_id': user}, 'employee_name') or \
-        frappe.db.get_value('User', user, 'full_name') or user
+    name = frappe.db.get_value('Employee', {'user_id': user}, 'employee_name') or user      # without a staff record the address (P409)
     return {'user': user, 'full_name': name, 'role_word': role_word(user)}
 
 

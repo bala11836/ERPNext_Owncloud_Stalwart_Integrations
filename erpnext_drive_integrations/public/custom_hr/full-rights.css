@@ -1,0 +1,2 @@
+/* What /full-rights has beside admin-computer.css: several boxes of the same kind below each other. */
+.ac-box,.ac-box+.ac-box{margin-top:12px;border:var(--line,1px) solid var(--edge)}

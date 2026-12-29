@@ -12,3 +12,5 @@ Outside Chat
 Support Help
 File Archive
 Admin Record
+Fault Logs
+Outside Access

@@ -15,13 +15,16 @@
     },
     "added": [
       "components/cloud-file-request.tsx",
-   "components/cloud-mail-policy.tsx",
+      "components/cloud-mail-policy.tsx",
+      "components/cloud-mailbox-tabs.tsx",
       "components/cloud-session-guard.tsx",
       "components/cloud-test-marker.tsx",
       "components/email/owncloud-attach-button.tsx",
       "lib/cloud-file-request.ts",
+      "lib/cloud-mailbox-tabs.ts",
       "lib/cloud-session.ts",
-      "lib/desk-colours.ts"
+      "lib/desk-colours.ts",
+      "stores/cloud-shown-store.ts"
     ]
   }
 }

@@ -47,11 +47,14 @@ doc_events = {
 # After Frappe signed the caller in, whatever they came with (a cookie, a token, an API key).
 auth_hooks = ["erpnext_drive_integrations.custom_hr.personal_insights.remember_caller", A + "check_request"]
 before_request = [A + "refuse_backup_download"]
+after_request = [O + "hide_secrets"]
 on_login = [A + "refuse_login"]
+on_logout = ["erpnext_drive_integrations.custom_hr.full_rights.signed_out"]
 scheduler_events = {"hourly": [A + "check", "erpnext_drive_integrations.custom_hr.installed.look_for_leavers"],
                     "cron": {"*/5 * * * *": ["erpnext_drive_integrations.custom_hr.content_guard.compare",
                                              "erpnext_drive_integrations.custom_hr.mailbox_access.tidy",
-                                             "erpnext_drive_integrations.custom_hr.full_rights.tick"]}}
+                                             "erpnext_drive_integrations.custom_hr.full_rights.tick",
+                                             R + "send_mails", A + "finish_lifts"]}}
 # What the owner reads on Monday beside the administrators' own pages (admin_record).
 admin_record_told = ["erpnext_drive_integrations.custom_hr.mailbox_access.report_lines",
                      "erpnext_drive_integrations.custom_hr.content_guard.report_lines",

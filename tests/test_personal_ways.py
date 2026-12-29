@@ -619,6 +619,54 @@ class BeforeAndAfterAnOwner(OwnerSite):
         self.act(OWNER)
         self.assertNotIn('roles_to_go', ownership.view(), 'it is done')
 
+    def shown_and_taken(self, user):
+        """The list `user` reads, and what the confirmation then really takes off the accounts, both {account: {roles}}."""
+        self.act(user)
+        listed = ownership.view()['roles_to_go']
+        had = {each: set(row['roles']) for each, row in self.world.rows('User').items()}
+        self.done(user, ownership.confirm, PASSWORD)
+        has = {each: set(row['roles']) for each, row in self.world.rows('User').items()}
+        return {each['user']: set(each['roles']) for each in listed}, {each: had[each] - has[each] for each in had if had[each] - has[each]}
+
+    def test_in_a_record_that_was_rebuilt_the_list_says_exactly_what_the_confirmation_takes(self):
+        self.world.committed['User'][B]['roles'] += [HEAD, 'HR User']
+        self.make_owner()
+        self.done(OWNER, personal_roles.set_role, C, 'HR User', 'add')       # the owner gave it; the rebuilt record does not know that
+        self.world.rollback()
+        self.world.committed['Owner Record']['owner']['sealed'] = 'broken'
+        with ownership._registry() as db:
+            db.execute("UPDATE owner_record SET sealed='broken'")
+        with self.on_server():
+            ownership.accept_on_server()
+            self.world.commit()
+        self.assertTrue(self.state()['handed'] and not self.state()['owner'])
+        self.done(A, ownership.name_owner, PERSON)
+        for changed, expected in ((None, {C: {'HR User'}}), ('nothing to take', {})):
+            if changed:
+                self.world.committed['User'][C]['roles'].remove('HR User')
+            self.act(PERSON)
+            self.assertEqual({each['user']: set(each['roles']) for each in ownership.view()['roles_to_go']}, expected)
+        self.world.committed['User'][C]['roles'] += ['HR User']
+        self.world.committed['User'][A]['roles'] += [HEAD]
+        listed, taken = self.shown_and_taken(PERSON)
+        self.assertEqual((listed, taken), ({A: {HEAD}, C: {'HR User'}},) * 2)
+        self.act(PERSON)
+        self.assertNotIn('roles_to_go', ownership.view())
+
+    def test_the_list_has_no_role_that_stays_and_misses_none_that_goes(self):
+        self.world.profiles['Office'] = ['System Manager', 'HR User']
+        self.world.committed['User'][A]['roles'] += [HEAD, 'Accounts Manager']
+        self.world.committed['User'][B].update(role_profiles=['Office'], roles=['System Manager', 'HR User'])
+        self.world.committed['User'][C]['roles'] += [HEAD, 'HR User']
+        with self.on_server():
+            self.world.rollback()
+            with ownership.change() as state:
+                state['given'] = {C: [HEAD, 'HR User']}
+            self.world.commit()
+        self.done(B, ownership.name_owner, A)
+        listed, taken = self.shown_and_taken(A)
+        self.assertEqual((listed, taken), ({A: {HEAD}, C: {HEAD}},) * 2, 'a profile puts it back; what was given stays, but not both roles in one person')
+
     def test_an_owner_who_is_an_administrator_sees_that_they_lose_the_hr_heads_role(self):
         self.world.committed['User'][A]['roles'] += [HEAD, 'HR User']
         self.done(B, ownership.name_owner, A)

@@ -19,9 +19,9 @@ from `wcPage.state()`, and says with `wcPage.act()`:
 | `paused` | `product`: the program's name (`name` in config.json) | `close` |
 | `support-ask` | `name`: who asks | `allow`, `decline` |
 | `support-bar` | `name`: who helps; `code`: `covered` while they see nothing; a strip, 44 pixels high | `end_support` |
+| `rights` | `left`: the time left (`29:05`), shown with `code` `time`; `code` `working`: the end is asked for, the button is off; a strip | `end_rights` |
 | `download` | `code`: `failed` or `blocked`; a strip | `close` |
-| `strip` | nothing: the row above the Desk, 22 pixels high | `put_away` |
-| `web` | `tabs`: `[{id, name}]`, `active`, `sites`: `[{id, name}]`: the outside websites' tabs (44 pixels) and, with no site in front, their tiles; `page`: our own page in the tab in front, `{n, kind: 'new', address, wrong}` (the box) or `{n, kind: 'ask', url, state}` (the question; `form`, `sending`, `opening`, `sent`, `never`, `too_many`, `failed`) | `open_site`, `show_site` (`-`: the tiles), `close_site`, each with the tab's `id`; `new_tab`; `go` with what was typed; `ask` with the reason; `ask_cancel` |
+| `web` | `tabs`: `[{id, name, back, forward, loading, reload}]` (the last four left out: our own page is in it), `active`, `sites`: `[{id, name}]`: the outside websites' tabs (44 pixels) and, with no site in front, their tiles; `page`: our own page in the tab in front, `{n, kind: 'new', address, wrong}` (the box) or `{n, kind: 'ask', url, state}` (the question; `form`, `sending`, `opening`, `sent`, `never`, `too_many`, `failed`) | `open_site`, `show_site` (`-`: the tiles), `close_site`, `back`, `forward`, `reload`, each with the tab's `id`; `new_tab`; `go` with what was typed; `ask` with the reason; `ask_cancel` |
 | `mark` | `name`: the line over the outside websites, `strength`: 1 to 3; in a see-through window of its own | |
 | `find` | `code`: `2/5`; a strip | `find`, `find_next`, `find_before`, each with the text; `close` |
 | `pick` | `items`: `[{id, title, picture}]`, what can be shared in a call | `pick` with the `id`, `close` |

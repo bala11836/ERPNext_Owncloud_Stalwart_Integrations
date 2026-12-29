@@ -149,7 +149,7 @@ def _fill_page(doctype, in_force):
     missing = {key: _text(values[key]) for key in empty if key in values}
     if not missing:
         return
-    frappe.db.set_single_value(doctype, missing)
+    frappe.db.set_single_value(doctype, dict(missing))   # a copy: Frappe writes `modified` and `modified_by` into the one it gets
     _record(doctype, missing,
             [empty[key].label for key, value in missing.items() if str(value) != str(empty[key].default)])
 

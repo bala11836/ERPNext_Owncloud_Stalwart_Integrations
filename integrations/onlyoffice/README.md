@@ -297,6 +297,11 @@ faulty statement; on an editor without it, filters are cleared before upload
 
 and record the result in `filter-view-check.json`; the tests fail until the recorded image equals the pinned one.
 
+## Row height of merged cells (register OFFICE-14)
+
+`patch_sdkjs.py` also makes "Auto fit row height" count every line of a text that is wrapped in cells merged across columns.
+It is made for exactly one build; on any other the start log says `NOT applied ... (register OFFICE-14)` and the command stays ONLYOFFICE's own.
+
 ## India: typed dates read dd-mmm-yy (register OFFICE-11)
 
 With the India region (en-IN), `patch_sdkjs.py` gives a date typed as numbers (22-12-26, 22/12/2026, 2026-12-22) the

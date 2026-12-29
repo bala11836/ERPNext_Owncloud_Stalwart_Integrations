@@ -4,6 +4,16 @@ What we decided and why, for anyone building a similar setup from scratch.
 Newest first. Each entry: **decision**, **why**, and where it lives. The
 discussion that led to a decision is not repeated here.
 
+### "Auto fit row height" shows the whole text of merged cells (owner, 29 December 2026, P198)
+
+- **What:** for text that is wrapped in cells merged across columns, ONLYOFFICE's own command now gives the row the height of the whole text, in
+  one undo step. **Why:** it showed the first line only, as Microsoft's does, and a person had to drag each row by hand.
+- **Only when a person gives the command.** The height is then kept like one set by hand; if the text grows, the command is needed again.
+- **Alternatives:** a command of our own beside theirs (two that do nearly the same); fitting every such row by itself (files would change
+  just by opening them); leaving it.
+- **Way back:** if an update changes ONLYOFFICE's code, the correction stays out by itself, the start log says so, and the editor works as they made it.
+- **Where:** guide `docs/guides/office-editor.md`; `integrations/onlyoffice/patch_sdkjs.py`; register OFFICE-14.
+
 ### Thin clients and Windows PCs report their faults by themselves (owner, 28 December 2026, P198)
 
 - **Decided (owner):** "build a feature for tc and wc to send logs automatically when something unusual happens. also build a mechanism they're

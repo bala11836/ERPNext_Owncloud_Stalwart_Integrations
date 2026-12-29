@@ -160,6 +160,19 @@ class AutoRecoverTest {
         assertEquals("Didn't work. Trying...", byItselfNow())
     }
 
+    /** Beside something sent, "shortly" is said only while the phone has a network. */
+    @Test
+    fun besideSomethingSentTheReadingSaysShortlyOnlyWithANetwork() {
+        compose.setContent { ErpTheme(Palettes.LIGHT) { WaitingRead(Why.SLOW_DOWN, Why.SLOW_DOWN.sentence, sent = true) {} } }
+        waitFor("Please try again later.")
+        waitFor(Recovery.AFTER_SEND)
+        compose.runOnIdle { Recover.network(false) }
+        waitFor(Recovery.BY_ITSELF)
+        waitFor("Please try again later.")
+        absent(Recovery.AFTER_SEND)
+        absent("Didn't work.")
+    }
+
     @Test
     fun aRefusalKeepsItsTryAgainAndIsNotReadByItself() {
         list = Reply.Answer(403, fields = mapOf("code" to "not_allowed"))

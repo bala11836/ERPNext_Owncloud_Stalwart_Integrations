@@ -254,7 +254,8 @@ internal fun MissingRead(why: Why, again: () -> Unit, text: String = why.sentenc
 internal fun WaitingRead(why: Why, text: String, sent: Boolean = false, tap: () -> Unit) {
     Panel {
         val after = sent && why != Why.NO_CONNECTION
-        val line = if (after) Recovery.AFTER_SEND else byItselfNow(why)
+        // Without a network nothing is read by itself: "shortly" would be untrue.
+        val line = if (after && Recover.online != false) Recovery.AFTER_SEND else byItselfNow(why)
         val busy = why == Why.SLOW_DOWN && text == why.sentence
         // A 429's own sentence is that line already: said once.
         if (busy && !after) Status(StatusKind.BAD, line, report = true)

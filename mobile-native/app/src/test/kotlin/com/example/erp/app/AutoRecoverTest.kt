@@ -287,7 +287,7 @@ class AutoRecoverTest {
 
     private fun lost() {
         val draft = AttendanceDraft().apply { id(request.key); noAnswer(request) }
-        compose.setContent { ErpTheme(Palettes.LIGHT) { AttendanceScreen(OwnFacts("EMP-ME", listOf(site), emptyList()), actions(), onLeave = {}, draft = draft) } }
+        compose.setContent { ErpTheme(Palettes.LIGHT) { AttendanceScreen(OwnFacts("EMP-ME", listOf(site), emptyList(), online = true), actions(), onLeave = {}, draft = draft) } }
         waitFor("No answer yet")
     }
 
@@ -378,7 +378,7 @@ class AutoRecoverTest {
             status = RequestStatus(true, RequestProgress.DONE, 90)
             // Answered "done" at once: the page goes straight to the arrival.
             val draft = AttendanceDraft().apply { id(request.key); noAnswer(request) }
-            compose.setContent { ErpTheme(Palettes.LIGHT) { AttendanceScreen(OwnFacts("EMP-ME", listOf(site), emptyList()), actions(), onLeave = {}, draft = draft) } }
+            compose.setContent { ErpTheme(Palettes.LIGHT) { AttendanceScreen(OwnFacts("EMP-ME", listOf(site), emptyList(), online = true), actions(), onLeave = {}, draft = draft) } }
             waitFor(Recovery.arrived("My days"))
             assertTrue("arrived: no longer in the outbox", store.waiting.none { it.id == request.id })
         } finally {
@@ -490,7 +490,7 @@ class AutoRecoverTest {
     }
 
     private fun home() {
-        compose.setContent { ErpTheme(Palettes.LIGHT) { AttendanceScreen(OwnFacts("EMP-ME", listOf(site), emptyList()), actions(), onLeave = {}) } }
+        compose.setContent { ErpTheme(Palettes.LIGHT) { AttendanceScreen(OwnFacts("EMP-ME", listOf(site), emptyList(), online = true), actions(), onLeave = {}) } }
     }
 
     @Test

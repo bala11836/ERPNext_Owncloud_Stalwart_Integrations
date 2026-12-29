@@ -1,9 +1,6 @@
 package com.example.erp.app
 
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.padding
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -16,7 +13,6 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
-import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
 import android.graphics.BitmapFactory
@@ -354,9 +350,12 @@ internal fun rememberCheckInKey(server: ServerAttendance, keys: KeyQuestions?): 
     }
 }
 
-/** What a screen shows while the server is first asked. */
+/** What a screen shows while the server is first asked: its Back arrow is there from the start. */
 @Composable
-private fun Reading(what: String) = Column(Modifier.fillMaxSize().padding(Look.Gap)) { Status(StatusKind.WAIT, "Reading $what.") }
+private fun Reading(what: String, onBack: () -> Unit) = AttendancePage {
+    TopBar(onBack = onBack)
+    Status(StatusKind.WAIT, "Reading $what.")
+}
 
 /** My attendance, from the server. */
 @Composable
@@ -382,7 +381,7 @@ fun ServerAttendanceScreen(server: ServerAttendance, sign: (String, (Boolean, St
     val actions = serverActions(server, sign, senses, refresh = { version++ }, key = rememberCheckInKey(server, keys), toPhone = onPhone)
     Box {
         when (val shown = facts) {
-            null -> Reading("your attendance")
+            null -> Reading("your attendance", onLeave)
             else -> KeptCopy(asOf, { version++ }, fill = true, late = late) { AttendanceScreen(shown, actions, onLeave, ServerOwnDraft, settings) }
         }
         senses.Camera()
@@ -458,7 +457,7 @@ fun ServerTeamScreen(server: ServerAttendance, sign: (String, (Boolean, String?)
     }
     Box {
         when (val shown = facts) {
-            null -> Reading("your team")
+            null -> Reading("your team", onLeave)
             // The workers' faces are the server's (`face_people`, P155) once read; the phone's own store until then.
             else -> KeptCopy(asOf, { version++ }, fill = true, late = late) {
                 TeamScreen(shown, actions, pages, onLeave, ServerTeamDraft, faces?.let { f ->
@@ -584,7 +583,7 @@ fun FacesScreen(
             Text("Faces of the team", style = MaterialTheme.typography.headlineMedium, color = Look.Ink)
             Notice(StatusKind.INFO, "Not available yet. The worker list comes from the company system, and it is not on this phone yet.")
         }
-        !loaded -> Reading("the workers")
+        !loaded -> Reading("the workers", onLeave)
         // The workers come from `face_people` (R5); nobody removes a face (P159).
         // Another registrar (the team was read after all) starts the page anew: no late answer of the one before lands in it.
         else -> key(registrar) { page(online, me, registrar) }

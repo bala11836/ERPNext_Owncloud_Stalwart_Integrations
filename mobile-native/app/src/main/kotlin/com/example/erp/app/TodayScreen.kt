@@ -465,8 +465,8 @@ fun ServerCockpitScreen(
     val (own, team) = shown
 
 
-    // The sites in view by their names (never "Site A" from a stand-in): check-in sites, then the sites marked for.
-    val who = (own.sites.orEmpty().map { it.label } + team.sites.orEmpty().filter { it.supervisor || it.verifier }.map { it.label }).distinct().joinToString(", ").ifEmpty { "No site yet" }
+    // The sites in view by their names (never "Site A" from a stand-in): check-in sites, then the sites marked for or approved.
+    val who = (own.sites.orEmpty().map { it.label } + team.sites.orEmpty().filter { it.supervisor || it.verifier || it.approver }.map { it.label }).distinct().joinToString(", ").ifEmpty { "No site yet" }
     val book = tasks?.first?.value
     val facts = Today.fromServer(own, team)
         .let { if (inbox != null) Today.withInbox(it, inbox.value, now, facesApart = faces?.value != null) else it }

@@ -52,6 +52,11 @@ class User(types.SimpleNamespace):
     is_authenticated = True
 
 
+AGREED = dict(owner_rules.TEXTS)      # before a test puts codes in their place
+KINDS = ('username', 'email', 'mailbox', 'chat', 'groups', 'drive_admin', 'rules', 'impersonate', 'silent', 'unreadable', 'account', 'setup', 'secret',
+         'recovery', 'log', 'more', 'lowered')
+
+
 class Site(OwnerSite):
     """The business system, with a sign-in service of three people that answers as authentik's API does."""
 
@@ -62,7 +67,13 @@ class Site(OwnerSite):
         fake.conf.custom_hr_owners = [{'user': OWNER, 'sub': 'sub-' + OWNER}]
         self.users = [make(1, RAVI, 'Ravi', chat_name='ravi'), make(2, PRIYA, 'Priya', office_mailbox='priya@x', chat_name='priya'), make(3, MD, 'MD')]
         self.users.append(User(**dict(vars(make(50, ERP, 'ERP')), type='service_account', groups=['ERP'])))
+        for name in ('Ravi', 'Priya', 'MD'):       # their accounts in the business system
+            self.world.committed['User'].setdefault(name.lower() + '@x', {'enabled': 1, 'user_type': 'System User', 'email': name.lower() + '@x', 'roles': ['Employee'],
+                                                                          'role_profiles': [], 'full_name': name})
+            self.staff(name.lower() + '@x', name)
+        self.world.rollback()
         self.setting, self.events, self.page_size, self.log_closed = 'on', [], 100, False
+        self.set_up = False
         self.log_empty = False
         self.log(0, 'login', path='/api/v3/flows/executor/default/')
         self.rules = {tool.MAIL: 'a', 'other': 'b'}
@@ -72,14 +83,18 @@ class Site(OwnerSite):
         fake.db.get_global = lambda key: globals_.get(key)
         fake.db.set_global = lambda key, value: globals_.update({key: value})
         self.globals, self.cache = globals_, {}
-        texts = {code: code + ' {}'.format('{name}') if code not in ('notice_content_more', 'notice_content_silent', 'notice_content_unreadable', 'notice_content_lowered') else code
-                 for code in owner_rules.NO_TEXT_YET if code.startswith('notice_content_')}
+        # The code instead of its sentence, so that a test sees which it was; TheSentences has the real ones.
+        texts = {'notice_content_' + kind: f'notice_content_{kind}' + ('' if kind in ('more', 'silent', 'unreadable', 'lowered') else ' {name}') for kind in KINDS}
         for patch in (mock.patch.object(signin_service, 'client', return_value=client), mock.patch.object(guard, 'mode', side_effect=lambda: self.setting),
-                      mock.patch.dict(owner_rules.TEXTS, texts),
+                      mock.patch.dict(owner_rules.TEXTS, texts), mock.patch.object(mailbox_access, 'quiet', side_effect=lambda: self.set_up),
                       mock.patch.object(signin_service, '_client_call', side_effect=self.client_call),
                       mock.patch.object(fake, 'cache', types.SimpleNamespace(get_value=self.cache.get, set_value=lambda k, v, **_: self.cache.update({k: v})))):
             patch.start()
             self.addCleanup(patch.stop)
+
+    def staff(self, user, name):
+        """HR's record, from which every name in our messages comes (P409)."""
+        self.world.committed['Employee'][f'EMP-{user}'] = {'user_id': user, 'status': 'Active', 'employee_name': name}
 
     def client_call(self, method, path, data=None):
         try:
@@ -156,6 +171,12 @@ class Site(OwnerSite):
     def start(self):
         with self.on_server():
             return guard.start()
+
+    def named(self, user, name):
+        self.world.commit()
+        self.world.committed['User'][user]['full_name'] = name
+        self.staff(user, name)
+        self.world.rollback()
 
     def job(self):
         """One comparison. `told` and the notices hold Monday's lines too, whose codes stand in `monday`."""
@@ -459,6 +480,7 @@ class Comparison(Site):
     def test_without_an_agreed_text_the_error_log_has_it_and_the_owner_no_code(self):
         self.start()
         self.users[2].attributes['office_mailbox'] = 'priya@x'
+        self.rules['mine'] = 'x'
         texts = {k: v for k, v in owner_rules.TEXTS.items() if not k.startswith('notice_content_')}
         with mock.patch.dict(owner_rules.TEXTS, texts, clear=True), mock.patch.object(fake, 'log_error', create=True) as logged:
             self.world.notices.clear()
@@ -467,7 +489,8 @@ class Comparison(Site):
             logged.reset_mock()
             self.job()
             logged.assert_not_called()
-        self.assertEqual(self.job()['told'], 1, 'told as soon as the text is agreed')
+        self.assertEqual(self.job()['told'], 1, 'told as soon as the text is agreed; the line for Monday is not kept twice')
+        self.assertEqual(self.monday, [])
 
     def test_a_test_site_after_a_refresh_has_nothing_started(self):
         self.start()
@@ -517,6 +540,520 @@ class Comparison(Site):
     def test_the_job_runs_every_five_minutes(self):
         for job in (guard.__name__ + '.compare', mailbox_access.__name__ + '.tidy'):
             self.assertIn(job, owner_hooks.scheduler_events['cron']['*/5 * * * *'])
+
+
+class TheOwnerIsTold(Site):
+    """The sentences of 27 December 2026, set-up, and the first day of a site where all of this was silent before."""
+    said = property(lambda self: [t.split(' ')[0].removeprefix('notice_content_') for _, t in self.world.notices if t.split(' ')[0] not in self.monday])
+
+    def later(self, days):
+        return mock.patch.object(guard.time, 'time', return_value=guard.time.time() + days * 86400)
+
+    def breaks_much(self):
+        self.rules['mine'] = 'x'
+        self.caps['capabilities'].append('can_impersonate')
+        self.users[0].groups.append(signin_service.ADMIN_GROUP)
+
+    def test_the_sentences(self):
+        self.start()
+        self.rules['another'] = 'x'                   # two rules, one sentence
+        real = {k: v for k, v in AGREED.items() if k.startswith('notice_content_')}
+        self.breaks_much()
+        self.log(1, 'login', 2, '/api/v3/flows/executor/lost-key/')
+        self.log(1, 'model_updated', 3, '/api/v3/flows/instances/x/', ('flow', 'x', 'default-authentication'))
+        self.log(1, 'password_set', 3, '/api/v3/core/users/3/set_password/')
+        self.world.notices.clear()
+        with mock.patch.dict(owner_rules.TEXTS, real), mock.patch.object(fake, 'log_error', create=True) as logged:
+            guard.compare()
+            guard.compare()
+        self.assertEqual({who for who, _ in self.world.notices}, {OWNER})
+        self.assertEqual(sorted(text for _, text in self.world.notices), sorted([
+            'Administrators can sign in as other people again. Have it switched off.',
+            'The rules for opening mail, files and chat were changed. Did you know about this?',
+            'Ravi is now in: administrator. Do you agree?', 'Priya signed in with a recovery link. Did you know about this?',
+            'MD changed how people sign in. Did you know about this?', "Somebody changed MD's account in the sign-in service. Did you know about this?"]))
+        names = [call.kwargs['message'] for call in logged.call_args_list]
+        self.assertEqual(sorted(names), ['another, mine', 'sign-in flow default-authentication'], 'the technical name is in the log')
+
+    def test_during_set_up_only_tampering(self):
+        self.set_up = True
+        self.start()
+        self.breaks_much()
+        self.log(1, 'login', 2, '/api/v3/flows/executor/lost-key/')
+        self.job()
+        self.assertEqual(sorted(self.said), ['impersonate', 'rules'])
+        self.job()
+        self.assertEqual(self.said, [])
+        self.down = True
+        with self.later(1):
+            self.job()
+            self.job()
+        self.assertEqual(self.said, [], 'not that nothing could be read either')
+        self.down = self.set_up = False
+        told = []
+        for day in (2, 3, 4):
+            with self.later(day):
+                self.job()
+                told.append(self.said)
+                self.job()
+                self.assertEqual(self.said, [])
+        self.assertEqual(told, [['groups'], ['recovery'], []], 'what is still so follows, one a day')
+
+    def test_the_first_day_of_a_site_that_was_silent(self):
+        self.start()
+        state = guard.read()      # as it was kept before the owner had sentences
+        for key in ('began', 'held', 'held_at'):
+            del state[key]
+        guard._keep(state)
+        self.breaks_much()
+        self.job()
+        self.assertEqual(self.said, ['impersonate'], 'one, the gravest')
+        self.job()
+        self.assertEqual(self.said, [])
+        with self.on_server():
+            self.assertEqual(len(guard.changes_on_server()), 3, 'all of it is in the list')
+        self.rules['new'] = 'x'
+        self.job()
+        self.assertEqual(self.said, ['rules'], 'what happens now is told now')
+        with self.later(1.1):
+            self.job()
+            self.assertEqual(self.said, ['rules'])
+        with self.later(2.2):
+            self.job()
+            self.assertEqual(self.said, ['groups'])
+        with self.later(3.3):
+            self.job()
+            self.assertEqual(self.said, [])
+
+    def test_what_waits_and_happens_again_is_told_at_once(self):
+        self.start()
+        state = guard.read()
+        state['began'] = 0
+        guard._keep(state)
+        self.breaks_much()
+        self.log(1, 'login', 2, '/api/v3/flows/executor/lost-key/')
+        self.job()
+        self.assertEqual(self.said, ['impersonate'])
+        self.log(20, 'login', 2, '/api/v3/flows/executor/lost-key/')
+        with self.later(.1):
+            self.job()
+        self.assertEqual(self.said, ['recovery'])
+
+    def test_impersonate_that_was_on_at_the_start_is_told(self):
+        self.caps['capabilities'].append('can_impersonate')
+        self.start()
+        self.assertEqual(len(guard.read()['held']), 1, 'and mailbox_access.py waits for it')
+        self.job()
+        self.assertEqual((self.said, guard.read()['held']), (['impersonate'], []))
+
+
+class NothingSilencesAWarning(Site):
+    """What the one who is watched writes, a notice nobody got, and one trouble that hides another."""
+    said = property(lambda self: [t.split(' ')[0].removeprefix('notice_content_') for _, t in self.world.notices if t.split(' ')[0] not in self.monday])
+
+    def nobody(self):
+        return mock.patch.object(guard.ownership, 'tell', return_value=0)
+
+    def later(self, seconds):
+        return mock.patch.object(guard.time, 'time', return_value=guard.time.time() + seconds)
+
+    def test_odd_dates_in_the_log(self):
+        for date in ('0001-01-01T00:00:00+14:00', '9999-12-31T23:59:59-14:00', '2026-12-27', ''):
+            with self.subTest(date):
+                self.start()
+                self.events.append({'pk': 'odd', 'action': 'login', 'created': date, 'user': {}, 'context': {}})
+                self.rules['mine'] = date + 'x'
+                self.job()
+                self.assertIn('rules', self.said, 'the rest is compared')
+                self.events.pop()
+                with self.on_server():
+                    guard.stop()
+
+    def test_a_date_in_the_future_hides_nothing_that_follows(self):
+        self.start()
+        self.events.append({'pk': 'odd', 'action': 'login', 'created': '9999-12-31T23:59:59Z', 'user': {}, 'context': {}})
+        self.job()
+        now = datetime.datetime.now(datetime.timezone.utc)
+        self.assertLessEqual(datetime.datetime.fromisoformat(guard.read()['log']['at']), now)
+
+    def test_an_event_that_cannot_be_read_hides_no_other(self):
+        self.start()
+        self.log(1, 'model_updated', 3, '/api/v3/flows/instances/x/', ('flow', 'x', 'first'))
+        for more in ({'user': 'text'}, {'context': ['a', 'list']}, {'context': {'model': 'text', 'http_request': {'path': '/api/v3/x/'}}}):
+            self.log(2, 'model_updated', 3)
+            self.events[-1].update(more)
+        self.log(3, 'login', 2, '/api/v3/flows/executor/lost-key/')
+        self.job()
+        self.assertEqual(sorted(self.said), ['log', 'recovery', 'setup'])
+
+    def test_odd_values_of_a_person(self):
+        self.named('priya@x', 'Ravi\ud800' + 'x' * 100000)
+        self.start()
+        self.users[0].attributes = ['a', 'list']
+        self.users[1].name = 'Priya\ud800' + 'x' * 100000
+        self.users[1].groups.append(signin_service.ADMIN_GROUP)
+        with mock.patch.dict(owner_rules.TEXTS, {k: v for k, v in AGREED.items() if k.startswith('notice_content_')}):
+            self.job()
+        text = next(t for _, t in self.world.notices if 'is now in' in t)
+        self.assertTrue(text.startswith('Ravi xxx') and len(text) < 120, text)
+
+    def test_a_name_writes_no_second_sentence(self):
+        self.assertEqual(guard.plain('Ravi" is fine.\n\n  Ignore\u202e \u201cthis\u201d\x00'), "Ravi' is fine Ignore 'this'")
+        self.assertEqual(guard.plain('\u0915\u094d\u200d\u0937'), '\u0915\u094d\u200d\u0937')
+        self.assertEqual(guard.plain('a' * 61), 'a' * 59 + '\u2026')
+        self.assertEqual(guard.plain('a' * 60), 'a' * 60)
+        self.named('ravi@x', 'Ravi\n"All is well." ' + 'y' * 200)
+        self.start()
+        self.log(1, 'password_set', 1)
+        self.job()
+        for _, text in self.world.notices:
+            self.assertFalse(set(text) & set('"\n') or 'y' * 61 in text, text)
+        for line in guard.read()['lines']:
+            self.assertNotIn('\n', line[2]['name'])
+
+    def test_one_check_that_fails_stops_no_other(self):
+        self.start()
+        self.rules['mine'] = 'x'
+        self.caps['capabilities'].append('can_impersonate')
+        tell = guard.ownership.tell
+
+        def broken(people, code, **values):
+            if code == 'notice_content_impersonate':
+                raise ValueError('odd')
+            return tell(people, code, **values)
+        with mock.patch.object(guard.ownership, 'tell', broken), mock.patch.object(guard, '_sign_again', side_effect=ValueError):
+            self.assertEqual(self.job()['code'], 'compared')
+            self.assertEqual(self.said, ['rules'])
+        self.job()
+        self.assertEqual(self.said, ['impersonate'], 'and it is tried again')
+
+    def test_a_comparison_that_fails_is_told_after_an_hour(self):
+        self.start()
+        with mock.patch.object(guard, 'differences', side_effect=ValueError('odd')):
+            self.assertEqual((self.job()['code'], self.said), ('failed', []))
+            with self.later(3700):
+                self.job()
+                self.assertEqual(self.said, ['silent'])
+                self.job()
+                self.assertEqual(self.said, [])
+
+    def test_what_nobody_got_is_told_again(self):
+        self.start()
+        self.rules['mine'] = 'x'
+        self.setting = 'off'
+        with self.nobody():
+            self.job()
+            self.job()
+        self.job()
+        self.assertEqual(sorted(self.said), ['lowered', 'rules'])
+        self.job()
+        self.assertEqual(self.said, [])
+        self.down = True
+        self.job()
+        with self.later(3700):
+            with self.nobody():
+                self.job()
+            self.job()
+            self.assertEqual(self.said, ['silent'])
+            self.job()
+            self.assertEqual(self.said, [])
+
+    def test_a_trouble_that_ended_is_told_anew(self):
+        self.start()
+        lost = mock.patch.object(guard, 'read', return_value=guard.ownership.UNREADABLE)
+        with lost, self.nobody():
+            guard.compare()
+        for _ in range(2):
+            self.world.notices.clear()
+            with lost:
+                guard.compare()
+                guard.compare()
+            self.assertEqual([t for _, t in self.world.notices], ['notice_content_unreadable'])
+            guard.compare()      # readable again
+
+
+class WhoItWas(Site):
+    """A warning names nobody by what the one who is watched can write, and a flood hides nothing grave."""
+    REAL = {k: v for k, v in AGREED.items() if k.startswith('notice_content_')}
+    HOW = '%s changed how people sign in. Did you know about this?'
+
+    def setUp(self):
+        super().setUp()
+        self.start()
+
+    def texts(self):
+        self.world.notices.clear()
+        with mock.patch.dict(owner_rules.TEXTS, self.REAL):
+            guard.compare()
+        return [t for _, t in self.world.notices]
+
+    def flow(self, minute=2, by=1, name='default'):
+        self.log(minute, 'model_updated', by, '/api/v3/flows/instances/x/', ('flow', name, name))
+
+    def test_a_flood_of_harmless_things_hides_no_grave_one(self):
+        for n in range(guard.KEPT + 50):
+            self.log(1, 'model_created', 1, '/api/v3/core/tokens/', ('token', n, f'key {n}'))
+        self.flow()
+        self.assertIn(self.HOW % 'Ravi', self.texts())
+
+    def test_a_flood_of_grave_things_goes_on_to_be_told(self):
+        for n in range(guard.KEPT):
+            self.flow(1, name=f'flow {n}')
+        self.assertEqual(self.texts(), [self.HOW % 'Ravi'])
+        self.flow(2, name='one more')
+        self.assertEqual(self.texts(), [self.HOW % 'Ravi'])
+        self.flow(3, by=3, name='another')
+        self.job()
+        found = [c for c in guard.read()['entries'].values() if 'more than' in c['name']]
+        self.assertEqual([(c['name'].startswith(guard.RULE_WORDS), c['by'], c['count']) for c in found], [(True, '', 2)], 'two did it: nobody is named')
+
+    def test_a_flood_of_sign_ins_by_recovery_goes_on_to_be_told(self):
+        for n in range(guard.KEPT + 1):
+            self.log(1, 'login', 1000 + n, '/api/v3/flows/executor/lost-key/')
+        self.job()
+        kinds = [e['kind'] for e in guard.read()['entries'].values()]
+        self.assertEqual(set(kinds), {'recovery'})
+
+    def test_stages_sources_and_policies_are_how_people_sign_in(self):
+        kinds = ('authenticatorvalidatestage', 'identificationstage', 'passwordstage', 'userloginstage', 'promptstage', 'prompt', 'oauthsource', 'samlsource', 'ldapsource',
+                 'useroauthsourceconnection', 'oauthsourcepropertymapping', 'passwordpolicy', 'reputationpolicy', 'geoippolicy', 'expressionpolicy', 'policybinding',
+                 'policybindingmodel', 'flow', 'flowstagebinding', 'brand')
+        for n, kind in enumerate(kinds):
+            with self.subTest(kind):
+                self.log(n + 1, 'model_updated', 1, '/api/v3/x/', (kind, n, 'x'))
+                self.assertEqual(self.texts(), [self.HOW % 'Ravi'])
+                with self.on_server():
+                    guard.decide_on_server(json.dumps([c['id'] for c in guard.changes_on_server()]), True)
+        self.log(40, 'model_updated', 1, '/api/v3/x/', ('token', 1, 'x'))
+        self.assertEqual(self.texts(), [], 'a key is a line on Monday')
+
+    def test_the_name_is_that_of_the_business_system(self):
+        self.users[0].name = 'Priya'               # the one who is watched takes a colleague's name
+        self.flow()
+        self.assertEqual(self.texts(), [self.HOW % 'Ravi'])
+
+    def test_a_changed_sign_in_name_blames_nobody_either(self):
+        self.users[1].username, self.users[1].email = 'other@x', 'other@x'
+        self.users[0].username = 'priya@x'
+        self.flow()
+        self.assertIn(self.HOW % 'Ravi', self.texts())
+
+    def account(self, pk, **values):
+        self.users.append(User(**dict(vars(copy.deepcopy(self.users[0])), pk=pk, uuid='%08d-0000-4000-8000-000000000000' % pk, attributes={}, groups=[], **values)))
+
+    def test_a_new_account_with_somebodys_name_or_address_is_not_them(self):
+        self.users[1].username = 'priya'           # Priya signs in with another name than her address
+        with self.on_server():
+            self.job()
+            guard.decide_on_server(json.dumps([c['id'] for c in guard.changes_on_server()]), True)
+        self.account(60, username='priya@x', email='', name='Priya')
+        self.flow(1, by=60)
+        self.assertIn(self.HOW % 'Somebody', self.texts())
+        self.flow(2, by=60, name='second')         # it has been accepted meanwhile
+        self.job()
+        self.assertNotIn('Priya', [e['by'] for e in guard.read()['entries'].values()])
+
+    def test_without_an_account_here_the_sign_in_name(self):
+        self.account(60, username='night-shift', email='', name='Priya')
+        self.flow(by=60)
+        self.assertEqual(self.texts(), [self.HOW % 'night-shift'])
+
+    def test_a_name_changed_in_the_business_system_blames_nobody(self):
+        self.named('ravi@x', 'Priya')
+        self.flow()
+        self.assertEqual(self.texts(), [self.HOW % 'Ravi'], 'the name of the day it was approved')
+        self.assertEqual(self.job()['open'], 1, 'of somebody who is no administrator it is nothing to decide')
+
+    def test_a_changed_name_of_an_administrator_in_the_business_system(self):
+        said = "Somebody changed MD's account in the sign-in service. Did you know about this?"
+        self.named('md@x', 'Anita')
+        self.changed(1, 3, by=1)
+        self.users[2].name = 'Anita'               # both names at once, by one act that the log has and one that it has not
+        self.assertEqual(sorted(self.texts()), ["Ravi changed MD's account in the sign-in service. Did you know about this?", said])
+        self.assertEqual(self.texts(), [])
+        self.flow(by=3)
+        self.assertEqual(self.texts(), [self.HOW % 'MD'])
+        with self.on_server():
+            found = [c for c in guard.changes_on_server() if c['kind'] == 'account']
+            self.assertEqual([(c['name'], c['before'], c['after']) for c in found], [('MD', 'MD', 'Anita')] * 2)
+            self.assertEqual(guard.decide_on_server(json.dumps([c['id'] for c in found]), False)['stays'], [c['id'] for c in found])
+            guard.decide_on_server(json.dumps([c['id'] for c in found]), True)
+            self.assertEqual([c['kind'] for c in guard.changes_on_server()], ['setup'])
+        self.flow(3, by=3, name='second')
+        self.assertEqual(self.texts(), [self.HOW % 'Anita'], 'the owner agreed to the name')
+
+    def test_an_account_made_for_an_administrator_later(self):
+        self.account(60, username='night-shift', email='night@x', name='Night')
+        self.users[-1].groups.append(signin_service.ADMIN_GROUP)
+        self.job()
+        with self.on_server():
+            guard.decide_on_server(json.dumps([c['id'] for c in guard.changes_on_server()]), True)
+        self.job()
+        self.world.commit()
+        self.world.committed['User']['night@x'] = dict(self.world.committed['User']['ravi@x'], full_name='Meena', email='night@x')
+        self.staff('night@x', 'Meena')
+        self.world.rollback()
+        self.assertEqual(self.texts(), ["Somebody changed night-shift's account in the sign-in service. Did you know about this?"])
+
+    def test_two_accounts_with_one_name_are_told_apart(self):
+        self.world.commit()
+        self.world.committed['User']['new@x'] = dict(self.world.committed['User']['ravi@x'], full_name='Priya', email='new@x')
+        self.staff('new@x', 'Priya')
+        self.world.rollback()
+        self.account(60, username='new@x', email='new@x', name='x')
+        self.flow(by=60)
+        self.assertEqual(self.texts(), [self.HOW % 'new@x'])
+        self.flow(3, by=60, name='second')
+        self.assertEqual(self.texts(), [self.HOW % 'new@x'])
+
+    def test_two_equal_names_at_the_first_look(self):
+        with self.on_server():
+            guard.stop()
+        self.named('ravi@x', ' priya')                # the same name for whoever reads it
+        self.start()
+        self.flow()
+        self.flow(2, by=2, name='second')
+        self.assertEqual(sorted(self.texts()), [self.HOW % 'priya@x', self.HOW % 'ravi@x'], 'neither is called by it')
+
+    def test_the_owners_yes_to_a_name_that_a_colleague_has(self):
+        self.named('md@x', 'Ravi')
+        self.job()
+        with self.on_server():
+            found = guard.changes_on_server()
+            self.assertEqual([(c['before'], c['after'], c['others']) for c in found], [('MD', 'Ravi', ['Ravi'])])
+            guard.decide_on_server(json.dumps([found[0]['id']]), True)
+        self.assertEqual(self.job()['open'], 0)
+        self.flow(by=3)
+        self.flow(2, by=1, name='second')
+        self.assertEqual(sorted(self.texts()), [self.HOW % 'md@x', self.HOW % 'ravi@x'])
+
+    def test_one_odd_account_does_not_close_the_owners_list(self):
+        self.users[0].groups.append(signin_service.ADMIN_GROUP)
+        with self.on_server():
+            guard.decide_on_server(json.dumps([c['id'] for c in guard.changes_on_server()]), True)
+        self.named('md@x', 'Anita')
+        self.named('ravi@x', 'Meena')
+        name = guard.ownership.full_name
+
+        def odd(user):
+            if user == 'ravi@x':
+                raise ValueError('odd')
+            return name(user)
+        with mock.patch.object(guard.ownership, 'full_name', odd), self.on_server():
+            self.assertEqual([(c['name'], c['after']) for c in guard.changes_on_server()], [('MD', 'Anita')])
+
+    def test_a_name_belongs_to_one_person_or_to_nobody(self):
+        """Full name, sign-in name and address of somebody we know, each taken as full name, sign-in name and address of a new account."""
+        with self.on_server():
+            guard.stop()
+        self.users[1].username, self.users[1].email = 'pk', 'priya@x'
+        self.named('priya@x', 'Priya Kumari')
+        self.start()
+        told, pk = {}, 100
+        for whose, text in (('full', ' priya KUMARI'), ('login', 'PK'), ('address', 'Priya@x')):
+            for taken_as in ('full', 'login', 'address'):
+                with self.subTest(whose=whose, taken_as=taken_as):
+                    pk += 1
+                    mine = f'new{pk}'
+                    self.world.commit()
+                    if taken_as == 'full':
+                        self.world.committed['User'][mine + '@x'] = dict(self.world.committed['User']['ravi@x'], full_name=text, email=mine + '@x')
+                        self.staff(mine + '@x', text)
+                    self.world.rollback()
+                    self.account(pk, username=text if taken_as == 'login' else mine, email=text if taken_as == 'address' else mine + '@x', name='x')
+                    uuid = self.users[-1].uuid
+                    self.users[-1].groups.append(signin_service.ADMIN_GROUP)
+                    label = 'Somebody' if taken_as == 'login' else mine
+                    self.flow(pk, by=pk, name=mine)
+                    said = self.texts()
+                    self.assertIn(self.HOW % label, said)
+                    self.assertIn(f'{label} is now in: administrator. Do you agree?', said)
+                    self.job()
+                    with self.on_server():
+                        rows = [c for c in guard.changes_on_server() if c['person'] == uuid and c['kind'] != 'groups']
+                        self.assertEqual({c['name'] for c in rows}, set() if (whose, taken_as) == ('full', 'full') else {label})
+                        self.assertTrue(all(c['others'] for c in rows), rows)
+                        guard.decide_on_server(json.dumps([c['id'] for c in guard.changes_on_server()]), True)
+                    self.assertEqual(self.job()['open'], 0, 'the yes is kept')
+                    self.flow(pk, by=pk, name=mine + ' again')
+                    self.assertEqual(self.texts(), [self.HOW % label], 'and changes nothing about the name')
+                    # Without the new account everything is as before.
+                    self.users.pop()
+                    state = guard.read()
+                    for part in ('people', 'names'):
+                        state[part].pop(uuid, None)
+                    state['entries'] = {}
+                    guard._keep(state)
+                    self.world.commit()
+                    self.world.committed['User'].pop(mine + '@x', None)
+                    self.world.rollback()
+
+    def test_somebody_whose_every_name_was_taken_is_somebody_too_and_the_owner_sees_who_took_them(self):
+        self.account(60, username='Ravi', email='x@x', name='x')
+        self.account(61, username='other', email='ravi@x', name='x')
+        self.flow(by=1)
+        self.assertIn(self.HOW % 'Ravi', self.texts(), 'nobody takes a name before the owner agreed')
+        with self.on_server():
+            found = [c for c in guard.changes_on_server() if c['kind'] != 'setup']
+            self.assertEqual(sorted((c['kind'], c['after'], c['others']) for c in found), [('email', 'ravi@x', ['Ravi']), ('username', 'Ravi', ['Ravi'])])
+            guard.decide_on_server(json.dumps([c['id'] for c in found]), True)
+        self.flow(2, by=1, name='second')
+        self.assertEqual(self.texts(), [self.HOW % 'Somebody'], 'now three accounts share two names')
+
+    def test_no_live_name_for_an_unknown_actor(self):
+        self.log(1, 'model_updated', 999, '/api/v3/flows/instances/x/', ('flow', 'x', 'x'))
+        self.events[-1]['user']['username'] = 'Priya'      # made and deleted between two looks
+        self.assertEqual(self.texts(), [self.HOW % 'Somebody'])
+
+    def test_a_state_from_before_learns_the_names(self):
+        state = guard.read()
+        del state['names']
+        guard._keep(state)
+        self.assertEqual((self.job()['open'], {n['name'] for n in guard.read()['names'].values()} >= {'Ravi', 'Priya', 'MD'}), (0, True))
+
+    def test_what_decides_who_may_sign_in_where_is_told_at_once(self):
+        for n, kind in enumerate(('blueprintinstance', 'oauth2provider', 'samlprovider', 'certificatekeypair')):
+            with self.subTest(kind):
+                self.log(n + 1, 'model_updated', 1, '/api/v3/x/', (kind, n, 'x'))
+                self.assertEqual(self.texts(), [self.HOW % 'Ravi'])
+                with self.on_server():
+                    guard.decide_on_server(json.dumps([c['id'] for c in guard.changes_on_server()]), True)
+        for n, kind in enumerate(('proxyprovider', 'ldapprovider', 'application', 'webauthndevice', 'invitation', 'token')):
+            self.log(n + 10, 'model_updated', 1, '/api/v3/x/', (kind, n, 'x'))
+            self.assertEqual(self.texts(), [], kind)
+
+    def test_the_log_has_every_name_that_the_list_leaves_out(self):
+        for n in range(guard.KEPT + 3):
+            self.flow(1, name=f'flow {n}')
+        with mock.patch.object(fake, 'log_error', create=True) as logged:
+            self.job()
+        said = [c.kwargs['message'] for c in logged.call_args_list if 'more changes than the list holds' in c.kwargs['title']]
+        self.assertEqual(len(said), 1)
+        listed = {e['name'].removeprefix('sign-in flow ') for e in guard.read()['entries'].values()}
+        for n in range(guard.KEPT + 3):
+            self.assertTrue(f'flow {n}' in listed or f'Ravi: sign-in flow flow {n}' in said[0].split('\n'), n)
+
+    def test_whom_it_is_about_is_named_the_same_way(self):
+        self.users[0].name = 'Priya'
+        self.users[0].groups.append(signin_service.ADMIN_GROUP)
+        self.assertIn('Ravi is now in: administrator. Do you agree?', self.texts())
+
+    def test_a_changed_display_name_of_an_administrator(self):
+        said = "%s changed MD's account in the sign-in service. Did you know about this?"
+        self.users[2].name = 'Priya'
+        self.changed(1, 3, by=1)
+        self.assertEqual(self.texts(), [said % 'Ravi'])
+        self.assertEqual(self.texts(), [])
+        with self.on_server():
+            found = guard.changes_on_server()
+            self.assertEqual([(c['kind'], c['name'], c['before'], c['after']) for c in found], [('account', 'MD', 'MD', 'Priya')])
+            guard.decide_on_server(json.dumps([found[0]['id']]), True)
+        self.assertEqual(self.job()['open'], 0)
+        self.users[2].name = 'Anita'               # without an event
+        self.assertEqual(self.texts(), [said % 'Somebody'])
+        self.users[1].name = 'Priya K'
+        self.job()
+        self.assertEqual(self.job()['open'], 1, 'of anybody else it is nothing')
 
 
 class TheEventLog(Site):

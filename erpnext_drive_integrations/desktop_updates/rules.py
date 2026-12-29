@@ -10,6 +10,7 @@ import base64
 import datetime
 import hashlib
 import json
+import math
 import re
 
 from erpnext_drive_integrations.custom_hr import presence_rules
@@ -242,18 +243,84 @@ def page_of(body):
         return None
 
 
+# As the PCs' reader takes a time (RFC 3339) and as the phone app writes it, 2027-01-10T17:30:00+05:30. Python alone would also take a space for the T, or +0530.
+SIGNED_AT = re.compile(r'[0-9]{4}-[0-9]{2}-[0-9]{2}T(?:[01][0-9]|2[0-3]):[0-5][0-9]:[0-5][0-9](?:\.[0-9]{1,9})?(?:Z|[+-](?:[01][0-9]|2[0-3]):[0-5][0-9])')
+SERIAL_AHEAD_HOURS = 24     # the reader's `serialAhead`
+
+
+def _times(signed):
+    """(the phone's own clock, the same corrected by what it was told of the server's), in UTC."""
+    document = json.loads(presence_rules.signed_document(signed)[0])
+    at = datetime.datetime.fromisoformat(document['signed_at'].replace('Z', '+00:00')).astimezone(datetime.timezone.utc)
+    return at, at + datetime.timedelta(seconds=document.get('clock_offset_s') or 0)
+
+
+def serial_ahead(serial, signed):
+    """Whether the PCs would call this list invalid for good: its serial, the seconds of the server's clock, lies more than a day after the
+    time in the signature (the reader's `inTime`). For `check`ed documents only."""
+    return int(serial) > math.floor((_times(signed)[1] + datetime.timedelta(hours=SERIAL_AHEAD_HOURS)).timestamp())
+
+
 def moments(signed):
     """(the earlier, the later) of the two times a signed document may mean: the phone's own clock, and the same corrected by what
     the phone was told of the server's. For `check`ed documents only."""
-    document = json.loads(presence_rules.signed_document(signed)[0])
-    at = datetime.datetime.fromisoformat(document['signed_at'].replace('Z', '+00:00')).astimezone(datetime.timezone.utc)
-    other = at + datetime.timedelta(seconds=document.get('clock_offset_s') or 0)
+    at, other = _times(signed)
     return min(at, other), max(at, other)
 
 
 def counts_from(*signed):
     """When the owner's new phone counts: after RECOVERY_HOURS from the later signature. The PCs work it out alike."""
     return max(moments(each)[1] for each in signed) + datetime.timedelta(hours=RECOVERY_HOURS)
+
+
+def _near(data, signed, now):
+    """Whether the PCs take the time of this signature at all (the reader's `inTime`): not more than a day ahead of now, nor behind the serial."""
+    return _times(signed)[1] <= now + datetime.timedelta(hours=SERIAL_AHEAD_HOURS) and not serial_ahead(data['serial'], signed)
+
+
+def chain_moment(chain, now, first=None):
+    """(since when the owner's phone at the end of the chain counts, whether a step was signed too early), as the PCs' `follow` judges.
+    chain: [(list, approval, second approval or None, stop or None)], oldest first; first: the list before them. The moment begins with
+    an owner's new phone that the two put in, and stays while the same phone is the owner's; None: it always counted, or the step names a
+    time that no PC takes now. now: None while a signature is taken in, so that a step dated ahead counts already, not only on its day."""
+    since, owner, early, last = None, first and first[OWNER], False, 0
+    lists = {digest(written(first)): first} if first else {}
+    for data, said, second, stop in chain:
+        if data['serial'] <= last:
+            continue        # a reader takes the first link with a list, and nothing older after it
+        last, before = data['serial'], lists.get(data.get('prev'))
+        lists[digest(written(data))] = data
+        # Over a list that the owner's phone had brought the two change nothing.
+        if second and (not before or before[OWNER] != data[OWNER] and all(before.get(each) == data.get(each) for each in (ADMIN, HELPER))):
+            counts = counts_from(said['signed'], second['signed'])
+            early |= bool(since) and counts - datetime.timedelta(hours=RECOVERY_HOURS) < since
+            if not stop:
+                near = now is None or all(_near(data, each['signed'], now) for each in (said, second))
+                since, owner = counts if near else None, data[OWNER]
+            continue
+        early |= not second and bool(since) and moments(said['signed'])[1] < since
+        if data[OWNER] != owner:
+            since, owner = None, data[OWNER]
+    return since, early
+
+
+BODY_MAX = 32 << 10     # the reader's `bodyMax`
+
+
+def _flat(raw):
+    """One JSON object as the PCs' reader takes it (its `flat`): no name twice, no object or list inside, nothing behind it, and no NaN."""
+    def none(word):
+        raise ValueError(word)
+    data = json.loads(raw.decode('utf-8'), object_pairs_hook=_once, parse_constant=none)
+    if not isinstance(data, dict) or raw[-1:] != b'}' or any(isinstance(value, (dict, list)) for value in data.values()):
+        raise ValueError('not one plain object')
+    return data
+
+
+def _plain_base64(text):
+    """Whether this is the one spelling of its bytes: Python skips a strange sign, the reader refuses it."""
+    return base64.urlsafe_b64encode(presence_rules.b64(text)).decode().rstrip('=') == text.rstrip('=')
+
 
 def check(signed, signature, body, keys, key, shown):
     """The key (its SPKI) of the trusted phone that approved exactly this text with this very request, or a refusal. The
@@ -267,17 +334,20 @@ def check(signed, signature, body, keys, key, shown):
     if by is None:
         raise RuleError('This phone does not count for updates.', 'phone_not_trusted')
     try:
-        document = json.loads(raw.decode('utf-8'), object_pairs_hook=_once)
-        sent = json.loads(body.decode('utf-8'), object_pairs_hook=_once)
-        at = datetime.datetime.fromisoformat(document['signed_at'].replace('Z', '+00:00'))
-        good = (document['method'] == CALL and document['body_sha256'] == digest(body) and sent['page'] == PAGE
-                and sent['key'] == key and sent['value'] == shown and sent['computer_request']
-                and sent['request_id'] and sent['request_id'] == document['request_id'] and at.tzinfo is not None
-                and type(document.get('clock_offset_s') or 0) in (int, float) and abs(document.get('clock_offset_s') or 0) <= 86400
+        document, sent = _flat(raw), _flat(body)
+        offset = document.get('clock_offset_s')
+        if not SIGNED_AT.fullmatch(document['signed_at']):
+            raise ValueError
+        datetime.datetime.fromisoformat(document['signed_at'].replace('Z', '+00:00'))     # a day there is
+        good = (len(body) <= BODY_MAX and _plain_base64(signed) and _plain_base64(signature) and document['method'] == CALL and document['body_sha256'] == digest(body) and sent['page'] == PAGE
+                and sent['key'] == key and sent['value'] == shown
+                and all(isinstance(sent[each], str) and sent[each] for each in ('computer_request', 'request_id'))
+                and sent['request_id'] == document['request_id']
+                and (offset is None or type(offset) in (int, float) and abs(offset) <= 86400)
                 # a sign-in name, or the mark of this very phone
                 and document['user'] and isinstance(document['user'], str)
                 and (not MARK.fullmatch(document['user']) or document['user'] == key_mark({'spki': by})))
-    except (ValueError, KeyError, TypeError, AttributeError):
+    except (ValueError, KeyError, TypeError, AttributeError, RecursionError):
         good = False
     if not good:
         raise RuleError('The phone approved something else.', 'approval_other')

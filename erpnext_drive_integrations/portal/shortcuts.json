@@ -1,0 +1,41 @@
+{"apps": [
+ {"name": "Desk", "keys": [
+  {"keys": ["Ctrl + `"], "does": "Switch between apps", "on": ["windows", "thin"], "code": ["app-next", "Backquote"]},
+  {"keys": ["Ctrl + Tab"], "does": "Switch between tabs", "on": ["windows", "thin"], "code": ["tab-next", "Tab"]},
+  {"keys": ["Shift with either"], "does": "Switch backwards", "on": ["windows", "thin"], "code": ["app-previous", "tab-previous"]},
+  {"keys": ["Arrows, then Enter (Ctrl held)"], "does": "Choose in the box and open", "on": ["windows", "thin"], "code": ["ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown", "Enter", "Control"]},
+  {"keys": ["Alt + Space"], "does": "Open the command box", "on": ["windows", "thin"], "code": ["commands", "Space", " "]},
+  {"keys": ["Alt + `"], "does": "Go to the home page", "on": ["windows", "thin"], "code": ["home", "Backquote"]},
+  {"keys": ["Esc"], "does": "Close a menu or box", "on": ["windows", "thin", "browser"], "code": ["Escape"]},
+  {"keys": ["Esc twice"], "does": "Minimise", "on": ["windows"], "code": ["escaped"], "needs": "put-away"}]},
+ {"name": "Apps and Browser", "keys": [
+  {"keys": ["Ctrl + F"], "does": "Find on the page", "on": ["windows"], "code": ["F"]},
+  {"keys": ["Ctrl + P"], "does": "Print", "on": ["windows"], "code": ["P"]},
+  {"keys": ["Ctrl + plus", "Ctrl + minus"], "does": "Make the page larger or smaller", "on": ["windows"], "code": ["+", "=", "-", "_"]},
+  {"keys": ["Ctrl + 0"], "does": "Go back to the usual size", "on": ["windows"], "code": ["0"]}]},
+ {"name": "Spreadsheets", "keys": [
+  {"keys": ["Alt + ;"], "does": "Select only the visible cells", "on": ["windows", "thin", "browser"], "code": ["Semicolon", ";"]},
+  {"keys": ["Ctrl + D"], "does": "Fill down, in a filtered sheet only the visible rows", "on": ["windows", "thin", "browser"], "code": ["KeyD", "D", "d"]},
+  {"keys": ["Alt + Page Up", "Alt + Page Down"], "does": "Go to the previous or next sheet", "on": ["windows", "thin", "browser"], "code": ["PageUp", "PageDown"]},
+  {"keys": ["Alt + Down"], "does": "Open the list of a cell or filter", "on": ["windows", "thin", "browser"], "code": ["ArrowDown"]}]},
+ {"name": "Calculator", "keys": [
+  {"keys": ["Enter"], "does": "Show the result", "on": ["thin"], "code": ["Enter", "="]},
+  {"keys": ["Backspace"], "does": "Delete the last digit", "on": ["thin"], "code": ["Backspace"]},
+  {"keys": ["Delete"], "does": "Delete the number", "on": ["thin"], "code": ["Delete"]},
+  {"keys": ["Esc"], "does": "Clear everything", "on": ["thin"], "code": ["Escape"]},
+  {"keys": ["Ctrl + C"], "does": "Copy the result", "on": ["thin"], "code": ["c", "C"]}]},
+ {"name": "Admin pages", "keys": [
+  {"keys": ["/"], "does": "Go to the search field", "on": ["windows", "thin", "browser"], "code": ["/"]}]}
+],
+"unlisted": [
+ {"code": ["F5", "BrowserRefresh", "F4", "R", "r", "KeyR", "N", "n"], "in": ["desk", "windows", "thin"], "why": "They do nothing on purpose: no page loads again and the window never closes by a key."},
+ {"code": ["Home"], "in": ["desk", "windows", "thin"], "why": "With Alt the key before 28 December 2026, still works. In an open menu: its first line."},
+ {"code": ["End"], "in": ["desk"], "why": "Moves inside an open menu, as Home does."},
+ {"code": [".", ",", "*", "%", "x", "X", "/", "+", "-"], "in": ["desk"], "why": "Typed into the calculator like the digits."},
+ {"code": ["ArrowUp", "ArrowDown", "Escape"], "in": ["admin"], "why": "Move in the list, and back out of a page or the search field."},
+ {"code": ["KeyS"], "in": ["thin"], "why": "Ctrl + S, Ctrl + Shift + S: Save page refused while downloads are off."},
+ {"code": ["Enter", " "], "in": ["thin"], "why": "Enter in the refused page's address field; Enter and Space on the lock's button."},
+ {"code": ["ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown", "Enter", "Escape"], "in": ["thin"], "why": "In the Browser's open tabs popup."},
+ {"code": ["L", "l", "W", "w", "Q", "q", "F4"], "in": ["thin"], "why": "While locked, nothing: Win + L, Ctrl + W, Ctrl + Shift + W, Ctrl + F4, Ctrl + Q, Ctrl + Shift + Q, Alt + F4."},
+ {"code": ["Shift", "Alt", "Meta"], "in": ["windows"], "why": "Held together with another key; alone they do nothing."}
+]}

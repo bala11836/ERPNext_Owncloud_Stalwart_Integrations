@@ -18,17 +18,24 @@
   (`admin_not_confirmed`) while the owner is alerted (`check`, hourly).
 """
 import contextlib
+import datetime
+import re
 
 import frappe
 
 from erpnext_drive_integrations.custom_hr import owner_rules as rules
-from erpnext_drive_integrations.custom_hr import ownership, personal_insights, personal_roles, personal_rules
+from erpnext_drive_integrations.custom_hr import ownership, personal_doors, personal_insights, personal_roles, personal_rules
 
 ADMIN_ROLE = rules.ADMIN_ROLE
 BUILT_IN = ('Administrator', 'Guest')
 BUILT_IN_TOLD = 'built_in_account_told'
 AUTHORITY_LOCAL = 'p398_authority'
 WIZARD_LOCAL = 'p398_wizard'
+_BOOKS = frozenset({'Accounts User', 'Accounts Manager'})
+# The rows ERPNext and Frappe HR write themselves for the first company of a country (their `regional/*/setup.py`), role by role.
+COUNTRY_REPORTS = {'Income Tax Deductions': {'HR User', 'HR Manager', 'Employee'}, 'UAE VAT 201': _BOOKS | {'Auditor'},
+                   'VAT Audit Report': _BOOKS | {'Auditor'}, 'Electronic Invoice Register': _BOOKS}
+ITALY = {'bank_account_no': 'bank_account.bank_account_no', 'bank_account_iban': 'bank_account.iban'}
 refuse = ownership.refuse
 
 
@@ -103,6 +110,7 @@ def _set_role(user, give):
     else:
         doc.set('roles', [row for row in doc.get('roles') or [] if row.role != ADMIN_ROLE])
     personal_roles.owner_role(doc, give)
+    ownership.sessions_end(user)
     with _authority():
         admin_phone._save_account(doc)
     if (ADMIN_ROLE in {row.role for row in doc.get('roles') or []}) != give:
@@ -221,6 +229,7 @@ def owner_changes(user, goes):
     with ownership.change() as state:
         if goes and rules.among(user, state['admins']):
             handed = _hand_to_owner(state, user)
+        ownership.sessions_end(user)
         with _authority():
             yield
         owners = [state['owner']['user']] if state['owner'] else ownership.users()
@@ -256,8 +265,10 @@ def pause(user, reason):
         person = _admin_named(user, state)
         if rules.one_account(person, actor):
             refuse('own_request', frappe.ValidationError)
-        if rules.among(person, state['paused']):
+        before = next((u for u in state['paused'] if rules.one_account(u, person)), None)
+        if before and not state['paused'][before].get('lifted'):
             refuse('already_paused', frappe.ValidationError)
+        state['paused'].pop(before, None)   # a lift that waits ends here; should it still unlock the key, `finish_lifts` locks it
         state['paused'][person] = {'by': actor, 'at': ownership.now().isoformat(), 'reason': reason}
     told = ownership.tell(ownership.users(), 'notice_admin_paused', name=ownership.full_name(person), by=ownership.full_name(actor))
     steps = {'face_phones': admin_tools._step(lambda: admin_tools._revoke_phones(person, reason)),
@@ -286,23 +297,151 @@ def _end_api_key(user):
 
 
 def lift(user):
-    """Only the owner lifts a pause. The phone key works again; the person signs in anew."""
-    from erpnext_drive_integrations.custom_hr import presence, signin_service
+    """Only the owner lifts a pause. The phone key works again; the person signs in anew. The owner's decision is stored first; the pause itself
+    goes only when the key is unlocked (`_unlock`), so at no moment does the account do anything while its key is still locked or the other way round."""
+    from erpnext_drive_integrations.custom_hr import request_log
     actor = ownership.signed_owner()
     with ownership.change() as state:
         person = next((u for u in state['paused'] if rules.one_account(u, str(user or '').strip())), None)
         if not person:
             refuse('not_paused', frappe.ValidationError)
-        by = state['paused'].pop(person)['by']
+        state['paused'][person]['lifted'] = {'by': actor, 'at': ownership.now().isoformat()}
+    request_log.after_stored(lambda: _unlock(person))
+    return {'code': 'done', 'user': person}
+
+
+def _unlock(person):
+    """The second half of a lift. When it fails, the owner's decision stays stored and `finish_lifts` goes on until it is known that the key is
+    unlocked and the pause is gone. Locking the key again instead would need the same sign-in service that has just failed, and the key could
+    then work for as long as it is away while the ERP says paused."""
+    if not ((ownership.current() or {}).get('paused') or {}).get(person, {}).get('lifted'):
+        return   # done meanwhile (`finish_lifts`)
+    _open_key(person)
+    with ownership.change() as state:
+        pause = state['paused'].get(person)
+        lifted = pause and pause.get('lifted')
+        if lifted:
+            del state['paused'][person]
+    if not lifted:
+        if pause:   # somebody else finished it, and the person was paused anew in between
+            _lock_again(person)
+        return
+    ownership.record(f'the pause of {person} was lifted')
+    ownership.tell([u for u in (person, pause['by']) if not rules.one_account(u, lifted['by'])], 'notice_admin_lifted',
+                   name=ownership.full_name(person))
+
+
+def _held(person):
+    """Whether the key stays locked without the pause: for an incident, or for an administrator's block from before the person was one."""
+    from erpnext_drive_integrations.custom_hr import presence
+    incident, mark = presence.held_by_incident(person), presence.held_by_mark(person)
+    return incident or mark
+
+
+def _open_key(person):
+    """The key of a person who is not paused any more. While HR's suspension for an incident stands, it stays locked, and HR's own lift opens it; so with
+    the mark of a block (`Key Mark`), which an administrator ends.
+    HR may suspend while the key is being unlocked, so that is asked once more after it. Refused while it is not known how the key stands.
+    It ends with a commit, so the lock on the record is the first thing the next transaction does."""
+    from erpnext_drive_integrations.custom_hr import presence, signin_service
+    frappe.db.commit()
+    held = _held(person)
+    frappe.db.commit()   # nothing is locked while the sign-in service is asked
+    problem = None
+    if not held:
         try:
             signin_service.lift_suspension(person, 'administrator pause lifted by the owner')
         except signin_service.Unavailable as error:
-            presence.refuse(f'The sign-in service could not be used: {error}', 'signin_service_error',
-                            frappe.ValidationError)
-    ownership.record(f'the pause of {person} was lifted')
-    ownership.tell([u for u in (person, by) if not rules.one_account(u, actor)], 'notice_admin_lifted',
-                   name=ownership.full_name(person))
-    return {'code': 'done', 'user': person}
+            problem = None if _known_unlocked(person) else error
+        frappe.db.commit()   # so that the question is not asked of an old snapshot
+        held = _held(person)
+        frappe.db.commit()
+    if held:
+        problem = None if _surely_locked(person, 'an incident or a block stands') else 'the key is not known to be locked'
+        frappe.db.commit()
+    if problem:
+        presence.refuse(f'The sign-in service could not be used: {problem}', 'signin_service_error', frappe.ValidationError)
+
+
+def _known_unlocked(person):
+    """The answer to the unlocking may be lost, or the key was not locked at all: what the sign-in service records counts.
+    A person without an account there has no key."""
+    from erpnext_drive_integrations.custom_hr import signin_service
+    try:
+        return not signin_service.suspension(person)
+    except signin_service.NoAccount:
+        return True
+    except signin_service.Unavailable:
+        return False
+
+
+def _surely_locked(person, reason):
+    """The key is locked at the sign-in service, or is locked now. A person without an account there has no key; that counts only while the
+    service shows us somebody else, because it answers in the same way when our account may see nobody."""
+    from erpnext_drive_integrations.custom_hr import admin_tools, signin_service
+    try:
+        if signin_service.suspension(person):
+            return True
+    except signin_service.NoAccount:
+        return _sees_somebody(person)
+    except signin_service.Unavailable:
+        return False
+    return admin_tools._suspend_key(person, reason)['outcome'] != admin_tools.FAILED
+
+
+def _sees_somebody(but):
+    """Whether the sign-in service shows us the account of an owner or an administrator other than this person."""
+    from erpnext_drive_integrations.custom_hr import signin_service
+    for each in sorted({*ownership.users(), *((ownership.current() or {}).get('admins') or [])}):
+        if rules.one_account(each, but):
+            continue
+        try:
+            signin_service.person_pk(each)
+            return True
+        except (signin_service.NoAccount, signin_service.NotKnown):
+            continue
+        except signin_service.Unavailable:      # no answer: the next one would wait as long
+            return False
+    return False
+
+
+def _lock_again(person):
+    """The key of a person whose pause stands is locked, whatever happened to it: the locking failed when they were paused, or a lift that was
+    under way unlocked it after a new pause. When the pause went meanwhile, the key does not stay locked for it."""
+    def now():
+        frappe.db.commit()
+        ownership.forget()
+        return ((ownership.current() or {}).get('paused') or {}).get(person)
+    from erpnext_drive_integrations.custom_hr import signin_service
+    pause = now()
+    if not pause or pause.get('lifted'):
+        return
+    locked = _surely_locked(person, pause['reason'])
+    pause = now()
+    if not pause:
+        _open_key(person)
+    elif pause.get('lifted'):
+        _unlock(person)
+    elif not locked:
+        signin_service.log_hourly(person, 'The key of a paused administrator is not known to be locked')
+
+
+def finish_lifts():
+    """Every five minutes, for each pause: a lift that was stored, but whose key is not known to be unlocked yet, is finished (a restart, a sign-in
+    service that is away); the key of a pause that stands is locked where it is not."""
+    from erpnext_drive_integrations.custom_hr import signin_service
+    for person, pause in list(((ownership.readable() or {}).get('paused') or {}).items()):
+        lifted = pause.get('lifted')
+        if lifted and ownership.now() - ownership.when(lifted['at']) < datetime.timedelta(minutes=5):
+            continue   # its call may still be under way
+        try:
+            (_unlock if lifted else _lock_again)(person)
+            frappe.db.commit()
+        except Exception as error:  # noqa: BLE001 - tried again in five minutes
+            frappe.db.rollback()
+            signin_service.log_hourly(person, 'The lift of a pause could not be finished', type(error).__name__)
+            frappe.db.commit()
+        ownership.forget()
 
 
 def people():
@@ -323,7 +462,8 @@ def people():
                       'paused_reason': stopped and stopped['reason'],
                       'may_remove': owner and each in state['admins'] and not rules.one_account(each, user),
                       'may_lift': owner and bool(stopped),
-                      'may_pause': not rules.among(each, owners) and not rules.one_account(each, user) and not stopped
+                      'may_pause': not rules.among(each, owners) and not rules.one_account(each, user)
+                      and (not stopped or bool(stopped.get('lifted')))
                       and each in state['admins'] and is_admin(user, state)})
     return {'items': items, 'count': len(items), 'may_add': owner, 'may_leave': is_admin(user, state)}
 
@@ -332,14 +472,17 @@ def people():
 
 def check_request():
     """After Frappe signed the caller in (auth_hooks), whatever they came with: a paused administrator does nothing, and
-    neither does an account that holds the administrator's role without being in the sealed record."""
+    neither does an account that holds the administrator's role without being in the sealed record. First of all the door for
+    people from outside (P409): it refuses them everything but their few calls, and passes everybody else. A fault in it stops only them (door.py)."""
+    from erpnext_drive_integrations.outside_access import door
+    door.request()
     user = frappe.session.user
     if rules.one_account(user, 'Administrator'):
         header = bool(str(frappe.get_request_header('Authorization', '') or ''))
         return refuse_built_in('a key or a token' if header else 'an open session')
     if user in (None, '', *BUILT_IN):
         return
-    state = ownership.read()
+    state = ownership.at_the_start()
     if state is None:
         return
     if state is ownership.UNREADABLE:   # who is paused is not known: nobody with the role goes on (the server repairs)
@@ -349,6 +492,9 @@ def check_request():
     if rules.among(user, state['paused']):
         refuse('admin_paused', frappe.AuthenticationError)
     if not rules.among(user, state['admins']) and ADMIN_ROLE in set(frappe.get_roles(user)):
+        if not frappe.get_all('Has Role', filters={'parent': user, 'parenttype': 'User', 'role': ADMIN_ROLE}, pluck='parent'):
+            ownership.right_cache(user, {ADMIN_ROLE})   # taken off, and a request from before that put it back into the cache
+            return
         ownership.tampering('an account holds the administrator role without the owner')
         refuse('admin_not_confirmed')
 
@@ -398,6 +544,10 @@ def refuse_login(login_manager):
     """on_login: a signed-in person never takes on another account (Frappe's "Impersonate" and `login_as`); and nobody
     signs in as a paused person. The one exception is the setup wizard of a new site, whose last step signs in as the administrator it just made (`_made_by_wizard`)."""
     target, user = ownership.stored(login_manager.user), frappe.session.user
+    if user == 'Administrator' and getattr(frappe.local, 'session_obj', None) is None:
+        # Nobody is signed in: with an empty cache `frappe.init` connects as Administrator (`get_installed_apps`), and a sign-in is the
+        # one request that begins no session of its own first. Impersonation and `login_as` come from a request that has one.
+        user = 'Guest'
     if target == 'Guest' or getattr(frappe.local, 'request', None) is None:
         return
     if rules.one_account(target, 'Administrator'):
@@ -720,7 +870,7 @@ def guard_role(doc, method=None, old=None, new=None, merge=False):
     named = {str(each).strip().casefold() for each in (doc.name, old, new) if each}
     kept = power_roles()
     if method == 'before_rename':
-        kept = kept | personal_roles.opening_roles() | personal_rules.ACCOUNTS | personal_rules.EVERYDAY | personal_roles.WITH_PEOPLE
+        kept = kept | personal_roles.opening_roles() | personal_rules.PAYING | personal_rules.EVERYDAY | personal_roles.WITH_PEOPLE
     if merge or named & {each.casefold() for each in kept if each}:
         refuse('server_only')
 
@@ -743,14 +893,15 @@ def guard_merge(doc, method=None, old=None, new=None, merge=False):
 def guard_permission(doc, method=None):
     """Custom DocPerm (the permission editors, their resets and copies): who may write accounts, roles, permissions,
     server code, sign-ins or the owner record, or open personal records or payments, is not changed from a screen."""
-    if not _may() and doc.get('parent') in rules.POWER_DOCTYPES | personal_rules.RIGHTS | personal_rules.MONEY_RIGHTS:
+    if not _may() and doc.get('parent') in rules.POWER_DOCTYPES | personal_rules.RIGHTS | personal_rules.MONEY_RIGHTS | {'Access Log'}:
         refuse('server_only')
 
 
 def guard_custom_role(doc, method=None):
     """Custom Role (the roles that may open a report): not for one over personal records or payments. The setup wizard of a new site makes
-    such rows itself for the company's country (Frappe HR's `add_custom_roles_for_reports`); only while ours runs it, in that request (`_wizard`)."""
-    if method == 'validate' and getattr(frappe.local, WIZARD_LOCAL, None) and doc.is_new():
+    such rows, and so does the first company of a country later (`COUNTRY_REPORTS`): a new row passes when it is exactly one of those."""
+    if method == 'validate' and doc.get('report') in COUNTRY_REPORTS and not doc.get('page') and doc.is_new() \
+            and COUNTRY_REPORTS[doc.get('report')] == {row.get('role') for row in doc.get('roles') or []}:
         return
     about = doc.get('ref_doctype') or doc.get('report') and frappe.db.get_value('Report', doc.get('report'), 'ref_doctype')
     if not _may() and about in personal_rules.RIGHTS | personal_rules.MONEY_RIGHTS:
@@ -763,18 +914,80 @@ def guard_property(doc, method=None):
         return
     about, field, what, value = doc.get('doc_type'), doc.get('field_name'), doc.get('property'), doc.get('value')
     if about == 'Employee' and (field in personal_rules.EMPLOYEE_LEVELS or what in ('permlevel', 'fetch_from', *personal_rules.SHOWING)) \
-            or about == 'User' and field == 'birth_date' or about in personal_rules.RIGHTS and what == 'permlevel' \
+            or field in personal_rules.HIDDEN.get(about, ()) or about in personal_rules.RIGHTS | {'Access Log'} and what == 'permlevel' \
+            or what in personal_rules.SHOWING and set(re.split(r'[\s,]+', str(value or ''))) & set(personal_rules.HIDDEN.get(about, ())) \
+            or personal_doors.names_with(about, field, what, value) \
+            or about in _WHOLE and (what == 'is_virtual' or what == 'options' and getattr(_link(about, field), 'is_virtual', 0)) \
             or what == 'fetch_from' and _fetches(about, value) or what in ('options', 'fieldtype') and _feeds(about, field, **{what: value}):
         refuse('server_only')
 
 
+def keep_level(doc, method=None):
+    """Custom Field, before_validate (Frappe asks it also while the wizard skips `validate`): Frappe HR makes PAN and the like on Employee with the
+    first company in India, so they have their level from the first moment and not only after the next migrate."""
+    if doc.get('dt') == 'Employee' and doc.get('fieldname') in personal_rules.EMPLOYEE_LEVELS:
+        doc.set('permlevel', personal_rules.EMPLOYEE_LEVELS[doc.get('fieldname')])
+    # ERPNext's fields for Italy copy the number of any bank account, also a person's, into an invoice without asking who may read
+    # it. They are made without the copying, and whoever writes the invoice types the number.
+    elif doc.get('dt') == 'Payment Schedule' and doc.get('fetch_from') and ITALY.get(doc.get('fieldname')) == doc.get('fetch_from'):
+        doc.set('fetch_from', None)
+        doc.set('read_only', 0)
+
+
 def guard_custom_field(doc, method=None):
+    """A personal field of Employee is never deleted or changed. A new one passes with its level (`keep_level`) when it shows its value
+    nowhere else; so does the second company of a country, which writes the same fields again and changes nothing."""
     if _may():
         return
     about, field = doc.get('dt'), doc.get('fieldname')
-    if about == 'Employee' and field in personal_rules.EMPLOYEE_LEVELS or method != 'on_trash' and (
-            _fetches(about, doc.get('fetch_from'), {field: doc}) or _feeds(about, field, fieldtype=doc.get('fieldtype'), options=doc.get('options'))):
+    if about == 'Employee' and field in personal_rules.EMPLOYEE_LEVELS and (
+            method == 'on_trash' or int(doc.get('permlevel') or 0) != personal_rules.EMPLOYEE_LEVELS[field]
+            or any(doc.get(each) for each in personal_rules.SHOWN) or not doc.is_new() and _field_changed(doc)) \
+            or method != 'on_trash' and (
+            doc.get('is_virtual') and about in _WHOLE
+            or any(personal_doors.names_with(about, field, what, doc.get(what)) for what in ('options', 'default'))
+            or _fetches(about, doc.get('fetch_from'), {field: doc}) or _feeds(about, field, fieldtype=doc.get('fieldtype'), options=doc.get('options'))):
         refuse('server_only')
+
+
+# Frappe computes a virtual field from its options with the whole record in hand, hidden fields too: not on a record that has any.
+_WHOLE = personal_rules.RIGHTS | {*personal_rules.HIDDEN, 'Bank Account'}
+
+
+def _field_changed(doc):
+    """Whether a stored Custom Field gets another setting. Its level is `keep_level`'s; what cannot be compared has changed."""
+    before = doc.get_doc_before_save()
+    if not before:
+        return True
+    said = lambda each, key: '' if each.get(key) in (None, 0, '0') else str(each.get(key))
+    keys = {key for each in (before, doc) for key in (each if isinstance(each, dict) else each.as_dict())}
+    return any(said(before, key) != said(doc, key) for key in keys - _NO_SETTING if not key.startswith('__'))
+
+
+_NO_SETTING = {'permlevel', 'modified', 'modified_by', 'creation', 'owner', 'idx', 'docstatus', 'doctype', 'name'}
+
+
+class CustomizeGuard:
+    """Mixed into Frappe's Customize Form (`extend_doctype_class`), which writes a changed custom field with `db_update`, past every hook. It
+    asks the same guard; standard fields go by way of Property Setter, and new and deleted ones have their hooks."""
+
+    def update_in_custom_field(self, df, i):
+        from frappe.custom.doctype.customize_form.customize_form import docfield_properties
+        name = frappe.db.exists('Custom Field', {'dt': self.doc_type, 'fieldname': df.get('fieldname')})
+        if name and not _may():
+            keys = [key for key in docfield_properties if key != 'idx']
+            differs = lambda other: [key for key in keys if (df.get(key) or None) != (other.get(key) or None)]
+            if self.doc_type == 'Employee' and df.get('fieldname') in personal_rules.EMPLOYEE_LEVELS:
+                # Against what the form showed: its level may stand in a Property Setter and not in the field itself.
+                if differs(frappe.get_meta('Employee', cached=False).get_field(df.get('fieldname'))):
+                    refuse('server_only')
+            else:
+                field = frappe.get_doc('Custom Field', name)
+                if changed := differs(field):
+                    for key in changed:
+                        field.set(key, df.get(key))
+                    guard_custom_field(field, 'validate')
+        return super().update_in_custom_field(df, i)
 
 
 def _link(doctype, name, also=None):
@@ -796,8 +1009,8 @@ def _feeds(doctype, name, **changed):
     `changed`."""
     try:
         fields = list(frappe.get_meta(doctype).fields)
-    except Exception:  # noqa: BLE001
-        return False
+    except Exception:  # noqa: BLE001 - what cannot be read is taken for one that would
+        return True
     link = dict({key: getattr(_link(doctype, name), key, None) for key in ('fieldtype', 'options')}, **changed)
     return any(personal_rules.fetches_personal(field.get('fetch_from'), link) for field in fields
                if str(field.get('fetch_from') or '').strip().startswith(f'{name}.'))

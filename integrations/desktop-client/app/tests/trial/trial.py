@@ -31,9 +31,10 @@ CLOSED = (301, 302, 303, 307, 401, 403, 404)      # to the sign-in, or refused
 CERTIFICATE_DAYS = 14
 ALIVE = {'chat': '/_matrix/client/versions', 'chat-call': '/livekit/jwt/healthz'}      # these have no page at "/"
 NO_PAGE = ('chat-turn', 'relay')     # no web page at all: only the certificate, and the relay's own check below
-PAGES = ('/admin-report', '/admin-updates', '/admin-board', '/admin-computer', '/admin-console', '/received-file', '/app')
+PAGES = ('/admin-report', '/admin-updates', '/admin-board', '/admin-computer', '/admin-console', '/received-file', '/data-window', '/full-rights', '/app')
 CALLS = ('admin_record.api.report', 'admin_record.api.copy', 'custom_hr.owner_api.owner_state', 'custom_hr.owner_api.administrators_list',
-         'custom_hr.personal_api.mine', 'custom_hr.personal_api.waiting', 'custom_hr.personal_api.owner_data_list', 'desktop_updates.api.overview')
+         'custom_hr.personal_api.mine', 'custom_hr.personal_api.waiting', 'custom_hr.personal_api.owner_data_list',
+         'custom_hr.personal_api.window_choices', 'desktop_updates.api.overview')
 NUMBERS = ('select r.role, count(distinct u.name) from `tabHas Role` r join `tabUser` u on u.name=r.parent and u.enabled=1 '
            "where r.parenttype='User' group by r.role",
            "select user_type, count(*) from `tabUser` where enabled=1 group by user_type")

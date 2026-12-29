@@ -22,9 +22,10 @@ test('keys: the Desk\'s own, each with its word', () => {
   // The key above Tab by its place, whatever is printed on it: English, German, French, Swedish, Japanese.
   for (const sign of ['`', '^', '²', '§', 'Dead', '半角']) {
     same([word(sign, 'c', 'Backquote'), word(sign, 'cs', 'Backquote')], ['app-next', 'app-previous']);
-    for (const held of ['', 's', 'a', 'as', 'ca', 'cas']) assert.equal(word(sign, held, 'Backquote'), '');
+    assert.equal(word(sign, 'a', 'Backquote'), 'home');
+    for (const held of ['', 's', 'as', 'ca', 'cas']) assert.equal(word(sign, held, 'Backquote'), '');
   }
-  assert.equal(word('`', 'c', 'Quote'), '');      // that sign elsewhere
+  same([word('`', 'c', 'Quote'), word('`', 'a', 'Quote')], ['', '']);      // that sign elsewhere
   for (const held of ['', 's', 'a', 'as', 'ca', 'cas']) assert.equal(word('Tab', held), '');
   for (const held of ['', 's', 'c', 'as', 'ca']) same([word(' ', held), word('Home', held)], ['', '']);
 });
@@ -102,6 +103,10 @@ test('links', () => {
     ['/place', ''], ['/place/', ''], ['/place#drive', ''], ['/place?x=1', ''], ['/place#open:/desk/x', '/desk/x'], ['/place?a=1&open=%2Fdesk%2Fx%3Fy#z', '/desk/x?y'],
     ['/place#open:https://other.example.com/desk/', ''], ['/place?open=%2Fdesk%2Fa%20b', ''], ['/place?reopen=/desk/x', '']]) assert.equal(of(erp + s), '|' + want, s);
   for (const s of ['/desk', '/insightsx', '/files/a.pdf', '/api/method/x', '/printview?a', '/login', '/', '/desk/a b', '/desk/a\\b', '/place2', '//desk/x', '/desk/' + 'x'.repeat(5000)]) assert.equal(of(erp + s), 'no', s);
+  // Never one that calls something on the server, however it is written.
+  for (const s of ['/desk/x?cmd=logout', '/desk/x?a=1&cmd=x', '/desk/x?CMD=x', '/desk/x?%63md=x', '/desk/x?%2563md=x', '/desk/x?a=1%26cmd=x', '/desk/x?cmd', '/desk/x?+cmd+=x', '/desk/x?a;cmd=x', '/desk/x#?cmd=x', '/insights?cmd=x', '/app/x?cmd=x', '/place?cmd=x', '/place#open:/desk/x?cmd=x', '/place?open=%2Fdesk%2Fx%3Fcmd%3Dx']) { assert.equal(of(erp + s), 'no', s); yes(c.hasCommand(erp + s), s); }
+  assert.equal(of(files + '/f?cmd=x'), 'no');
+  for (const s of ['/desk/cmd', '/desk/x?command=1', '/desk/x?a=cmd', '/desk/x?xcmd=1', '/desk/x?q=100%']) assert.equal(of(erp + s), '|' + s, s);
   // A file somebody sent: exactly this address.
   const sent = '/received-file?id=' + 'aZ0_-'.repeat(4);
   for (const s of [sent, sent + 'x'.repeat(120), '/place#open:' + sent]) assert.equal(of(erp + s), '|' + s.replace('/place#open:', ''), s);
@@ -298,7 +303,7 @@ test('what our own pages may say', () => {
   for (const a of [['allow'], ['allow', ''], ['allow', 1], ['allow', 's1', 's2']]) assert.equal(say('support-ask', ...a), null);      // which question?
   yes(!say('support-bar', 'end_support', 's1') && say('support-bar', 'end_support') && !say('start', 'allow') && !say('unsaved', 'keep_working close_anyway') && !say('constructor', 'x') && !say('unsaved', 'constructor'));
   yes(say('paused', 'close') && !say('paused', 'update_now') && !say('download', 'open_file') && say('download', 'close') && c.parsePageCall('start', 'hello', []));
-  yes(say('strip', 'put_away') && say('web', 'open_site', 'bank').id === 'bank' && say('find', 'find', '') && say('pick', 'pick', '0') && !say('web', 'open_site') && !say('web', 'open_site', '') && !say('start', 'open_site', 'x') && !say('find', 'pick', '0') && !say('constructor', 'open_site', 'x'));
+  yes(!c.isPage('strip') && say('web', 'back', 'bank').act === 'back' && !say('web', 'back') && say('web', 'open_site', 'bank').id === 'bank' && say('find', 'find', '') && say('pick', 'pick', '0') && !say('web', 'open_site') && !say('web', 'open_site', '') && !say('start', 'open_site', 'x') && !say('find', 'pick', '0') && !say('constructor', 'open_site', 'x'));
   assert.equal(c.pageFileType('start.html'), 'text/html');
   for (const f of ['', '.html', '../config.json', 'config.json', 'a/b.html', 'A.html', 'a.html/', 'a..html', 'README.md', 'a.constructor']) assert.equal(c.pageFileType(f), '');
 });
@@ -497,4 +502,95 @@ test('the outside window: the answer to a question, the name over it, and what i
   assert.equal(page('go'), null);
   assert.equal(c.parsePageCall('mark', 'act', ['new_tab']), null);
   assert.equal(c.nameText('A. Person', new Date(2026, 11, 27, 9, 5).getTime()), 'A. Person \u00b7 27 Dec 2026 \u00b7 09:05');
+});
+
+test('no website without the name over it, for at most 10 seconds', () => {
+  const x = (more = {}) => ({ said: true, wanted: true, drawn: false, ours: true, ...more }), n = new c.NameCover();
+  same([n.look(0, x({ said: false })), n.look(9999, x({ said: false })), n.look(10000, x({ said: false })), n.look(10001, x({ said: false }))], ['', '', 'silent', 'open']);
+  n.clear();
+  same([n.look(20000, x({ said: false })), n.look(20001, x({ wanted: false }))], ['', 'open']);
+  same([n.look(30000, x()), n.look(30500, x({ drawn: true })), n.look(50000, x()), n.look(59999, x()), n.look(60000, x()), n.look(60001, x())], ['', 'open', '', '', 'missing', 'open']);
+  same([n.look(61000, x({ drawn: true })), n.look(62000, x())], ['open', ''], 'one that comes back late counts again');
+  same([n.look(63000, x({ ours: false })), n.look(99000, x({ ours: false })), n.look(99001, x())], ['', '', ''], 'the time does not run while another program is in front');
+  n.rest();
+  same([n.look(200000, x()), n.look(210000, x())], ['', 'missing']);
+});
+
+test('the colours: only a name from the list, and the page has them before it is drawn', () => {
+  const k = require('../../src/colours.js'), html = '<!doctype html>\n<html lang="en">';
+  same(c.parseDeskCall('look', ['ocean', true]), { what: 'look', colour: 'ocean', dark: true });
+  for (const bad of [['ocean'], [1, true], ['x'.repeat(21), true], ['ocean', 'dark']]) same(c.parseDeskCall('look', bad), null);
+  for (const odd of ['', 'Ocean', '__proto__', 'constructor', undefined, '"><script>']) {
+    same([k.known(odd), k.themed(html, { colour: odd, dark: false })], ['unformat', '<!doctype html>\n<html lang="en" data-colour="unformat" data-theme="light">']);
+    same(k.deskColours(odd, true), k.DESK_COLOURS.unformat.dark);
+  }
+  same(k.themed(html, { colour: 'plum', dark: true }), '<!doctype html>\n<html lang="en" data-colour="plum" data-theme="dark">');
+  const pages = path.join(__dirname, '../../pages');
+  for (const f of fs.readdirSync(pages).filter(f => f.endsWith('.html') && f !== 'mark.html')) {
+    const s = fs.readFileSync(path.join(pages, f), 'utf8');
+    yes(s.includes('<html lang="en">') && s.indexOf('href="colours.css"') > 0 && s.indexOf('href="colours.css"') < s.search(/href="(?:pages|web)\.css"/), f);
+  }
+});
+
+test('a popup of the Desk: arrows and Enter are words until Ctrl is let go', () => {
+  const s = new c.Switching();
+  for (const word of ['commands', 'home']) { s.begins(word); not(s.on); }
+  assert.equal(s.word('Enter'), '');
+  for (const word of ['app-next', 'app-previous', 'tab-next', 'tab-previous']) {
+    s.begins(word);
+    same(['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown', 'Enter', 'a', 'Escape', 'Tab', 'constructor'].map(k => s.word(k)), ['left', 'right', 'up', 'down', 'enter', '', '', '', '']);
+    same([s.word('ArrowLeft'), s.on], ['', true], 'Enter was the last one, until the next such key');
+    s.begins(word);
+    assert.equal(s.word('ArrowLeft'), 'left');
+    same([s.ends(), s.ends(), s.word('ArrowLeft')], [true, false, '']);
+  }
+});
+
+test('Esc twice', () => {
+  const e = new c.EscapeTwice();
+  same([e.press(0, []), e.press(2000, []), e.press(2100, []), e.press(4101, []), e.press(4200, [])], [false, true, false, false, true], 'a third one is a first again');
+  e.clear();
+  same([e.press(0, ['page']), e.said('page', false, 0), e.press(300, ['page']), e.said('page', false, 300)], [false, false, false, true]);
+  same([e.press(1000, ['page', 'desk']), e.said('desk', false), e.said('page', false, 1000), e.press(1300, ['page', 'desk']), e.said('page', false, 1300), e.said('desk', false)], [false, false, false, false, false, true]);
+  same([e.press(5000, ['page']), e.said('page', true, 5000), e.press(5300, ['page']), e.said('page', false, 5300)], [false, false, false, false], 'the first one closed something');
+  same([e.press(5600, ['page']), e.said('page', true, 5600), e.press(5700, ['page']), e.said('page', false, 5700)], [false, false, false, false], 'so did the second');
+  e.clear();
+  same([e.press(0, ['page']), e.press(300, ['page']), e.said('page', false, 300)], [false, false, false], 'nobody knows about the first: it counts as used');
+  e.clear();
+  same([e.press(0, ['page']), e.said('page', false, 0), e.press(500, ['page']), e.said('page', false, 0)], [false, false, false, false], 'an answer to the one before');
+  e.clear();
+  same([e.press(0, ['page', 'desk']), e.said('page', false, 0), e.press(300, ['page', 'desk']), e.said('page', false, 300)], [false, false, false, false], 'a Desk that says nothing');
+  e.clear();
+  same([e.press(9000, ['page']), e.said('page', false, 8800), e.press(9380, ['page']), e.said('page', false, 9260)], [false, false, false, true], 'we were busy and heard of both keys late');
+  e.clear(20000);
+  same([e.press(20300, ['page']), e.said('page', false, 20000), e.press(20600, []), e.press(20900, [])], [false, false, false, true], 'an answer to one that did not count is none to the next');
+  for (const p of ['unsaved', 'support-ask', 'pick', 'web', 'find', 'support-bar']) not(c.COVERS.includes(p));
+  for (const p of c.COVERS) yes(c.isPage(p), p);
+});
+
+test('the words for the popups over the outside window', () => {
+  const said = (name, ...a) => c.parseDeskCall(name, a);
+  same(said('web.over', 3, true), { what: 'web.over', n: 3, on: true });
+  same(said('web.tab', 'new.1'), { what: 'web.tab', id: 'new.1' });
+  same([said('putAway'), said('escaped', false)], [{ what: 'putAway' }, { what: 'escaped', used: false }]);
+  for (const bad of [['web.over', true], ['web.over', 0, true], ['web.over', 1, 1], ['web.tab'], ['web.tab', ''], ['web.tab', 'a b'], ['web.tab', '../x'], ['web.tab', 5], ['escaped'], ['escaped', 1], ['putAway', 1]]) assert.equal(said(...bad), null, bad.join());
+});
+
+test('the name on the screen has no mail address in it', () => {
+  const at = new Date(2026, 11, 28, 11, 38).getTime(), end = ' \u00b7 28 Dec 2026 \u00b7 11:38';
+  same(['A. Person (a.person@example.com)', 'A. Person (Accounts)', 'A. Person', '(a@example.com)'].map(n => c.nameText(n, at)), ['A. Person' + end, 'A. Person (Accounts)' + end, 'A. Person' + end, '(a@example.com)' + end]);
+});
+
+test('no value of a class takes the name of one of its methods', () => {
+  for (const file of ['app.js', 'files.js', 'node.js', 'outside.js', 'rights.js']) {      // one class in each
+    const text = fs.readFileSync(path.join(__dirname, '../../src', file), 'utf8');
+    const methods = new Set([...text.matchAll(/^  (?:async |get )?([A-Za-z_]\w*)\([^\n]*\) \{/gm)].map(m => m[1])), values = new Set([...text.matchAll(/\bthis\.(\w+) = /g)].map(m => m[1]));
+    if (file === 'app.js') {      // what main.js hands over becomes values too
+      const given = /new App\(\{ (.*) \}\)/.exec(fs.readFileSync(path.join(__dirname, '../../src/main.js'), 'utf8'))[1].replace(/\([^)]*\)/g, '').split(',').map(x => x.split(':')[0].trim());
+      yes(given.includes('config') && given.includes('faults'), String(given));
+      given.forEach(name => values.add(name));
+    }
+    yes(methods.size > 1, file);
+    same([...values].filter(v => methods.has(v)), [], file);
+  }
 });

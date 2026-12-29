@@ -4,11 +4,16 @@
 <meta charset="utf-8">
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; base-uri 'none'; form-action 'none'">
 <meta name="viewport" content="width=device-width">
-<title>Window</title>
+<title>Full rights for a short time</title>
+<link rel="stylesheet" href="colours.css">
 <link rel="stylesheet" href="pages.css">
 </head>
-<body class="strip">
-<button type="button" data-act="put_away" title="Close" aria-label="Close">&#215;</button>
+<body class="bar">
+<main>
+<p>Full rights for a short time</p>
+<p role="timer"><span data-when="time" hidden>Time left: <span data-value="left"></span></span></p>
+<button type="button" data-act="end_rights">End full rights now</button>
+</main>
 <script src="pages.js"></script>
 </body>
 </html>

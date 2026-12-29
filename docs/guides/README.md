@@ -65,6 +65,7 @@ a page there and a guide disagree, the guide holds.
 | [Team tasks and the Inbox](team-tasks-and-inbox.md) | Tasks, their levels, and the Inbox |
 | [Notifications and phone alerts](notifications-and-phone-alerts.md) | What rings, reminders, notice mail and push |
 | [The admin's alert inbox](admin-alerts.md) | Alerts from every check, and who gets them |
+| [Fault reports from our PCs](fault-logs.md) | Thin clients and Windows clients report a freeze or crash by themselves; the administrators see it grouped (P198) |
 | [Cameras](cameras.md) | Recording and watching through the business system |
 | [Insights and the front page](insights-and-website.md) | Reports and the company front page |
 | [Thin clients](thin-clients.md) | Diskless office PCs that start from the network into one full-screen browser |
@@ -78,6 +79,7 @@ a page there and a guide disagree, the guide holds.
 | [Identical files in Drive](drive-identical-files.md) | A monthly count of the space identical files take, with an alert at 10 GB; and what the mail server keeps once (P397: built, nothing released) |
 | [The record of administrators](admin-record.md) | What administrators do is written down where they cannot change it; the owner's weekly report (P398: built, nothing released) |
 | [The archive for old files](file-archive.md) | Files older than three years go to slow storage and leave their entry; all kinds off by default (P397: built, nothing released) |
+| [Reading for people from outside](outside-access.md) | An auditor or inspector reads chosen projects for a time; and whose name an account shows (P409: the server is built, no words agreed, nothing released) |
 
 **Files, approvals and contacts (planned, 4 December 2026)**
 

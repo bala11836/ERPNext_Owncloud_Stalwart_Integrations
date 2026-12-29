@@ -107,8 +107,9 @@ type app struct {
 	hwnd    uintptr
 	visible bool
 	signOut func(callPassword string)
-	left    bool   // somebody signed out in this run
-	next    string // and the password for calls since then
+	fault   func(sha string) (map[string]any, error) // signs a fault report; see renewal.fault
+	left    bool                                     // somebody signed out in this run
+	next    string                                   // and the password for calls since then
 }
 
 func newApp(out io.Writer) *app {
@@ -159,6 +160,16 @@ func (a *app) state(state, code string) {
 	}{"state", state, code})
 }
 
+// faultSigned answers with the signature, or with an empty one: then the app keeps its report and asks again later.
+func (a *app) faultSigned(seq int64, sha string, sign func(string) (map[string]any, error)) {
+	answer, err := sign(sha)
+	if err != nil {
+		answer = map[string]any{"signature": ""}
+	}
+	answer["t"], answer["seq"] = "fault_signed", seq
+	a.send(answer)
+}
+
 // line handles one message after the first. One that is damaged or of an unknown type is ignored.
 func (a *app) line(raw []byte) {
 	var m struct {
@@ -172,6 +183,7 @@ func (a *app) line(raw []byte) {
 		Seq     int64   `json:"seq"`
 		All     *bool   `json:"all"`
 		Boxes   [][]int `json:"boxes"`
+		SHA     string  `json:"sha256"`
 	}
 	// A cover that cannot be read rightly covers everything; any other damaged line is ignored.
 	bad := json.Unmarshal(raw, &m)
@@ -222,6 +234,10 @@ func (a *app) line(raw []byte) {
 	case "support_end":
 		if a.support != nil {
 			a.support.End(m.ID)
+		}
+	case "fault_sign":
+		if a.fault != nil {
+			go a.faultSigned(m.Seq, m.SHA, a.fault) // the chip may take its time
 		}
 	case "signed_out":
 		if a.support != nil {
@@ -346,6 +362,7 @@ func (a *app) serve(stdin io.Reader, ok checks) error {
 	if a.left && calls != nil {
 		calls.renew(a.next) // before this was ready
 	}
+	a.fault = renew.fault
 	a.signOut = func(callPassword string) {
 		h.signOut("sign-out")
 		if calls != nil {

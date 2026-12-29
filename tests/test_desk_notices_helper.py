@@ -49,7 +49,7 @@ class InABrowser(shared.Browser):
         self.assertEqual(page.evaluate('OPENED_VIEWS').count('HR-1'), 3, 'and only once')
         self.mine = dict(self.mine, state='allowed')
         page.evaluate("COVERS.length=0;VIEW({type:'state',state:'allowed',helper:'Ravi'})")
-        self.assertEqual(self.covers(page, want=self.WHOLE), self.WHOLE, 'the next attempt is covered as the first')
+        self.assertEqual(self.covers(page, want=self.WHOLE + [[0, 44, 1280, 34]]), self.WHOLE + [[0, 44, 1280, 34]], 'the next attempt is covered as the first')
         page.evaluate("VIEW({type:'ended',reason:'time_limit'})")     # a real end is one
         self.run_on(page, 1000)
         self.assertEqual((self.notice(page), page.evaluate('OPENED_VIEWS').count('close')), (ENDED, 2))
@@ -141,6 +141,24 @@ class InABrowser(shared.Browser):
         self.run_on(page, 6000)
         self.assertEqual(self.notice(page), 'You asked for help. Waiting for someone to answer.')
 
+    def test_an_attempt_the_client_ended_is_not_asked_again_while_the_erp_still_says_taken(self):
+        for reason in ('no_answer', 'declined'):                      # the ERP did not get the answer yet, or a reading of before arrives now
+            page = self.person()
+            self.viewed(page)
+            self.mine = dict(self.mine, state='ended', reason='lost')
+            page.evaluate("VIEW({type:'ended',reason:'lost'})")       # the client's own word: it does not answer the close that follows
+            self.run_on(page, 1000)
+            self.mine = dict(self.mine, state='taken', reason='', attempt=2)
+            self.run_on(page, 6000)
+            self.assertEqual(page.evaluate('OPENED_VIEWS').count('HR-1'), 2)
+            page.evaluate("VIEW({type:'ended',reason:'%s'})" % reason)
+            self.run_on(page, 10000)                                  # self.mine is left at taken, attempt 2
+            self.assertEqual(page.evaluate('OPENED_VIEWS').count('HR-1'), 2, reason)
+            self.mine = dict(self.mine, attempt=3)
+            self.run_on(page, 6000)
+            self.assertEqual(page.evaluate('OPENED_VIEWS').count('HR-1'), 3, 'a new attempt of the helper is asked')
+            page.close()
+
     def test_the_thin_client(self):
         page = self.person(lambda **o: self.thin(['lock', 'support'], **o))
         self.ask(page)
@@ -152,7 +170,7 @@ class InABrowser(shared.Browser):
         self.assertEqual(page.evaluate('POSTED'), [{'source': 'desk', 'type': 'support-open', 'view': 'HR-1'}])
         page.evaluate("postMessage({source:'thinclient',type:'support-state',state:'allowed',helper:'Ravi'},location.origin)")
         self.run_on(page, 2000)
-        self.assertEqual([(d['type'], len(d.get('boxes', []))) for d in page.evaluate('POSTED')][1:], [('cover', 1)])
+        self.assertEqual([(d['type'], len(d.get('boxes', []))) for d in page.evaluate('POSTED')][1:], [('cover', 2)], 'Home and its row of tabs')
         page.evaluate("postMessage({source:'thinclient',type:'support-ended',reason:'ended_person'},location.origin)")
         self.run_on(page, 1000)
         self.assertEqual(self.notice(page), ENDED)

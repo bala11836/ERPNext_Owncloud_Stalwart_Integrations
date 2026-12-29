@@ -25,7 +25,7 @@ doc_events = {
     "Custom DocPerm": _all(A + "guard_permission", "validate", "on_trash"),
     "Custom Role": _all(A + "guard_custom_role", "validate", "on_trash"),
     "Property Setter": _all(A + "guard_property", "validate", "on_trash"),
-    "Custom Field": _all(A + "guard_custom_field", "validate", "on_trash"),
+    "Custom Field": {**_all(A + "guard_custom_field", "validate", "on_trash"), "before_validate": A + "keep_level"},
     "DocShare": _all(A + "guard_share", "validate"),
     "DocType": _all(A + "guard_doctype", "validate", "before_rename", "on_trash"),
     "OAuth Client": _all(A + "guard_oauth_client", "validate", "before_rename", "on_trash"),
@@ -47,11 +47,14 @@ doc_events = {
 # After Frappe signed the caller in, whatever they came with (a cookie, a token, an API key).
 auth_hooks = ["erpnext_drive_integrations.custom_hr.personal_insights.remember_caller", A + "check_request"]
 before_request = [A + "refuse_backup_download"]
+after_request = [O + "hide_secrets"]
 on_login = [A + "refuse_login"]
+on_logout = ["erpnext_drive_integrations.custom_hr.full_rights.signed_out"]
 scheduler_events = {"hourly": [A + "check", "erpnext_drive_integrations.custom_hr.installed.look_for_leavers"],
                     "cron": {"*/5 * * * *": ["erpnext_drive_integrations.custom_hr.content_guard.compare",
                                              "erpnext_drive_integrations.custom_hr.mailbox_access.tidy",
-                                             "erpnext_drive_integrations.custom_hr.full_rights.tick"]}}
+                                             "erpnext_drive_integrations.custom_hr.full_rights.tick",
+                                             R + "send_mails", A + "finish_lifts"]}}
 # What the owner reads on Monday beside the administrators' own pages (admin_record).
 admin_record_told = ["erpnext_drive_integrations.custom_hr.mailbox_access.report_lines",
                      "erpnext_drive_integrations.custom_hr.content_guard.report_lines",
@@ -69,7 +72,8 @@ override_whitelisted_methods = {"frappe.desk.doctype.system_console.system_conso
                                 **{U + call: A + call for call in ("clear_user_permissions", "add_user_permissions")},
                                 "frappe.integrations.frappe_providers.cloud_settings.pilot_request": A + "pilot_request",
                                 "erpnext.setup.doctype.employee.employee.create_user": A + "create_user"}
-extend_doctype_class = {"Insights Data Source v3": A + "InsightsSource", "Employee Transfer": A + "TransferKeepsAccount"}
+extend_doctype_class = {"Insights Data Source v3": A + "InsightsSource", "Employee Transfer": A + "TransferKeepsAccount",
+                        "Customize Form": A + "CustomizeGuard"}
 has_permission = {each: A + "may_see_token" for each in ("OAuth Bearer Token", "OAuth Authorization Code")}
 permission_query_conditions = {each: A + "tokens_shown" for each in has_permission}
 # Who installs the heads, the HR Head and the administrators (installed.py). Beside the rules above, never in their place.

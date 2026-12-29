@@ -3,9 +3,9 @@ Desk, the same on a thin client and in the Windows client (integrations/desktop-
 
 | Keys | What they do |
 | Ctrl + the key above Tab (Shift: back) | the applications in rotation; "User", the person's menu, is one of the stops |
-| Ctrl+Tab (Shift: back) | the tabs of the application in front |
+| Ctrl+Tab (Shift: back) | the tabs of the application in front, the most recently used first |
 | Alt+Space | the command box |
-| Alt+Home | the Desk's Home |
+| Alt + the key above Tab, Alt+Home | the Desk's Home |
 | F5, Ctrl+R, Ctrl+F5, Ctrl+Shift+R, Ctrl+N, Alt+F4 | nothing |
 | Ctrl+PageUp/PageDown, Alt+PageUp/PageDown | not ours |
 
@@ -46,6 +46,8 @@ class InNode(unittest.TestCase):
             (ev('R', 'KeyR', ctrl=1, shift=1), 'none'), (ev('к', 'KeyR', ctrl=1), 'none'), (ev('p', 'KeyR', ctrl=1), ''),
             (ev('n', 'KeyN', ctrl=1), 'none'), (ev('F4', 'F4', alt=1), 'none'), (ev('F4', 'F4'), ''),
             (ev('PageUp', 'PageUp', ctrl=1), ''), (ev('PageDown', 'PageDown', alt=1), ''), (ev('r', 'KeyR'), ''),
+            (ev('`', 'Backquote', alt=1), 'home'), (ev('²', 'Backquote', alt=1), 'home'), (ev('`', 'Quote', alt=1), ''), (ev('`', 'Backquote'), ''),
+            (ev('~', 'Backquote', alt=1, shift=1), ''), (ev('~', 'Backquote', ctrl=1, alt=1, shift=1), ''), (ev('`', 'Backquote', alt=1, meta=1), ''),
             (ev('`', 'Backquote', ctrl=1, alt=1), ''), (ev('Tab', 'Tab', ctrl=1, meta=1), ''), ({}, '')]
         out = wc.node(keys_of(SCRIPT) + 'console.log(JSON.stringify(%s.map(deskKey)));' % json.dumps([t[0] for t in table]))
         self.assertEqual(out, [t[1] for t in table])
@@ -60,6 +62,7 @@ for(const [at,name,from] of [[0,'tab-next','app'],[5,'tab-next','page'],[35,'tab
         yes = [
             ({'path': '/desk/task/TASK-1?x=1'}, ['erpnext', '/desk/task/TASK-1?x=1']),
             ({'path': '/insights/dashboard/a'}, ['insights', '/insights/dashboard/a']),
+            ({'path': '/desk/cmd?command=1&a=cmd'}, ['erpnext', '/desk/cmd?command=1&a=cmd']),
             ({'path': '/#open:/desk/task'}, ['erpnext', '/desk/task']),
             ({'path': '/place_holder?open=%2Fdesk%2Ftask'}, ['erpnext', '/desk/task']),
             ({'path': '/#drive:/files/spaces/a%20b'}, ['drive', '/files/spaces/a%20b']),
@@ -71,7 +74,8 @@ for(const [at,name,from] of [[0,'tab-next','app'],[5,'tab-next','page'],[35,'tab
         no = [{'path': p} for p in (
             '/api/method/x', '/desk/../api/method/x', '/desk/%2e%2e/api/method/x', '//evil.example/desk/', 'https://evil.example/desk/',
             '/\\evil.example/desk/', '/desk', '/desk/a b', 'javascript:alert(1)', '/#open:/api/method/x', '/#open:https://evil.example/',
-            '/#erpnext:/api/method/x', '/?open=//evil.example', '/insightsx', '/login', '', None, 5)] + [
+            '/#erpnext:/api/method/x', '/?open=//evil.example', '/insightsx', '/login', '', None, 5,
+            '/desk/x?cmd=logout', '/desk/x?a=1&CMD=x', '/desk/x?%63md=x', '/desk/x?%2563md=x', '/desk/x?a%26cmd=x', '/insights?cmd', '/desk/x#?cmd=x', '/#open:/desk/x?cmd=x', '/?open=%2Fdesk%2Fx%3Fcmd%3Dx')] + [
             {'site': 'drive', 'path': '//evil.example/x'}, {'site': 'drive', 'path': 'https://evil.example/'},
             {'site': 'mail', 'path': '/mail/'}, {'site': 'erpnext', 'path': '/api/method/x'},
             {'site': 'admin', 'path': '/files/secret'}, {}, None]
@@ -183,9 +187,13 @@ class InABrowser(shared.Browser):
         self.opens(page)
         self.assertEqual(page.evaluate('document.activeElement.id'), 'ph-cmd-find')
         page.keyboard.press('Escape')
-        page.keyboard.press('Alt+Home')
-        self.settle(page)
-        self.assertEqual(self.at(page), '')
+        for key, app in (('Alt+Backquote', 'erpnext'), ('Alt+Home', 'erpnext'), ('Alt+Backquote', 'drive')):     # from our own page and another site's
+            page.evaluate("id=>document.querySelector('[data-app-id='+id+']').click()", app)
+            self.settle(page)
+            (erp if app == 'erpnext' else drive).locator('#f').click()
+            page.keyboard.press(key)
+            self.settle(page)
+            self.assertEqual(self.at(page), '', (key, app))
 
     def test_tabs_of_the_application_in_front_also_in_a_page_without_the_shared_script(self):
         page = self.desk(own=ERP_PAGE.replace(wc.SESSION.replace('</script', '<\\/script'), ''))
@@ -198,7 +206,7 @@ class InABrowser(shared.Browser):
             page.keyboard.press(key)
             self.settle(page)
             seen.append(now())
-        self.assertEqual(seen, ['Alerts', 'Devices', 'Admin', 'Devices'])
+        self.assertEqual(seen, ['Alerts', 'Admin', 'Alerts', 'Devices'], 'the two last used; with Shift the least used')
         page.evaluate("document.querySelector('[data-app-id=drive]').click();document.querySelector('[data-app-id=admin]').click()")
         self.assertEqual(now(), 'Devices', 'the last tab stays')
         page.keyboard.press('Control+PageDown')
@@ -215,7 +223,7 @@ class InABrowser(shared.Browser):
         page.keyboard.press('Control+Tab')
         self.settle(page)
         self.assertEqual(page.locator('#ph-filetabs [aria-selected=true]').inner_text(), 'Alerts')
-        page.evaluate("ON.key({key:'tab-previous'});ON.key('nonsense')")
+        page.evaluate("ON.key({key:'tab-next'});ON.key('nonsense');ON.key('ctrl-up')")
         self.assertEqual(page.locator('#ph-filetabs [aria-selected=true]').inner_text(), 'Admin')
 
     def test_a_quick_press_told_by_the_program_after_ctrl_was_let_go(self):
@@ -240,9 +248,7 @@ class InABrowser(shared.Browser):
         self.assertFalse(self.frame(page, 'mail.example').evaluate("(()=>{const e=new KeyboardEvent('keydown',{key:'F5',bubbles:true,cancelable:true});document.dispatchEvent(e);return e.defaultPrevented;})()"))
         page.click('#ph-user')
         rows = page.locator('#ph-user-menu .ph-row:visible').all_inner_texts()
-        self.assertEqual(rows, ['About', 'Commands', 'Sign out'])
-        page.click('#ph-commands-open')
-        self.assertTrue(page.locator('#ph-commands').is_visible())
+        self.assertEqual(rows, ['About', 'Shortcuts', 'Sign out'])
 
     def test_keys_work_while_a_page_is_still_loading(self):
         for where, name in (('/admin-alerts', 'alerts'), ('drive.example.com', 'drive')):
@@ -311,7 +317,7 @@ class InABrowser(shared.Browser):
         def about(page):
             page.click('#ph-user')
             page.click('#ph-about-open')
-            page.click('#ph-about-close')
+            page.locator('#ph-about h3').first.click()
 
         def calculator(page):
             page.click('#ph-calc-open')
@@ -449,7 +455,7 @@ class InABrowser(shared.Browser):
         page = self.desk(commands=own)
         page.keyboard.press('Alt+Space')
         names = page.locator('#ph-cmd-list [role=option] span').all_inner_texts()
-        self.assertEqual(names, ['ERP', 'Drive', 'Mail', 'Chat', 'Admin', 'Alerts', 'Devices', 'Leave calendar', 'Lock', 'Sign out', 'Light mode', 'Dark mode'])
+        self.assertEqual(names, ['ERP', 'Drive', 'Mail', 'Chat', 'Admin', 'Approvals', 'Tasks', 'Alerts', 'Devices', 'Leave calendar', 'Lock', 'Sign out', 'Light mode', 'Dark mode'])
         find = page.locator('#ph-cmd-find')
         self.assertEqual((find.get_attribute('placeholder'), find.get_attribute('role'), find.get_attribute('aria-controls')), ('Type a command', 'combobox', 'ph-cmd-list'))
         page.keyboard.press('ArrowUp')

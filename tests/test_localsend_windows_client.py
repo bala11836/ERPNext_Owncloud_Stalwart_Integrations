@@ -305,6 +305,34 @@ class WindowsClient(one.Rule):
             self.assertIsNotNone(sso.current_record()['auth_time'], 'P172 counts from the session then, as before')
         self.assertIsNone(signed_in(auth_time=now, unformat_login=None))
 
+    def test_a_guest_sign_in(self):
+        """P236: only one that was asked for after Guest was chosen, through the thin clients' gate, with a passkey that is named."""
+        now, good = int(time.time()), {'unformat_passkey': 'ab' * 32, 'unformat_session': 'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa'}
+
+        fake.local.request = fake.request = types.SimpleNamespace(path='/x', method='GET', headers={}, cookies=one.Cookies())
+
+        def signed_in(asked=now, way='thin-client', login_at=now, **claims):
+            fake.session = one.gates.Bag(user='pm@x', sid='guest')
+            fake.flags.cloud_guest_asked, fake.flags.cloud_signin_way = asked, way
+            fake.flags.cloud_oidc_claims = {**{'sid': 'guest', 'sub': 's', 'unformat_login': 'passkey', 'auth_time': login_at}, **good, **claims}
+            sso.on_session_creation(types.SimpleNamespace(user='pm@x'))
+            fake.flags.cloud_guest_asked = fake.flags.cloud_signin_way = None
+            return sso.guest_signin()
+        got = signed_in()
+        self.assertEqual((got[0], got[2]), ('ab' * 32, now))
+        self.assertEqual(signed_in(), got, 'the same sign-in again is the same')
+        self.assertNotEqual(signed_in(login_at=now + 1)[1], got[1])
+        for why, wrong in {'a login that was held': dict(login_at=now - 1), 'not asked by Guest': dict(asked=None), 'an ordinary browser': dict(way='browser'),
+                           'no way': dict(way=None), 'no passkey': dict(unformat_login=None), 'which one is not said': dict(unformat_passkey=None),
+                           'an odd one': dict(unformat_passkey='AB' * 32), 'no session name': dict(unformat_session=None), 'no time': dict(login_at=None)}.items():
+            self.assertIsNone(signed_in(**wrong), why)
+        for early, lines in ((3, 1), (60, 1), (61, 0), (-1, 0)):          # two clocks that differ, or a login that was held
+            told = []
+            with one.mock.patch.object(fake, 'log_error', lambda **k: told.append(k)):
+                signed_in(login_at=now - early)
+            self.assertEqual(len(told), lines, early)
+            self.assertNotIn('pm@x', repr(told))
+
     def test_a_registry_from_before_the_migrate(self):
         """The new column is missing: the sign-in, its device and P172's rule work as before; it renews nothing."""
         with sso.registry() as db:

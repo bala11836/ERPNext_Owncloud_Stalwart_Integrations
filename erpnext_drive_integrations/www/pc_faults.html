@@ -1,0 +1,19 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex,nofollow"><title>{{ title | e }}</title>
+<style>
+body{margin:0;background:#f8fafc;color:#1e293b;font:15px/1.5 system-ui,sans-serif}
+main{max-width:860px;margin:0 auto;padding:24px 16px 48px}
+h1{font-size:20px;font-weight:600;margin:0 0 4px}h2{font-size:16px;font-weight:600;margin:0}
+.muted{color:#64748b}.report,.empty{background:#fff;border:1px solid #e2e8f0;border-radius:10px;padding:12px 16px;margin:12px 0}.report p{margin:2px 0}
+table{border-collapse:collapse;margin-top:8px;font-size:13px}td{padding:1px 12px 1px 0;vertical-align:top;word-break:break-word}td:first-child{white-space:nowrap;font-variant-numeric:tabular-nums}
+:root[data-colour] body{background:var(--desk-canvas);color:var(--desk-text)}:root[data-colour] .muted{color:var(--desk-muted)}:root[data-colour] :is(.report,.empty){background:var(--desk-surface);border-color:var(--desk-line)}
+</style></head>
+<body><main>
+<h1>{{ (problem.title or title) | e }}</h1>
+{% if problem.detail %}<p class="muted">{{ problem.detail | e }}</p>{% endif %}
+{% for r in reports %}<section class="report"><h2>{{ r.pc | e }}</h2>
+<p class="muted">{{ r.at | e }} · {{ r.facts | e }}</p>
+{% if r.only %}<p>{{ r.only | e }}</p>{% endif %}
+{% if r.log %}<table>{% for at, text in r.log %}<tr><td>{{ at | e }}</td><td>{{ text | e }}</td></tr>{% endfor %}</table>{% endif %}</section>
+{% else %}<p class="empty">{{ empty | e }}</p>{% endfor %}
+</main></body></html>

@@ -36,6 +36,8 @@ administrator works and ends, the HR Head checks the result.
 5. The order on the day: the release and its migrate; the owner confirms on the phone (one who does not stand in the site config is named first), and the
    roles settle by themselves. If the migrate prints "Roles
    of administrators were left as they are", the site has no confirmed owner yet: do that step, nothing else is needed.
+   If it prints "settings from before show hidden personal values elsewhere", it changed none of them; the list also stands in the owner's record. For each one
+   ask the person who made it what it is for, then remove it on the server.
 6. **Before the release,** on the test site with this release and a fresh copy of production's data, list the company's own print formats, letter heads,
    notifications, mail templates and web pages that stop, by name and with the reason:
    `bench --site <site> execute erpnext_drive_integrations.custom_hr.personal_data.formats_that_stop`. It changes nothing.
@@ -121,6 +123,8 @@ Not covered by the tests in the repository; do them before the first release and
     with an account: the new record has the account, and `release_report` does not list it.
 20. An administrator asks for a payslip: the HR Head is told, the owner is not. The HR Head says yes, the administrator reads it, and the next Monday report has
     one line for it. The same for the payslip and the hiring papers of the HR Head and of the owner: only the owner can say yes. An administrator with the role HR Head is refused.
+21. With one Form 16 on the site: an administrator finds neither it nor a TDS Return, in a list, a report, an export or a link field, and sees no UAN on the employee. The HR Head reads
+    all of it. Somebody with Payroll Manager from the owner makes and files as before.
 
 21. An administrator opens the lists Presence Incident and Field Face Reregistration, and "Away-day incidents" on the phone: nothing there. The HR Head sees and decides them.
 22. Give the HR Head of the test site a leaving date of yesterday, the account still on: within the hour the owner hears that there is no HR Head, and a question about a record finds nobody to answer; the owner and the HR Head get the sentence about the staff record, once. Empty the date again.

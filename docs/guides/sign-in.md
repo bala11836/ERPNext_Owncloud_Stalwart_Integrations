@@ -61,7 +61,9 @@ Desk and every application behind it (the business system, Drive, the DMS, mail,
    Keep the ERP gateway's access token validity as the blueprint sets it (`minutes=5`); the test site uses the same.
    Check: open `https://<erp host>/outpost.goauthentik.io/callback?X-authentik-auth-callback=true&state=x&code=x` in a
    private window; "Signing you in" shows and the sign-in page follows.
-11. **Check it in a browser:** sign in once with a passkey in a fresh session, sign out, and see that you land on
+11. **Let the sign-in page ask for the passkey at once** (P198) with `integrations/authentik/signin-page/signin_page.py`: its
+   [README](../../integrations/authentik/signin-page/README.md) has the order (the phones' keys, the claim, this page, the claim again with both flows), the switch and the way back.
+12. **Check it in a browser:** sign in once with a passkey in a fresh session, sign out, and see that you land on
    the company website. Do this after **every** business-system or sign-in deployment, because the unit tests
    cannot see the live mapping (SOP A8).
 
@@ -99,7 +101,9 @@ Desk and every application behind it (the business system, Drive, the DMS, mail,
   other `/login` still waits for the person to choose sign-in.
 - At every sign-in through the sign-in service, the business system keeps the person's sign-in username on their
   linked sign-in account; the app reads it in its start answer as `signin_user` and compares it with its phone key's
-  user name (P284).
+  user name (P284). The business system finds a person at the sign-in service by their mail address, and only where no account has that
+  name, by this kept one, if its subject and mail address are theirs too (`signin_service.account`, 28 December 2026). Somebody who signed in
+  there before and is not found now counts as "not known", never as "has no account".
 
 **Signing out:**
 - Sign out from the Desk's person button, which ends every application's session and the sign-in service's session
@@ -398,6 +402,67 @@ sign-ins of 30 days, how many had no key, of how many people, how many are signe
   Desk, and the administrators in the alert inbox, are told (`signin_person_check_lowered`), and the alert stands until it is on again. At most 5 people an hour and 10 in 24 hours are signed out this way, each counted once (at the ten the check only reports, and the owner is told at once: `signin_person_check_day_limit`); then the administrators read `limit_reached` and the rest is only reported. `old_session` (signed in before this release) is never ended.
   `not_comparable` (other mark, same sign-in name) means the two providers name accounts differently: one line for everybody, nobody is ended; correct `sub_mode` first.
 
+### The passkey at once (P198)
+
+1. The person chooses "sign in". The page starts the passkey by itself and the browser shows its QR code. Scan, confirm, done.
+2. Closed or too late: "Not signed in." and "Show QR", as often as needed, also after a long break.
+3. "Use email instead" leads to the page with the name, then the passkey, as before.
+4. The phone app keeps its own way and notices nothing. An outside reader's browser goes to the page with the name once they signed in there.
+
+| Rule | Who decided, why |
+| --- | --- |
+| No name before the passkey; "Use email instead" stays | Owner, 28 December 2026: "we've to type email address and its annoying" |
+| No "Powered by authentik" and no language choice; the language follows the browser | Owner, 28 December 2026 |
+| The same guards as with a name | Agent design; `check` of the tool compares both flows |
+| A rule on the old login step holds in the new flow as it is, once a person has read it (`login_rules`), and its "no" comes before anybody's login ends | Coordinator, 29 December 2026: the rule decides who may sign in and with which kind of key; the old flow is not changed |
+| Opening the page ends nobody's login. Nobody signed in at the business system: anybody's key is taken, and only another person's proven key ends a login still held in the browser | Agent design, with the coordinator, 28 December 2026: a shared PC, and no link from elsewhere may sign anybody out. Asked again on purpose, only the same person counts |
+
+In code: `integrations/authentik/signin-page/`; `portal/sso.py`: `signin_way`, `with_way`, the cookies `cloud_signin_by_name` (90 days, names nobody) and `cloud_signin_again` (one minute).
+
+<a id="outside-readers"></a>
+
+### Outside readers (P409)
+
+An auditor or a client's inspector reads in the business system for some days, with the passkey of their own laptop. This part is the sign-in; who asks, confirms and
+approves, and what they may read, is the business system's own part. Its guide: [outside access](outside-access.md). **State:** built; tried with stand-ins and on a real authentik with a passkey made in software, not with a real laptop; not released, texts not agreed.
+
+**Workflow**
+1. After the administrator's yes the business system tells the sign-in service the person's mail address, the first and the last day (`admit`) and asks for a link (`invite`). The account is new, of the type
+   *external*, named by its mail address only; nobody, also not the person, can give it a name. An address that already has an ordinary account is refused (`taken`).
+2. The person opens the link from the mail on their own laptop and makes a passkey there: Windows Hello, or Apple Passwords or Chrome on a Mac. Nothing on a phone, no password. The link works once, for at most 7 days, and an older one dies with a newer one.
+   A mail program that only fetches the page does not use it up; opening it in a browser does.
+3. From the first to the last day they sign in on the ordinary sign-in page with their mail address and that passkey, in a browser. After 8 hours they sign in again; nothing renews a session by itself.
+4. The end comes by itself: the sign-in service refuses by its own clock, also while the business system is down. When the period is stopped or over, the account is off and its passkey, links, sessions and tokens are gone.
+5. **A lost laptop:** a new link only after a new yes of an administrator (`invite` with `new_key`). The old passkey and its sessions are gone before the new link exists.
+6. **An outside reader becomes an employee:** as soon as the account is in a staff group it is no outside reader any more: the old session opens nothing, and within the hour the passkey, the period and the group are taken away.
+   In the business system an administrator releases them first (`outside_access.api.release`); until then their sign-in there is refused. They are then invited like everybody else ([SOP](../sop/invite-a-user.md)).
+
+**Logic**
+
+| Rule | Who decided, when, why |
+|:--|:--|
+| A browser and a passkey of the person's own laptop, for outside readers only, only in their period. It changes "the browser is off for everybody" and "Windows Hello is not accepted" for them alone. | Owner, 28 December 2026: they cannot be asked to install our app and to make a key on their phone |
+| Windows Hello stays refused for everybody else, when a key is made and at each sign-in. | Owner, 25 November 2026 (P79), unchanged |
+| Google Password Manager and Bitwarden are not on the outside readers' list: they carry a key to other devices, phones too. | Design, 28 December 2026: "nothing on a phone" |
+| The ERP only: no Drive, mail, chat, documents, no app password, no phone app, thin client or Windows client. | Owner, 28 December 2026 |
+| Every other application refuses them a second time by a plain group rule, which holds when our own check breaks. | Design, 28 December 2026: a broken check lets the sign-in go on for everybody, so that a fault does not close the company |
+| At most 8 hours, at most 90 days. | Owner, 28 December 2026 |
+| An access that joins the last one without a gap keeps the passkey; after a gap or a stop it is gone and a new link goes out. | Design, 28 December 2026: nobody loses their passkey at midnight between two approved accesses |
+| A new link after a key was made: only after a new yes of an administrator. | Owner, 28 December 2026 |
+| Only the business system lets anybody in, with its signature; whoever holds only its token cannot. No call makes an ordinary account into an outside reader. | Design, 28 December 2026 |
+
+**Certain, or only what the device says?** Which kind of passkey it is, is only what the device says of itself: a program written for it can call itself Windows Hello. authentik asks for a certificate of the maker, takes a key without one too, and does
+not check it against the maker's. Certain is: the key was made with the one link sent to that mail address, only this key counts, and it opens only reading, only until the last day.
+
+**Known limit:** who types an outside reader's mail address on the sign-in page is led to an address of its own, so a stranger can see that this address is an outside reader's.
+
+**Code:** `integrations/authentik/outside-reader/` (settings with default and range, the calls, every code, the way back: its README); `portal/outside_signin.py` (`admit`, `invite`, `dismiss`, `state`, `tidy`; the check
+of the sign-in: `outside_not_known`, `outside_ended`, `outside_not_yet`, `outside_device`); `portal/browser_block.py` and `integrations/authentik/browser-block/` (setting `outside_readers`: both layers ask the period);
+`outside_access/readers.py` (the record). Tests: `tests/test_outside_reader_signin.py`, `tests/test_outside_signin.py`, `integrations/authentik/outside-reader/test_native.py`.
+
+**Setup checklist:** (1) the texts are agreed and stand in `TEXTS`; (2) `outside_reader.py`: plan, apply, check; (3) both flows into the app-keys rule's `exempt_flows`; (4) `outside_readers` into the browser block's profile, apply it again;
+(5) `check` of all three is empty; (6) the real try of the tool's README on the test site.
+
 ## 4. The rules
 
 | Rule | Who decided, when, why | Decision log |
@@ -509,11 +574,13 @@ sign-ins of 30 days, how many had no key, of how many people, how many are signe
 | passes ("PC Browser Block") | none | one person each; at most 24 hours, counted in real time, so another time zone in the System Settings makes none longer; a reason each | administrators; a line in the owner's weekly report, at once only for an administrator's, the HR Head's or the owner's account |
 | `browser_block.passes`, `browser_block.apple_sign_ins` | 90 days | 1 to 730 days back; older ones are deleted | owner reads; nobody changes |
 | `thin_gate_addresses`, `desktop_gate_addresses` (the sign-in service's profile, `browser-block`) | none; both needed | the addresses of the two gates, never the same | operator |
+| `outside_readers` (the same profile) | none: nobody | the outside readers' group and every staff group, as in `outside-reader/` | operator |
 | `chat`, `ends_otherwise`, `exempt`, `apple_group` (the same profile) | none | where chat is told; applications without a logout address and how they end; accounts of no person that need a browser, each with why, never an administrator; the Apple group's name | operator |
 | `unformat_client` (cookie) | absent | `thin` (set by the business system on a thin client), `desktop` (set by ERP Desktop): chooses a text, decides nothing | the clients |
 | `desktop_gate_addresses` (the profile of `login-claim`) | none: the owner can then not switch it on from ERP Desktop | the address of the Windows clients' gate | operator |
 | `gate_addresses` (the sign-in service's profile, `login-claim`) | none: thin clients are then not known as such | the addresses of the thin clients' sign-in gate | operator |
 | `unformat_session` (claim) | always there once `login-claim` is applied | the sign-in service's name for this session, not its key; the business system ends exactly this one | operator |
+| `unformat_passkey` (claim) | absent | which passkey this sign-in used, as a hash; for what Guest keeps on a thin client ([guide](thin-client-personal.md)) | operator |
 | `unformat_gate` (claim) | absent | `true`: this sign-in came through the thin clients' gate | operator |
 | `unformat_acting` (claim) | always there once `login-claim` is applied | `true`: the session is an administrator's who acts as this person; the sign-in is refused | operator |
 | `unformat_acting_by` (claim) | absent | with `true`: that administrator's name and user name | operator |

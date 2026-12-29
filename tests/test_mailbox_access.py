@@ -257,6 +257,94 @@ class Shared(Site):
                 access_.tidy()
         self.assertEqual(self.world.notices, [(OWNER, 'two Hr')])
 
+    def test_two_roles_are_told_once_and_again_only_after_they_ended(self):
+        def both(roles):
+            self.world.commit()
+            self.world.committed['User'][HR].update(roles=roles)
+            self.world.rollback()
+        said = 'Hr is HR Head and administrator. That must be two people. Until then Hr cannot decide about mailboxes.'
+        access_.tidy()                                                   # the first look: nothing
+        both(['HR Manager', 'System Manager'])
+        for shift in (0, 90000, 180000):
+            self.shift = shift
+            access_.tidy()
+        told = lambda: [n for n in self.world.notices if n[1] != 'notice_content_silent']
+        self.assertEqual(told(), [(OWNER, said)])
+        both(['HR Manager'])
+        access_.tidy()
+        both(['HR Manager', 'System Manager'])
+        access_.tidy()
+        self.assertEqual(told(), [(OWNER, said)] * 2)
+
+    def test_what_nobody_got_is_told_again_and_a_trouble_that_ended_anew(self):
+        state, got = json.loads(json.dumps(access_.EMPTY)), []
+        answer = 0
+        tell = lambda people, code, **values: got.append(code) or answer
+        state.update(lost=True, seen=1)
+        with mock.patch.object(guard.ownership, 'tell', tell):
+            access_._troubles(state)
+            access_._troubles(state)
+            self.assertEqual(got, ['notice_content_unreadable', 'notice_content_silent'] * 2, 'nobody got it: again')
+            answer = 1
+            got.clear()
+            access_._troubles(state)
+            access_._troubles(state)
+            self.assertEqual(got, ['notice_content_unreadable', 'notice_content_silent'])
+            state['seen'] = int(access_.time.time())
+            access_._troubles(state)
+            state['seen'] = 1
+            access_._troubles(state)
+            self.assertEqual(got[2:], ['notice_content_silent'], 'it had ended')
+
+    def test_the_question_to_hold_a_message_back_reaches_somebody(self):
+        one = {'whose_name': 'Priya "x"\n', 'hold': '', 'end': 0, 'when': 'over', 'told_start': False, 'asked_at': 0, 'hold_until': 0}
+        state, got, answer = {'tell': {'m': one}, 'lines': []}, [], 0
+        tell = lambda people, code, **values: got.append((code, values['whose'])) or answer
+        asked, again = ('notice_mailbox_hold_asked', "Priya 'x'"), ('notice_mailbox_hold_again', "Priya 'x'")
+        with mock.patch.object(guard.ownership, 'tell', tell), mock.patch.object(message, '_line') as line:
+            message.ask(state, 'm', HR, 'an investigation')
+            message.tidy(state, {}, {})
+            answer = 1
+            message.tidy(state, {}, {})
+            message.tidy(state, {}, {})
+            self.assertEqual(got, [asked] * 3)
+            got.clear()
+            one.update(hold='held', hold_until=1)
+            answer = 0
+            message.tidy(state, {}, {})
+            answer = 1
+            message.tidy(state, {}, {})
+            message.tidy(state, {}, {})
+            self.assertEqual(got, [again] * 2)
+            self.assertEqual([c.args[1] for c in line.call_args_list], ['line_mailbox_asked', 'line_mailbox_again'], 'the line once')
+
+    def test_the_first_day_brings_one_notice_and_the_rest_one_a_day(self):
+        said, tell = [], lambda each, mail: said.append(each) or 1
+        state, approved, now = json.loads(json.dumps(access_.EMPTY)), {'began': 1, 'held': ['x'], 'held_at': 0}, access_.time.time()
+        with mock.patch.object(access_, 'time', types.SimpleNamespace(time=lambda: self.at)):
+            def look(kind, found, day):
+                self.at = now + day * 86400
+                access_._news(state, approved, kind, found, tell)
+            for not_yet in ({}, {'held': [], 'held_at': 0}):
+                access_._news(state, not_yet, 'special', ['a'], tell)
+            self.assertEqual((said, state['began']), ([], []), 'not before content_guard.py began')
+            look('special', ['a', 'b'], 0)
+            self.assertEqual(said, [], 'content_guard.py has something to tell first')
+            approved.update(held=[], held_at=now)
+            look('special', ['a', 'b'], .5)
+            self.assertEqual(said, [])
+            for day in (1, 1.1, 1.2):
+                look('special', ['a', 'b'], day)
+                look('two_roles', ['c'], day)
+            self.assertEqual(said, ['a'])
+            look('special', ['a', 'b', 'new'], 1.3)
+            self.assertEqual(said, ['a', 'new'], 'what is new is told at once')
+            look('special', ['a', 'b', 'new'], 2.4)
+            look('two_roles', ['c'], 2.5)
+            look('two_roles', ['c'], 3.5)
+            look('special', ['a', 'b', 'new'], 9)
+            self.assertEqual(said, ['a', 'new', 'b', 'c'])
+
     def test_the_second_role_in_a_second_account_counts_too(self):
         self.world.committed['Employee'][f'EMP-{A}'].update(cell_number='9876543210')
         self.world.committed['Employee'][f'EMP-{HR}'].update(cell_number='+91 98765 43210')
@@ -488,6 +576,7 @@ class TheMailServer(Site):
 
     def test_two_readers_of_the_same_name_are_told_apart(self):
         self.world.committed['User'][PRIYA]['full_name'] = 'Meena'
+        self.world.committed['Employee'][f'EMP-{PRIYA}']['employee_name'] = 'Meena'
         for reader in (MEENA, PRIYA):
             self.open(reader=reader)
         lines = lambda: [(o['name'], o['user']) for o in access_.mailbox_list()['open'] if o['mailbox'] == 'accounts@x']  # noqa: E731
@@ -1023,10 +1112,67 @@ class ThePersonIsTold(Site):
             self.pass_time(24 * 3600)
             self.assertRegex(self.said()[0][0], '^Your mailbox was opened')
 
+    def test_whose_mailbox_it_is_is_not_what_the_sign_in_service_shows(self):
+        next(u for u in self.users if u.username == PRIYA).name = 'Anita'
+        self.job()
+        self.emergency()
+        self.assertEqual([one['whose_name'] for one in access_.read()['tell'].values()], ['Priya'])
+
+    def test_a_broken_message_stops_no_other(self):
+        self.when = 'at_once'
+        self.emergency()
+        state = access_.read()
+        good = next(iter(state['tell'].values()))
+        good.update(told_start=False, sent={}, next=0)
+        state['tell'] = {'broken': dict(good, id='broken', until='soon'), good['id']: good}
+        told, logged = [], []
+        with mock.patch.object(message, '_tell', side_effect=lambda state, one, *_, **values: told.append(one['id']) or True), \
+                mock.patch.object(fake, 'log_error', side_effect=lambda **k: logged.append(k['title'])):
+            message.tidy(state, *access_._now())
+        self.assertEqual((told, len(logged)), ([good['id']], 1))
+        self.assertIn('broken', state['tell'], 'and it is looked at again')
+
+    def test_without_an_answer_the_person_is_told_after_seven_days(self):
+        with mock.patch.dict(owner_rules.TEXTS, self.HELD):
+            mark = self.emergency()['id']
+            hold = lambda number: self.done(OWNER, message.mailbox_message_decide, mark, 1, request_id=number)
+            hold('1234567890123457')
+            self.pass_time(14 * 86400 + 60)
+            for _ in range(5):
+                self.pass_time(86400)
+            hold('1234567890123458')                    # an answer: the days begin again after the next first question
+            self.world.notices.clear()
+            self.pass_time(14 * 86400 + 60)
+            for _ in range(owner_rules.NO_ANSWER_DAYS - 1):
+                self.pass_time(86400)
+            self.assertEqual((self.said(), self.world.notices), (([], []), [(OWNER, 'again Priya')] * owner_rules.NO_ANSWER_DAYS))
+            self.pass_time(86400)
+            self.assertRegex(self.said()[0][0], '^Your mailbox was opened')
+            self.world.notices.clear()
+            self.pass_time(3 * 86400)
+            self.assertNotIn((OWNER, 'again Priya'), self.world.notices, 'and the owner is asked no more')
+        self.assertNotIn('line_mailbox_released', self.lines(), 'nobody decided it')
+
+    def test_it_is_told_after_seven_days_also_when_no_question_reached_the_owner(self):
+        with mock.patch.dict(owner_rules.TEXTS, self.HELD):
+            mark = self.emergency()['id']
+            self.done(OWNER, message.mailbox_message_decide, mark, 1, request_id='1234567890123457')
+            with mock.patch.object(guard, '_say', return_value=0):
+                self.pass_time(14 * 86400 + 60)
+                self.assertEqual(self.said(), ([], []))
+                self.pass_time(owner_rules.NO_ANSWER_DAYS * 86400)
+            self.assertEqual(len(self.said()[0]), 1)
+
+    def test_the_days_are_those_of_a_personal_record(self):
+        from erpnext_drive_integrations.custom_hr import personal_told
+        self.assertEqual((owner_rules.NO_ANSWER_DAYS, personal_told.NO_ANSWER_DAYS), (7, 7))
+
     def test_nothing_is_held_back_while_the_owner_could_not_be_asked_again(self):
         mark = self.emergency()['id']
-        self.no('mailbox_not_ready', message.mailbox_message_hold, id=mark, reason='an investigation')
-        self.no('mailbox_not_ready', message.mailbox_message_decide, by=OWNER, id=mark, hold=1)
+        texts = {k: v for k, v in owner_rules.TEXTS.items() if not k.startswith('notice_mailbox_hold')}
+        with mock.patch.dict(owner_rules.TEXTS, texts, clear=True):
+            self.no('mailbox_not_ready', message.mailbox_message_hold, id=mark, reason='an investigation')
+            self.no('mailbox_not_ready', message.mailbox_message_decide, by=OWNER, id=mark, hold=1)
 
     def test_an_hr_head_does_not_see_their_own_and_no_log_names_the_person(self):
         logged = []
@@ -1145,7 +1291,7 @@ class NoStaffRecord(Site):
     def test_without_a_record_nothing_ends_and_the_hr_head_sees_who_it_is(self):
         self.begin()
         self.assertTrue(self.mail.reads(MEENA, 'old@x'))
-        self.assertEqual(self.listed(), [{'user': MEENA, 'name': 'Meena', 'mailboxes': ['old@x'], 'record': 'none'}])
+        self.assertEqual(self.listed(), [{'user': MEENA, 'name': MEENA, 'mailboxes': ['old@x'], 'record': 'none'}])
         self.open()
         self.assertEqual(self.listed()[0]['mailboxes'], ['accounts@x', 'old@x'])
 
@@ -1395,8 +1541,10 @@ class Monday(Site):
 
     def test_the_guide_has_every_code(self):
         text = (ROOT / 'docs/guides/content-privacy.md').read_text(encoding='utf-8')
-        for code in owner_rules.NO_TEXT_YET:
+        for code in (*owner_rules.NO_TEXT_YET, *owner_rules.MAILBOX_CODES, *(c for c in base.AGREED if c.startswith(('notice_content_', 'notice_mailbox_')))):
             self.assertTrue(f'`{code}`' in text, code)
+            if code in base.AGREED:
+                self.assertIn(base.AGREED[code].removesuffix(owner_rules.NOTHING), text)
 
     def test_the_hours_are_the_owners_within_limits(self):
         setting = app_settings.BY_KEY[access_.HOURS]

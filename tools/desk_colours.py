@@ -16,8 +16,10 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 JS = ('erpnext_drive_integrations/www/place_holder.html', 'erpnext_drive_integrations/public/session.js',
-      'integrations/drive/workspace.js', 'integrations/dms/cloud_session/session.js', 'integrations/chat/web-module/index.js')
+      'integrations/drive/workspace.js', 'integrations/dms/cloud_session/session.js', 'integrations/chat/web-module/index.js',
+      'integrations/desktop-client/app/src/colours.js')
 TS = ('integrations/mail/overlay/lib/desk-colours.ts',)
+CSS = 'integrations/desktop-client/app/pages/colours.css'   # the Windows client's own pages: attributes, no script
 BLOCK = re.compile(r'/\* DESK-COLOURS-BEGIN.*?DESK-COLOURS-END \*/', re.S)
 
 
@@ -50,6 +52,18 @@ def block(typed=False):
     return '\n'.join(out)
 
 
+def sheet():
+    """The same values as CSS variables. A name that is not in the list matches no rule but the first, the default's."""
+    own = colours()
+    out = ['/* DESK-COLOURS: the whole file is written by tools/desk_colours.py from portal/colours.json; do not edit here */']
+    for key, modes in own.table().items():
+        for mode, values in modes.items():
+            also = {'light': ':root,', 'dark': ':root[data-theme=dark],'}[mode] if key == own.DEFAULT else ''
+            out.append('%s:root[data-colour=%s][data-theme=%s]{color-scheme:%s;%s}' % (
+                also, key, mode, mode, ';'.join('--%s:%s' % one for one in values.items())))
+    return '\n'.join(out) + '\n'
+
+
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--check', action='store_true')
@@ -66,6 +80,11 @@ def main(argv=None):
             old.append(name)
             if not args.check:
                 path.write_bytes(BLOCK.sub(lambda _: want, text).encode('utf-8'))
+    path = ROOT / CSS
+    if not path.exists() or path.read_bytes().decode('utf-8') != sheet():
+        old.append(CSS)
+        if not args.check:
+            path.write_bytes(sheet().encode('utf-8'))
     if args.check and old:
         sys.exit('Not current, run tools/desk_colours.py: ' + ', '.join(old))
     print('written: ' + (', '.join(old) or 'nothing') if not args.check else 'current')

@@ -236,7 +236,7 @@ def remove_nodes_job(user, why):
         rows = [r for r in rules.devices(client.nodes()) if rules.PHONE_TAG in r['tags'] and r['key_id']]
         who = people([r['key_id'] for r in rows])
     except headscale.HeadscaleError as error:
-        frappe.log_error(title='private-network: phone nodes not removed', message=f'{why}: {error}')
+        frappe.log_error(title='private-network: phone nodes not removed', message=f'{why}: {error} {error.code}'.strip())
         return 0
     gone, failed = [], []
     for row in (r for r in rows if who.get(r['key_id']) == user):

@@ -109,15 +109,31 @@ def administrator(user):
     return bool(user.is_superuser or user.all_groups().filter(name="authentik Admins").exists())
 
 
+def outside_reader(row):
+    """An outside reader whose period runs now (P409, integrations/authentik/outside-reader): they have a browser and nothing of ours. As
+    `outside` and `state_of` there: the group alone is nothing, and what cannot be read is no."""
+    import time
+    try:
+        ours = SETTINGS["outside"]
+        mark = row.attributes.get("unformat_outside") if ours and row.type == "external" else None
+        if (not isinstance(mark, dict) or mark.get("on") is not True or type(mark.get("starts")) is not int or type(mark.get("ends")) is not int
+                or not mark["starts"] <= int(time.time()) < mark["ends"]):
+            return False
+        return (row.groups.filter(name=ours["group"]).exists() and not administrator(row)
+                and not row.all_groups().filter(name__in=ours["staff"]).exists())
+    except Exception:
+        return False
+
+
 def mark_of(user):
     """What is noted on this person (a pass, or {}), or None: the block does not hold for them. That is: it is off, nobody is
-    signing in, an account the operator exempted (never an administrator's), or it cannot be read (nobody is locked out by that)."""
+    signing in, an outside reader in their period, an account the operator exempted (never an administrator's), or it cannot be read (nobody is locked out by that)."""
     try:
         if not getattr(user, "pk", None) or everybody() is None:
             return None
         from authentik.core.models import User
         row = User.objects.filter(pk=user.pk).first()
-        if row is None or (row.username in SETTINGS["exempt"] and not administrator(row)):
+        if row is None or (row.username in SETTINGS["exempt"] and not administrator(row)) or outside_reader(row):
             return None
         mark = row.attributes.get(ATTRIBUTE) if isinstance(row.attributes, dict) else None
         return mark if isinstance(mark, dict) else {}
@@ -660,7 +676,7 @@ def for_everybody(on, by, apple=()):
             break
         try:
             mark = (person.attributes or {}).get(ATTRIBUTE)
-            if (person.username not in SETTINGS["exempt"] or administrator(person)) and not pass_lives(mark, now):
+            if (person.username not in SETTINGS["exempt"] or administrator(person)) and not pass_lives(mark, now) and not outside_reader(person):
                 if person.pk > after or person.pk in again:
                     ended += end_what_is_not_allowed(person, everything=True)
                 chat = chat and bool(tell_chat(person))       # one failure is enough to wait
@@ -799,13 +815,13 @@ def names(profile):
 def expression(profile, kind, active=True):
     settings = {'thin': sorted(profile['thin_gate_addresses']), 'desktop': sorted(profile['desktop_gate_addresses']),
                 'caller_group': profile['caller_group'], 'app': names(profile)['app'], 'texts': TEXTS,
-                'erp_clients': sorted(profile['erp_clients']), 'app_returns': profile['app_returns'], 'chat': profile['chat'], 'exempt': sorted(profile['exempt']), 'apple_group': profile['apple_group'], 'state': names(profile)['state']}
+                'erp_clients': sorted(profile['erp_clients']), 'app_returns': profile['app_returns'], 'chat': profile['chat'], 'exempt': sorted(profile['exempt']), 'apple_group': profile['apple_group'], 'outside': profile['outside_readers'], 'state': names(profile)['state']}
     return f'{HEAD}ACTIVE = {bool(active)!r}\nSETTINGS = {settings!r}\n{RULE}\n{CALLS[kind]}'
 
 
 def checked(profile):
     """The profile, or ValueError naming every problem."""
-    problems, p = [], {'name': 'browser-block', 'chat': None, 'ends_otherwise': {}, 'no_sign_in': {}, 'exempt': {}, 'apple_group': '', **profile}
+    problems, p = [], {'name': 'browser-block', 'chat': None, 'ends_otherwise': {}, 'no_sign_in': {}, 'exempt': {}, 'apple_group': '', 'outside_readers': None, **profile}
     if not isinstance(p.get('expect_base_url'), str) or not p['expect_base_url'].startswith('https://'):
         problems.append('expect_base_url: the https address of the sign-in service this profile is for')
     for key in ('thin_gate_addresses', 'desktop_gate_addresses'):
@@ -841,6 +857,11 @@ def checked(profile):
         problems.append('exempt: {user name: why}')
     if not isinstance(p['apple_group'], str):
         problems.append('apple_group: the name of the Apple exception group, or nothing')
+    outside = p['outside_readers']
+    if outside is not None and not (isinstance(outside, dict) and set(outside) == {'group', 'staff'} and isinstance(outside['group'], str) and outside['group'].strip()
+                                    and isinstance(outside['staff'], list) and outside['staff'] and all(isinstance(v, str) and v.strip() for v in outside['staff'])
+                                    and outside['group'] not in [*outside['staff'], p['apple_group'], p.get('caller_group')]):
+        problems.append('outside_readers: {group: a group of its own, staff: [every group of the staff]}, as in outside-reader/, or nothing')
     if not isinstance(p['name'], str) or not NAME.fullmatch(p['name']):
         problems.append('name: small letters, digits and "-"')
     if problems:
@@ -924,6 +945,9 @@ def _look(profile):
         account = User.objects.filter(username=name).first()
         if account is None or account.is_superuser or account.all_groups().filter(name__in=['authentik Admins', profile['caller_group']]).exists():
             problems.append(f'exempt: {name!r} is no account, or an administrator or the ERP\'s own account, which are never exempt')
+    for name in [profile['outside_readers']['group'], *profile['outside_readers']['staff']] if profile['outside_readers'] else []:
+        if not Group.objects.filter(name=name).exists():
+            problems.append(f'no group {name!r} (outside_readers): apply outside-reader/ first')
     if profile['apple_group'] and not Group.objects.filter(name=profile['apple_group']).exists():
         problems.append(f'no group {profile["apple_group"]!r}: nobody would have the Apple exception')
     providers = {p.client_id: p for p in OAuth2Provider.objects.all()}

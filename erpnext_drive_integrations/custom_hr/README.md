@@ -1036,6 +1036,11 @@ list.
 | `browser_signin_block` (owner) | no | yes or no | P198 (owner, 27 December 2026): yes: **everybody** signs in on a computer only in our Windows client or on a thin client, and on a phone or tablet only with our phone app; also in Drive, mail and chat, through the sign-in service; a pass of at most 24 hours is the only other way (`portal/browser_block.py`, [guide](../../docs/guides/sign-in.md)). The owner must have signed in through a computer of ours first (`no_windows_client`). Not in `settings`. |
 | `browser_apple_phone` (owner) | yes | yes or no | P198 (owner, 27 December 2026): while the switch above is on, members of the Apple group keep the browser on an iPhone or iPad, with their Apple passkey, until the iPhone app is out; no: it ends at once, open sessions too. Not in `settings`. |
 | `browser_apple_mac` (owner) | yes | yes or no | The same on a Mac, until the Apple client is out. Not in `settings`. |
+| `outside_days` (owner) | 30 | 1 to 90 | Days an outside reader may read, when nothing else is chosen: an auditor or inspector who reads chosen projects; longer than the most needs a new request. Not in `settings`. |
+| `outside_days_most` (owner) | 90 | 1 to 90 | Most days one access for outside readers may last: a request for more is refused; a longer time needs a new yes. Not in `settings`. |
+| `outside_session_hours` (owner) | 8 | 1 to 8 | Hours until an outside reader must sign in again: counted from the sign-in, also while they work. Not in `settings`. |
+| `outside_report_rows` (owner) | 1000 | 50 to 5000 | Most rows an outside reader sees, prints or exports in one report: a longer report is refused as a whole, never cut off. Not in `settings`. |
+| `outside_takes_per_day` (owner) | 20 | 1 to 100 | Prints and exports of one outside reader in a day: both together, by the day of the site. Not in `settings`. |
 | `screen_copies_blocked` (owner) | yes | yes or no | P198 (owner, 27 December 2026): yes: in our Windows client other programs get no picture of the window (`thinclient_sessions/desktop_client_api.py`, [guide](../../docs/guides/desktop-client.md)). A change is a settings version and the owner is told by notification and mail. Not in `settings`. |
 | `phone_key_only` (owner) | no | yes or no | P198 (owner, 27 December 2026): yes: a sign-in of the phone app without its own key counts as a computer. Look first at how many have none (`portal/browser_block.py` `phones_without_key`, [guide](../../docs/guides/sign-in.md)). Not in `settings`. |
 | `signin_person_check` (owner) | on | off, watch, on | P198 (owner, 27 December 2026): compares each session with the person the sign-in service let in (`portal/same_person.py`). On: a session of somebody else ends and the person signs in again; watch: only reported to the administrators, for a test site until its first clean run. Set below on, the owner and the administrators are told. Not in `settings`. |
@@ -1067,6 +1072,9 @@ list.
 | `windows_update_alert_days` | 7 | 3 to 30 | P198 (owner, 24 December 2026: 7 days, a setting of the administrators; the limits 3 and 30 are the developer's choice: below 3 a weekend would raise it, above 30 half of an approval's 60 days are gone): days a Windows PC in use may go without a good update check before the administrators get an alert (`desktop_updates/pcs.py`). Not in `settings`. |
 | `update_approval_remind_days` | 15 | 7 to 30 | P198 (the page is the owner's, 26 December 2026; the number and its limits are the developer's choice: 15 days before the 60 end is day 45, when the release procedure approves again; below 7 a holiday is enough to miss it): days before an update's approval ends from which `/admin-updates` asks for it again (`desktop_updates/service.py`). The administrators. Not in `settings`. |
 | `problem_remind_minutes` | 60 | 10 to 1440 | Owner, 27 December 2026 (60 minutes, a setting; the limits are the developer's choice: below 10 it comes before anybody looked, above a day it is no reminder): a numbered problem nobody took is told to the administrators again, once (`admin_alerts/problems.py`). Not in `settings`. |
+| `fault_keep_days` | 30 | 7 to 90 | The brief for this work, 28 December 2026 (30 days, a setting; the limits are the developer's choice): how long the log of a PC's fault is kept (`fault_logs/service.py`). Not in `settings`. |
+| `fault_serious_pcs` | 3 | 2 to 50 | Developer's choice, 28 December 2026: so many PCs with the same fault within an hour (a failed update: a day) are serious, and the administrators get a mail at once. Not in `settings`. |
+| `fault_serious_times` | 3 | 2 to 50 | The same, 28 December 2026: so many times one PC's screen may freeze in a day before it is serious. Not in `settings`. |
 | `windows_client_name` | ERP Desktop | up to 60 characters, no `<` or `>` | P198 (owner, 26 December 2026: the name on the page comes from a setting): the shown name of the Windows client on `/admin-updates`; give it the same value as `name` in its `config.json`. The administrators. Not in `settings`. |
 
 **The person's mailboxes** (M3, `mail_reach.py`): mailboxes are shared in the present setup (owner, 26 November 2026),
@@ -1276,7 +1284,8 @@ reads the doctype on the Desk. Calls: API.md "Site entry and exit times"; guide 
 - `erpnext_drive_integrations/custom_hr/test_checkout.py`
 - `erpnext_drive_integrations/custom_hr/integration_tests.py` (needs a live test site)
 - `erpnext_drive_integrations/custom_hr/real_database_integration_tests.py` (needs a marked test site; two approvers
-  at the same moment, a supervisor's mark sent twice, a blocked person end to end, a call the database undid). It commits
+  at the same moment, a supervisor's mark sent twice, a blocked person end to end, a call the database undid, HR's suspension while a pause
+  is lifted: this last one also runs in `.github/workflows/new-site.yml`). It commits
   made-up rows and deletes them at its end, also after a failure; what a killed run left goes at the start of the next one.
   One run at a time; no notice, mail or push of the run leaves it:
   `bench --site <site> execute erpnext_drive_integrations.custom_hr.real_database_integration_tests.run --kwargs '{"site": "<site>"}'`

@@ -1,7 +1,7 @@
 # Getting ownership back after a lost phone
 
 **Status:** draft, applies when built (P398: the server's part is built; the phone app's screens are not). **Agreed for now, to be revisited**
-(owner, 25 December 2026) · **Owner of this SOP:** owner · **Last reviewed:** 26 December 2026
+(owner, 25 December 2026) · **Owner of this SOP:** owner · **Last reviewed:** 28 December 2026
 
 The rules and the texts are in the guide [the owner and the administrators](../guides/owner-and-administrators.md).
 
@@ -30,7 +30,7 @@ The owner's phone is lost, broken or replaced. A stolen phone first: [lost phone
    2. **the master password:** from your paper. Then 24 hours of waiting. Five wrong ones close it for an hour;
    3. **the recovery email:** enter the code from it. It counts 15 minutes. Then 24 hours of waiting;
    4. **the administrators' votes:** at least 3 of 4, rounded up. Then 24 hours of waiting.
-3. After a waiting time the app asks for the face once more.
+3. After a waiting time the app asks for the face once more. The request waits one more day for that; after it you start again.
 4. None of them works: [the last resort on the server](ownership-last-resort-on-the-server.md).
 5. Afterwards: a new master password, if the old paper was used in front of anyone; remove the old phone from the phones that approve updates and
    have the new one added ([SOP](update-approval-phones.md)).
@@ -50,6 +50,12 @@ The owner's phone is lost, broken or replaced. A stolen phone first: [lost phone
 "Your master password was used to ask for a new phone. If this was not you, stop it now." It comes to the old phone and the recovery email only. Not you: stop it on the old phone, or call any
 administrator to stop it. Then make a new master password on the phone and destroy the old paper.
 
+### An owner who also administers the sign-in service
+
+No way above works for them (`signin_admin_account`, said at the first step): such a person's phone key is made in the sign-in service, by another of its
+administrators. The owner's page can show this long before (`signin_administrator`). Look at it when the owner is set up: the owner is better no
+administrator there. If nobody else is, only [the last resort](ownership-last-resort-on-the-server.md) is left.
+
 ## Checks
 
 The owner's page on the new phone shows them as the owner. All administrators got "The owner now uses a new phone. If you did not expect this, call the owner."
@@ -60,7 +66,8 @@ Date, which way was used, who was called, in the private records. Never the pass
 
 ## When it goes wrong
 
-- **The ownership went to the wrong person:** the operator takes it back on the server at once; treat it as an incident.
+- **The ownership went to the wrong person, or a stranger's phone got the owner's key:** treat it as an incident. The stranger's key goes first, then the
+  operator takes the ownership back ([the last resort](ownership-last-resort-on-the-server.md), in its order).
 - **Recovery is not offered at all:** the owner never confirmed after the update, or their face is not accepted. Only the server helps.
 - **The code does not arrive:** at most five mails a day; look in the junk folder; else the next way.
 

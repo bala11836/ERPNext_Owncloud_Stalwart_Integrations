@@ -60,8 +60,8 @@ class TheBar(unittest.TestCase):
         # Owner, 29 November 2026: the brand icon minimises every application and shows the Desk's home; there is
         # no full-screen button any more, no bell and no second home icon.
         self.assertIn('<a href="/place_holder" id="ph-home" title="Home" aria-label="Home">'
-                      '<img src="{{ entity_logo | e }}" alt=""></a><div id="ph-status" role="group"', BAR)
-        self.assertIn("$('ph-home').addEventListener('click',e=>{if(!plain(e))return;e.preventDefault();show('');});", SCRIPT)
+                      '<img src="{{ entity_logo | e }}" alt=""><b hidden></b></a><div id="ph-status" role="group"', BAR)
+        self.assertIn("$('ph-home').addEventListener('click',e=>{if(!plain(e))return;e.preventDefault();const there=", SCRIPT)
         for gone in ('ph-fullscreen', 'requestFullscreen', 'ph-bell', 'ph-notes', '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 11l8-7 8 7"/>'):
             self.assertNotIn(gone, PAGE, gone)
 
@@ -78,7 +78,7 @@ class TheBar(unittest.TestCase):
         self.assertIn('#ph-top #ph-user::before{content:"";position:absolute;inset:5px;border:1.6px solid currentColor;border-radius:50%}', PAGE)
 
     def test_its_menu_has_about_font_size_mode_and_the_ways_out(self):
-        self.assertEqual(re.findall(r'<button class="ph-row" id="([a-z-]+)"', MENU), ['ph-help-open', 'ph-about-open', 'ph-commands-open', 'ph-lock', 'ph-signout', 'ph-switch-off'])
+        self.assertEqual(re.findall(r'<button class="ph-row" id="([a-z-]+)"', MENU), ['ph-help-open', 'ph-about-open', 'ph-shortcuts-open', 'ph-put-away', 'ph-lock', 'ph-signout', 'ph-switch-off'])
         self.assertEqual(re.findall(r'data-font="([0-9.]+)"', MENU), ['0.9', '1', '1.15'])
         self.assertEqual(re.findall(r'data-theme-choice="([a-z]+)"', MENU), ['light', 'dark', 'auto'])
         self.assertLess(MENU.index('data-theme-choice'), MENU.index('id="ph-signout"'))
@@ -530,7 +530,7 @@ console.log(JSON.stringify(out));
 
     def test_the_test_refresh_box_opens_over_an_open_application(self):
         self.assertIn("right:8px;z-index:75!important;", PAGE)
-        self.assertIn("container.inert=!!menuNow();", SCRIPT)     # the click beside it reaches the Desk, not the page
+        self.assertIn("container.inert=!!((s&&s.id!=='ph-keys')||menuNow());", SCRIPT)     # the click beside it reaches the Desk, not the page
         # seen on the test site, 29 November 2026: an old rule of the refresh panel's own stylesheet hid it whenever
         # an application was open
         refresh_css = (ROOT / 'erpnext_drive_integrations/public/test-refresh.css').read_text(encoding='utf-8')

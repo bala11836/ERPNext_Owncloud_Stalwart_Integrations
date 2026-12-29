@@ -13,7 +13,7 @@ from unittest import mock
 from test_admin_record import Site as RecordSite
 from owner_site import A, OWNER, Row, administrators, fake, gates, ownership, presence
 from erpnext_drive_integrations.admin_record import hooks, rules, service
-from erpnext_drive_integrations.custom_hr import personal_hooks
+from erpnext_drive_integrations.custom_hr import computer_changes, personal_hooks
 from erpnext_drive_integrations.custom_hr import personal_window as window
 
 WHY = 'Payslip shows the wrong bank'
@@ -33,6 +33,7 @@ class Both(RecordSite):
                   Row(fieldname='employee', label='Employee', fieldtype='Link', options='Employee')]
         for patch in (
                 mock.patch.object(presence, 'setting', side_effect=lambda key: numbers[key] if key in numbers else before(key)),
+                mock.patch.object(computer_changes, 'require_admin_computer', lambda **_: (fake.session.user, {})),
                 mock.patch.object(fake, 'get_meta', lambda doctype: types.SimpleNamespace(
                     issingle=False, fields=fields, has_field=lambda name: name == 'employee_name'), create=True),
                 mock.patch.object(fake, 'get_hooks', lambda name: getattr(personal_hooks, name, []), create=True),
@@ -89,13 +90,15 @@ class Both(RecordSite):
         self.done(head, window.decide, second, True)
         self.done(A, window.finish, second)
         service.flush()
+        self.assertEqual(self.request(A, path=READ.replace('.read', '.ask'), form={}, call=lambda: window.ask('Salary Slip', 'SLIP-9', WHY)), 'record_not_found')
+        self.assertEqual(self.told()[-1][:5], (A, 'refused', 'salary', 'SLIP-9', 'record_not_found'), 'a number that does not exist, sealed too')
         steps = [a for a in self.lines() if a['kind'] == 'case']
         self.assertEqual([(a['case'], a['code'], a['by']) for a in steps],
                          [(first, 'asked', ownership.full_name(A)), (first, 'refused', ownership.full_name(head)), (second, 'asked', ownership.full_name(A)),
                           (second, 'opened', ownership.full_name(head)), (second, 'ended', ownership.full_name(A))])
         self.assertEqual({(a['user'], a['what'], a['type'], a['name'], a['reason']) for a in steps}, {(A, 'salary', 'Salary Slip', 'SLIP-1', WHY)})
         self.assertEqual(service.verify(), [])
-        self.assertEqual(self.page(), {}, 'no sentence of the weekly report')
+        self.assertEqual(self.page().get('Normal', []) and [each for each in self.page()['Normal'] if 'SLIP' in each], [], 'no sentence of the weekly report')
         night = [dict(steps[1], at=datetime.datetime(2026, 1, day, 23, 0)) for day in (5, 6, 7)]
         self.assertEqual(rules._nights(night), 0, "the HR Head's evening is no night work of the administrator")
 

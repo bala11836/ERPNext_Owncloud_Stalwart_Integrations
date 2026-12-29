@@ -5,7 +5,7 @@ const path = require('node:path');
 const crypto = require('node:crypto');
 const { WebContentsView, dialog, session, ipcMain } = require('electron');
 const { fileName, originOf, parseAddress } = require('./core.js');
-const { Sites, Filter, readNever, isFileAnswer, carried, askAddress, fromAddress, Questions, LOCKS, SANDBOX } = require('./web.js');
+const { Sites, Filter, readNever, isFileAnswer, carried, typed, resultOf, noSearch, styleOf, askAddress, fromAddress, Questions, LOCKS, SANDBOX } = require('./web.js');
 const { Files, again } = require('./files.js');
 const { readWhole } = require('./win.js');
 
@@ -13,11 +13,12 @@ const HAND_MOST = 60000;      // milliseconds a page has to take a file
 const TABS_MOST = 100;      // more than there are sites is not work
 const CLICK = 5000;      // milliseconds after a click or key in which a page may lead away to a website that is not on the list
 const ANSWER_FOR = 20000;      // milliseconds the Desk has to answer a question for a website, and its list to come after a yes
+const TITLE_MOST = 80;      // characters of a tab's name for the Desk
 const GIVEN_FOR = 10 * 60000;      // milliseconds a file picked from Drive waits for the website's question, and the other way round
 
 // A tab: {key, site, views, questions, page}. key: the site's id, or "new.1" for one that began with an address typed by hand. page: our own page in it
-// (pages/web.html), null while a website is in front: {n, kind: 'new', address, wrong} the box, or {n, kind: 'ask', url, from, typed, state, ask} the
-// question for a website that is not on the list. Its state: form, sending, opening, sent, never, too_many, failed.
+// (pages/web.html), null while a website is in front: {n, kind: 'new', address, wrong} the box (wrong: how often what was typed was no address), or {n, kind: 'ask', url, from, typed, state, ask} the
+// question for a website that is not on the list. Its state: form, sending, opening, sent, never, too_many, failed, unanswered.
 // app: {config, tell(event, bytes), log, layout(), front(view), onKey(wc, e, input), hasClick(wc)}
 class Outside {
   #tabs = []; #active = ''; #given = null; #wants = null; #used = false; #old = new Set(); #number = 0; #way = null;
@@ -52,6 +53,9 @@ class Outside {
     s.webRequest.onBeforeRequest((d, answer) => {
       if (/^(?:devtools|data|blob|about|chrome-extension):/i.test(d.url)) return answer({});
       const page = d.resourceType === 'mainFrame' || d.resourceType === 'subFrame';
+      if (d.resourceType === 'mainFrame' && d.webContents) d.webContents.asked = d.method;
+      const style = styleOf(d.url, d.resourceType, d.webContents ? d.webContents.getURL() : '');
+      if (style && this.sites.of(style)) return answer({ redirectURL: style });
       if (!this.sites.of(d.url.replace(/^ws/i, 'http'))) { if (page) this.#blocked(d.webContents, d.url, d.resourceType === 'mainFrame'); return answer({ cancel: true }); }
       // A page waits until the questions for files in its window are watched.
       const go = () => { if (page && d.webContents && d.webContents.files) d.webContents.files.sent.then(() => answer({})); else answer({}); };
@@ -84,7 +88,11 @@ class Outside {
       if (permission === 'media') return site.media && media.length > 0 && media.every(m => m === 'audio' || m === 'video');
       return permission === 'speaker-selection' ? site.media : permission === 'fullscreen' || permission === 'clipboard-sanitized-write';
     };
-    s.setPermissionRequestHandler((wc, permission, answer, d) => answer(may(permission, d.requestingUrl || '', d.mediaTypes || [])));
+    s.setPermissionRequestHandler((wc, permission, answer, d) => {
+      const yes = may(permission, d.requestingUrl || '', d.mediaTypes || []);
+      if (yes && permission === 'media' && wc) wc.captures = true;
+      answer(yes);
+    });
     s.setPermissionCheckHandler((wc, permission, origin, d) => may(permission, (d && d.requestingUrl) || origin || '', d && d.mediaType ? [d.mediaType] : []));
     s.setDisplayMediaRequestHandler((q, answer) => { this.app.log('web: the screen was refused'); answer(null); });
     s.on('will-download', (e, item, wc) => {
@@ -128,6 +136,7 @@ class Outside {
   // A frame inside a page is refused without a word: nobody asked for it. A click that leads the tab itself to a website that is not on the list shows
   // our question in that tab, one for each click; what a page's script does by itself is only told to the Desk.
   #blocked(wc, address, main) {
+    if (main && wc) address = resultOf(address, wc.getURL()) ?? address;
     this.app.log(main ? 'web: blocked' : 'web: a frame was refused');
     if (!main) return;
     const tab = wc && this.#tabOf(wc), url = askAddress(address);
@@ -164,11 +173,22 @@ class Outside {
 
   setSites(list) {
     if (!this.sites.set(list)) return false;
-    for (const t of [...this.#tabs]) if (t.site && !this.sites.get(t.site)) this.#end(t); else if (t.page && t.page.state === 'opening') this.#go(t, t.page.url);
+    for (const t of [...this.#tabs]) { this.#listed(t); if (this.#tabs.includes(t) && t.page && t.page.state === 'opening') this.#go(t, t.page.url); }
     this.filter.recheck();
     if (this.#tabs.length) this.#said = '';      // a Desk that loaded again hears what is open
     this.#changed();
     return true;
+  }
+
+  // The site of a view's page; '' for an empty window. A page that a site made itself has the site's origin in its address.
+  #siteAt(view) { const at = view.webContents.getURL().replace(/^blob:/i, ''); return !at || at === 'about:blank' ? '' : this.sites.of(at); }
+  // The tab is the site of the page in front: its name, its rights and what the Desk hears go by that.
+  #follow(tab) { const v = [...tab.views].reverse().find(x => this.#siteAt(x) !== ''), site = v && this.#siteAt(v); if (site) tab.site = site.id; else if (v || !tab.views.length) tab.site = ''; }
+  // Every page that is off the list goes, and an empty window with the page that opened it.
+  #listed(tab) {
+    let stays = !!this.sites.get(tab.site);      // for a page that is still on its way
+    for (const v of [...tab.views]) { const site = this.#siteAt(v); if (site !== '') stays = !!site; if (!stays) this.#drop(v); }
+    if (this.#tabs.includes(tab)) this.#follow(tab);
   }
 
   // One tab for each site; a site that is open already comes to the front as it was. Returns '' or why not.
@@ -177,8 +197,8 @@ class Outside {
     if (!site) { this.app.log('web: that site is not on the list'); return 'not_listed'; }
     if (!this.sites.of(site.url)) { this.app.log('web: that site is never allowed'); return 'never_allowed'; }
     this.shown = true;
-    let tab = this.#tabs.find(t => t.key === id) || this.#tabs.find(t => t.site === id);
-    if (!tab) { this.#tabs.push(tab = this.#tab(id, id)); this.#load(tab, site.url); }
+    let tab = this.#tabs.find(t => t.site === id);
+    if (!tab) { this.#tabs.push(tab = this.#tab(this.#tabs.some(t => t.key === id) ? 'new.' + ++this.#count : id, id)); this.#load(tab, site.url); }
     this.activate(tab.key);
     return '';
   }
@@ -201,14 +221,15 @@ class Outside {
     this.activate(tab.key);
   }
   #count = 0;
-  #box(tab, address) { this.#still(tab); tab.page = { n: ++this.#count, kind: 'new', address, wrong: false }; }
+  #box(tab, address) { this.#still(tab); tab.page = { n: ++this.#count, kind: 'new', address, wrong: 0 }; }
   get #asks() { const t = this.#tabs.find(x => x.key === this.#active); return this.shown && t && t.page ? t : null; }
   // What was typed in the box of the tab in front.
   go(text) {
     const tab = this.#asks;
     if (!tab || tab.page.kind !== 'new') return;
-    const url = askAddress(text, true);
-    if (url) { if (!this.#go(tab, url)) this.#question(tab, url, '', true); } else { tab.page.wrong = true; this.app.log('web: what was typed is no address'); }
+    const { url, own, words } = typed(text, (host, how) => this.sites.own(host, how)), search = words ? this.sites.search(words) : '';
+    if (own && this.app.ownLink(own)) return this.close(tab.key);
+    if (url) { if (!this.#go(tab, url)) this.#question(tab, url, '', true); } else if (search) this.#go(tab, search); else { tab.page.wrong++; this.app.log('web: what was typed is no address'); }
     this.#changed();
   }
   // Opens it in this tab, when it is on the list.
@@ -222,6 +243,7 @@ class Outside {
     return true;
   }
   #question(tab, url, from, typed) {
+    url = noSearch(url);
     this.#still(tab);
     const page = tab.page = { n: ++this.#count, kind: 'ask', url, from, typed, state: this.sites.mayAsk(url) ? 'form' : 'never', ask: '', late: null };
     this.#wants = null;
@@ -232,39 +254,42 @@ class Outside {
   // The person's reason, from the page in front.
   ask(reason) {
     const tab = this.#asks, page = tab && tab.page, why = reason.trim().slice(0, 300);
-    if (!page || page.kind !== 'ask' || !['form', 'failed'].includes(page.state) || !why) return;
+    if (!page || page.kind !== 'ask' || !['form', 'failed', 'unanswered'].includes(page.state) || !why) return;
     page.state = 'sending';
     this.#say(tab, why);
     this.#changed();
   }
   #say(tab, reason) {
     const page = tab.page, id = page.ask = crypto.randomUUID();
+    page.reason = !!reason;
     this.#still(tab);
-    page.late = setTimeout(() => this.answered(id, 'failed'), ANSWER_FOR);
-    this.app.tell({ type: 'ask', id, url: page.url, ...(page.from ? { from_url: page.from } : {}), ...(reason ? { reason } : {}) });
+    // Nobody knows then whether it was sent: the page says so, and an answer that comes later still counts.
+    page.late = setTimeout(() => { if (tab.page === page && page.state === 'sending') { page.state = 'unanswered'; this.#changed(); } }, ANSWER_FOR);
+    if (this.app.tell({ type: 'ask', id, url: page.url, ...(page.from ? { from_url: page.from } : {}), ...(reason ? { reason } : {}) }) === false) this.answered(id, 'failed');
   }
   #still(tab) { if (tab.page) { clearTimeout(tab.page.late); tab.page.late = null; } }
   // The Desk's answer. Each question is answered once; an answer to any other counts for nothing.
   answered(id, state) {
     const tab = this.#tabs.find(t => t.page && t.page.ask && t.page.ask === id);
     if (!tab) { this.app.log('web: an answer to no question'); return; }
-    const page = tab.page;
+    const page = tab.page, sent = page.reason;
     this.#still(tab);
     page.ask = '';
     if (state === 'allowed') {
       if (this.#go(tab, page.url)) { this.#changed(); return; }
       page.state = 'opening';      // the Desk's list is on its way
-      page.late = setTimeout(() => { if (tab.page === page) { page.state = 'failed'; this.#changed(); } }, ANSWER_FOR);
+      page.late = setTimeout(() => { if (tab.page === page) { page.state = 'form'; this.#changed(); } }, ANSWER_FOR);
     } else if (state === 'sent' || state === 'waiting') page.state = 'sent';
     else if (state === 'never' || state === 'not_address') page.state = 'never';
     else if (state === 'too_many') page.state = 'too_many';
-    else page.state = page.state === 'sending' ? 'failed' : 'form';      // without a reason nothing was to be sent
+    else page.state = sent && state === 'failed' ? 'failed' : 'form';      // without a reason nothing was to be sent
     this.#changed();
   }
   // Cancel: back to the website it came from, or to the box with the address still in it.
   askCancel() {
     const tab = this.#asks;
     if (!tab || tab.page.kind !== 'ask') return;
+    this.#listed(tab);
     if (tab.views.length) { this.#still(tab); tab.page = null; } else if (tab.page.typed) this.#box(tab, tab.page.url); else { this.#end(tab); return; }
     this.#changed();
   }
@@ -274,6 +299,8 @@ class Outside {
     const view = new WebContentsView({ ...(given || {}), webPreferences: { ...((given && given.webPreferences) || {}), session: this.session, sandbox: true, contextIsolation: true, nodeIntegration: false, nodeIntegrationInSubFrames: true,
       webSecurity: true, focusOnNavigation: false, plugins: false, safeDialogs: true, disableBlinkFeatures: 'FileSystemAccess,FileSystemAccessLocal,DocumentPictureInPictureAPI' } });
     tab.views.push(view);
+    // In the Desk's colour until the website is there, then white: a page may count on it. A window that a page opened may have its content at once.
+    if (!given) { view.setBackgroundColor(this.app.ground()); view.webContents.on('did-navigate', (e, address) => { if (address !== 'about:blank') view.setBackgroundColor('#ffffff'); }); }
     const wc = view.webContents;
     wc.opened = !!given;
     wc.setWebRTCIPHandlingPolicy('disable_non_proxied_udp');
@@ -286,13 +313,13 @@ class Outside {
       chooser: fill => this.#choose(wc, fill),
       lost: () => { this.app.log('web: a page was closed, its file questions could not be watched'); this.#drop(view); },
     });
-    const stay = e => { if (e.url !== 'about:blank' && e.url !== 'about:srcdoc' && !/^blob:/i.test(e.url) && !this.sites.of(e.url)) { e.preventDefault(); this.#blocked(wc, e.url, e.isMainFrame); } };
+    const stay = e => { if (e.url !== 'about:blank' && e.url !== 'about:srcdoc' && !/^blob:/i.test(e.url) && (!this.sites.of(e.url) || (e.isMainFrame && resultOf(e.url, wc.getURL()) !== null))) { e.preventDefault(); this.#blocked(wc, e.url, e.isMainFrame); } };
     wc.on('will-frame-navigate', stay);
     wc.on('will-redirect', stay);
     wc.on('will-attach-webview', e => e.preventDefault());
     wc.setWindowOpenHandler(d => {
       // A payment or sign-in page the site opens: over its own page, in its tab.
-      if (d.url && d.url !== 'about:blank' && !this.sites.of(d.url)) { this.#blocked(wc, d.url, true); return { action: 'deny' }; }
+      if (d.url && d.url !== 'about:blank' && (!this.sites.of(d.url) || resultOf(d.url, wc.getURL()) !== null)) { this.#blocked(wc, d.url, true); return { action: 'deny' }; }
       if (!tab.views.includes(view) || tab.views.length >= 5) return { action: 'deny' };
       return { action: 'allow', createWindow: options => { const v = this.#view(tab, options); this.#ready(v.webContents); this.#changed(); return v.webContents; } };
     });
@@ -303,6 +330,9 @@ class Outside {
     // A video fills the site's own area, not the screen: with the tabs gone, a site could pass for the Desk.
     wc.on('leave-html-full-screen', () => this.app.fit());
     wc.on('page-title-updated', () => this.#changed());
+    // The answer to a form is not loaded again: that would send the form once more, and this engine has no question for it.
+    wc.on('did-navigate', () => { wc.captures = false; wc.formed = wc.asked === 'POST'; wc.asked = ''; if (tab.views.includes(view)) { this.#follow(tab); this.#changed(); } });
+    for (const what of ['did-start-loading', 'did-stop-loading', 'did-navigate-in-page']) wc.on(what, () => { if (tab.views.includes(view)) this.#changed(); });
     wc.on('content-bounds-updated', e => e.preventDefault());
     return view;
   }
@@ -338,18 +368,36 @@ class Outside {
   }
 
   activate(id) { if (id && !this.#tabs.some(t => t.key === id)) return; this.#active = id; this.#wants = null; this.#changed(); }
-  // The tiles, then the open sites in their order, round.
-  step(by) { const all = ['', ...this.#tabs.map(t => t.key)]; this.activate(all[(all.indexOf(this.#active) + by + all.length) % all.length]); }
+  // Whether a page got the microphone or the camera, in any tab: it may be in a call. The engine does not say when a page lets go of them, so it counts until the page is left.
+  get captures() { return this.#tabs.some(t => t.views.some(v => v.webContents && !v.webContents.isDestroyed() && v.webContents.captures)); }
+  // The Desk asks for a tab by its id. false: there is none.
+  tab(id) { if (!this.#tabs.some(t => t.key === id)) return false; this.shown = true; this.activate(id); return true; }
+  // Back, forward and reload of a tab. null: our own page is in it.
+  #ways(tab) {
+    const view = !tab.page && tab.views[tab.views.length - 1];
+    if (!view || !view.webContents || view.webContents.isDestroyed()) return null;
+    const wc = view.webContents, all = wc.navigationHistory, at = all.getActiveIndex(), to = i => i >= 0 && i < all.length() && !!this.sites.of((all.getEntryAtIndex(i) || { url: '' }).url);
+    return { back: to(at - 1), forward: to(at + 1), loading: wc.isLoading(), reload: !wc.formed };
+  }
+  turn(key, what) {
+    const tab = this.#tabs.find(t => t.key === key), ways = tab && this.#ways(tab);
+    if (!ways) return;
+    const wc = tab.views[tab.views.length - 1].webContents;
+    if (what === 'reload') { if (ways.loading) wc.stop(); else if (ways.reload) wc.reload(); } else if (ways[what] === true) wc.navigationHistory[what === 'back' ? 'goBack' : 'goForward']();
+  }
   show() { this.shown = true; this.#changed(); }
   hide() { this.shown = false; this.#changed(); }
 
   // The view in front in a tab: the page a site opened last, else the site itself.
   get front() { const t = this.#tabs.find(x => x.key === this.#active); return this.shown && t && !t.page && t.views.length ? t.views[t.views.length - 1] : null; }
   get views() { return this.#tabs.flatMap(t => t.views); }
+  #name(t) { return t.page && t.page.kind === 'ask' ? parseAddress(t.page.url).host : (this.sites.get(t.site) || {}).name || ''; }
+  // What stands on the tab, for the Desk's list of them: never what the website calls itself.
+  #title(t) { return [...(this.#name(t) || 'New tab').replace(/[\p{Cc}\p{Cf}\p{Zl}\p{Zp}\s]+/gu, ' ').trim()].slice(0, TITLE_MOST).join(''); }
   get state() {
-    const page = (this.#tabs.find(t => t.key === this.#active) || {}).page, name = t => (t.page && t.page.kind === 'ask' ? parseAddress(t.page.url).host : (this.sites.get(t.site) || {}).name || '');
-    return { active: this.#active, tabs: this.#tabs.map(t => ({ id: t.key, name: name(t), n: t.page ? t.page.n : 0 })), sites: this.sites.list.map(({ id, name }) => ({ id, name })),
-      page: page ? (page.kind === 'new' ? { n: page.n, kind: 'new', address: page.address, wrong: page.wrong } : { n: page.n, kind: 'ask', url: page.url, state: page.state }) : null };
+    const tab = this.#tabs.find(t => t.key === this.#active) || {}, page = tab.page;
+    return { active: this.#active, tabs: this.#tabs.map(t => ({ id: t.key, name: this.#name(t), n: t.page ? t.page.n : 0, ...this.#ways(t) })), sites: this.sites.list.map(({ id, name }) => ({ id, name })),
+      page: page ? (page.kind === 'new' ? { n: page.n, kind: 'new', address: page.address, wrong: page.wrong } : { n: page.n, kind: 'ask', url: page.url, state: page.state, back: tab.views.length > 0 }) : null };
   }
 
   // The x on a tab: our question over a website first, then the page a site opened, then the site.
@@ -375,13 +423,14 @@ class Outside {
     this.app.removeView(view);
     tab.views.splice(tab.views.indexOf(view), 1);
     if (!tab.views.length && !tab.page) { this.#gone(tab); return; }
+    this.#follow(tab);
     this.#changed();
   }
   #said = '';
   #changed() {
     this.app.layout();
     this.look();
-    const tabs = this.#tabs.map(t => ({ site: t.site, active: t.key === this.#active })), now = JSON.stringify(tabs);
+    const tabs = this.#tabs.map(t => ({ site: t.site, active: t.key === this.#active, id: t.key, title: this.#title(t), current: t.key === this.#active })), now = JSON.stringify(tabs);
     if (now !== this.#said) { this.#said = now; this.app.tell({ type: 'tabs', tabs }); }
   }
 
@@ -404,4 +453,4 @@ class Outside {
   answer(info) { return this.filter.answer(info); }
 }
 
-module.exports = { Outside };
+module.exports = { Outside, ANSWER_FOR };

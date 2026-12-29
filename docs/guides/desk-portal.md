@@ -83,6 +83,7 @@ There is no full-screen button, no bell and no search box. Each application keep
 | Each application keeps its own search; the Desk has no search box. | Owner, 30 November 2026 (P53, P111): "its bad to generalize the search". Replaces ~~the Desk's universal search~~ (28 and 29 November 2026). | "Each application's own search again; the Desk keeps no search box (P53, P111)" |
 | A Search row above My Settings in every business application. | Owner, 1 December 2026 (P138). | "Search in every business application…" |
 | Sign-out is in one place, the Desk: unsaved work first, then every application's session, then single sign-on; at most 2.5 seconds' wait. | Owner, 27 November 2026 (P53): one place is clearer than five, and asking first avoids losing work. | "Sign-out moves from the applications to the Desk (P53, 27 November 2026)" |
+| Each page asks the server every 5 seconds whether the sign-in still stands, and when the person comes back to it, then at most once in 3 seconds (`ASK_AGAIN` in `session.js`, fixed). A sign-out seen in the cookies is acted on at once. | Design, 28 December 2026: changing tabs quickly brought several questions a second. |
 | Every sign-out ends on the company website. | Owner, 20 November 2026 (P56); the test site too, 1 December 2026 (P133). | "Logout ends on the website…", "Sign-out ends on the landing page on the test site too (P133)" |
 | The company front page on `www`, always reachable; the bare domain redirects to it; an original drawing, no photo. | Owner, 20 November 2026. | "Company front page on www; the bare domain redirects to it" |
 | The portal page keeps its name; only the logo is new. | Owner, 20 November 2026; replaces ~~the page named "Desk"~~ of the previous release. | "The portal page keeps its name; only the logo changed" |
@@ -238,7 +239,7 @@ There is no full-screen button, no bell and no search box. Each application keep
 pages (Alerts, Devices, the thin clients) gathered under Admin as tabs instead of each being an application of its own.
 The screens were agreed on 23 December 2026 (tables A, B, C and E; the keys of table E as changed on 24 December 2026
 with P198). Step 1 is Drive and Admin; the other applications (Mail, Chat, Paperless, the Web app) follow in later
-steps, each with its own agreed screens.
+steps, each with its own agreed screens. (Mail, Chat and the business system: steps 3 to 5, below.)
 
 **This changes** (marked in "Files open at once" below): the file tabs were on thin clients only (answer "A",
 18 December 2026); they are now on every computer, and a PC no longer opens each file in a new browser tab. Devices,
@@ -269,7 +270,7 @@ Desk menu; their pages stay where they are, so links and bookmarks still open th
 | Sign-out with unsaved work | The existing sign-out dialog | As before |
 | Closing the browser while a file is saving | The browser's own "Leave site?" | Stay or leave |
 | Signing in again, or reloading | Nothing reopens | — |
-| ~~Ctrl+PageUp / Ctrl+PageDown~~ Ctrl+Tab, with Shift back (25 December 2026) | The next / previous tab of the application in front, round the end (thin client and Windows client; a PC's browser keeps the key) | — |
+| ~~Ctrl+PageUp / Ctrl+PageDown~~ Ctrl+Tab, with Shift back (25 December 2026) | ~~The next / previous tab, round the end~~ From 28 December 2026: the last two tabs change places, or the tabs' popup (see [the two popups](#the-two-popups-about-and-shortcuts-28-december-2026)) (thin client and Windows client; a PC's browser keeps the key) | — |
 | ~~Ctrl+Tab~~ Ctrl + the key above Tab (25 December 2026) | The Desk's applications | — |
 
 **The Admin tab "Thin clients"** (`/thin-clients`), up to three sections, each for those the page it replaces let in:
@@ -295,15 +296,17 @@ Desk menu; their pages stay where they are, so links and bookmarks still open th
 - Each Admin tab keeps its page's own access rule; the server lists only the tabs the person may open
   (`admin_board/desk.py`), and every call behind a page checks the person again. Desk App Access (P189, application
   "Admin") still applies to the icon. The icon shows when the person may open at least one tab.
-- An application with only its own page shows no row. Admin with one tab still shows its row, as Drive does.
+- **Websites** is the tab after Thin clients (owner, 28 December 2026: "websites will into admin as a tab"; until then an
+  application of its own), for a System Manager as before. `#thin-client-web-sites`, a command to that page and a link in
+  another Admin tab open it.
+- An application with only its own page shows no row, nor do Mail with one mailbox and Chat with one project and nothing to ask. Admin with one tab still shows its row, as Drive does.
 - Nothing about the tabs is kept for the next sign-in or a reload.
 - A file in its own window no longer counts against the limit of open files in the Desk; it is a separate page.
 - The Admin pages are our own pages at the Desk's address: the Desk reads its keys pressed in them itself when a page has
   not the shared session script (`session.js`), which passes them on.
 - Sign-out waits only for pages that answer (another application's page, or one of ours with `session.js`).
 
-**Not decided by the screens, done this way** (to be confirmed by the owner): "Websites" (P374; "Web sites on thin clients" until 26 December 2026) stays
-an application of its own (table C does not list it); the column heading "Status" in the Thin clients section; when
+**Not decided by the screens, done this way** (to be confirmed by the owner): the column heading "Status" in the Thin clients section; when
 the ticks hide every row the list is empty without a text, and "No thin client is waiting." shows only when there is
 no thin client at all; an unknown time shows "Offline, last seen —"; when the control server does not answer, the
 waiting ones are still listed and the line under the list says "The list did not load. Nothing was changed. Press
@@ -336,6 +339,76 @@ menu; the badges.
 **Setup checklist:** nothing to set up. Deploy the ERP image; Drive's script and the editor's start page need no change
 (Drive's page already understands "file-tabs").
 
+## Tabs in the business system, Chat and Mail (P369 steps 3 to 5; owner, 22 and 28 December 2026)
+
+**Why:** the owner, 22 December 2026: "i need multiple mail boxes to add as tabs under mail / & multiple chat rooms as tabs
+under chat", "let different modules open in different tabs under the same app". 28 December 2026: "better we start with tabs as
+projects / with a suggestion to the user (who you think is stuck with one project) to spread rooms over tabs", "the changes
+should survive multiple logins across TC and WC", "build the tabs". The same on the thin client, the Windows client and in a
+browser.
+
+### Workflow
+
+| Situation | What shows | Choices |
+| --- | --- | --- |
+| Right-click a link of the left pane, a module in the pane's heading or an application on the framework's start page | "Open in a new tab" | Click it. A plain click opens in the same place, as before |
+| As many ERP tabs open as the setting allows | The same row, grey | Close a tab |
+| × on an ERP tab with unsaved work | "You have unsaved work in <tab>. If you close now, it will be lost." | "Keep working", "Close anyway" |
+| Chat | A tab for each project the person is let into; its rooms down the left | Click a tab |
+| Chat, a person with one project, never answered | "Show your rooms as tabs?" in the row | "Pick rooms", "No" |
+| Chat, rooms as tabs | "Chat" (everything), then the picked rooms, then "+" | Click, drag to another place, × closes; "+" opens "Pick a room" |
+| "Pick a room" | Every room the person is in, with its project; the picked ones ticked | Click a room; a click beside the list or Esc closes it |
+| The name's menu | "Chat tabs": "Projects", "Rooms" | Changes it at any time |
+| Mail, more than one mailbox | A tab for each mailbox, the own one first | Click a tab |
+| Mail, one mailbox | No row | |
+| Unread | A number on the tab of the project, room or mailbox; the icon in the bar shows the sum | |
+
+Ctrl+Tab and its popup move between these tabs as between all others.
+
+### Logic
+
+- **Projects are the start for everybody** (28 December 2026: replaces "all is in single tab in the beginning" of the same day).
+  Head office people get a tab for each project they are let into and one for the office. Only somebody the server knows to be
+  restricted to one project is asked about rooms, once; an answer, or a choice in the name's menu, ends the question for good.
+- **The choice, the picked rooms, their order and the answer belong to the person** and are kept on the server, never in the
+  browser. A change is sent again every 15 seconds until the server has it. Another client reads them when it starts, and when
+  Chat comes to the front and the last look is a minute old.
+- **A room, project or mailbox that is taken away** leaves the row by itself. A list that is not finished closes nothing.
+- **One chat page and one mail page.** A tab only tells the page what to show, so a text or mail being written stays. When
+  the page stays where it is (unsaved work there), the tab goes back too.
+- **The row stands still under the hand:** a new number is written into it, and it is built anew only when a tab, a name or a
+  question changed; the keyboard focus and the scrolled place stay. While a mouse button is down on it or a tab is dragged it waits,
+  at most 10 seconds after the last sign of the mouse. The same for the list "Pick a room".
+- **Chat is told nothing while another application is in front:** a room that opens there would count as read.
+- **ERP tabs** are not kept: a sign-out or a reload closes them. A link from elsewhere opens in the application's own page.
+  Only addresses of the business system get the row; every other link keeps the browser's own menu.
+- **The question at the ×** is the one the Windows client asks at its own end. Whether there is unsaved work is the form's own
+  answer, the one behind the browser's "Leave site?".
+- Names come from other servers and are written as text only.
+
+### Code
+
+- `www/place_holder.html`: blocks "P369 step 3" (the business system) and "P369 steps 4 and 5" (`pageTabs`, Mail, Chat), all in the
+  shared row `deskTabs`. The module names carry their address from `public/module-header-20261115.js` (`data-uf-path`).
+- Kept for the person: `chat_rooms.desk_tabs.get` and `chat_rooms.desk_tabs.save_chat`.
+- Setting: `erp_tabs_max` in **Desk File Tab Settings** (see "Files open at once").
+- The messages, each only between the Desk and the application's own frame at its own address:
+
+| Direction | Message | Meaning |
+| --- | --- | --- |
+| Desk → page | `{source:'cloud-desk', type:'tabs?'}` | send your list |
+| Desk → page | `{source:'cloud-desk', type:'tab', round, kind, id}` | show this: `project`, `room`, `all` (Chat), `mailbox` (Mail) |
+| page → Desk | `{source:'cloud-session', type:'tabs', ready, round, current, projects, rooms}` or `mailboxes` | the whole list, at every change, at most once a second. `round` is the last one carried out; `current` counts only with the Desk's latest round |
+
+  Limits at the Desk: 200 projects, 1000 rooms, 100 mailboxes, 50 picked rooms; an id 255 characters, a name 200.
+- Tests: `tests/test_desk_page_tabs.py` (the whole page in a headless browser, with stand-ins for Chat, Mail and the ERP).
+
+**Needs the test site:** the real chat page, webmail and ERP together, and a thin client.
+
+### Setup checklist
+
+Nothing to set up. Change `erp_tabs_max` if the computers have little memory.
+
 ## Files open at once: the file tabs (P277; owner, 16 December 2026)
 
 **Why:** a second file opened in the editor covered the first one, and the only way back was to close it (owner,
@@ -353,7 +426,7 @@ Ctrl+Pg.up/down"):
 | Another file opened | Another tab | — |
 | Closing a file with changes still saving | "Saving… the file closes when it's saved." (unchanged) | Wait |
 | One file more than the limit (default **8**; Drive's tab does not count) | "Close a file first: up to 8 files can be open at once." (only the number changed; it is the setting's) | Close a tab |
-| Ctrl+Tab, with Shift back (25 December 2026) | The next / previous tab; Ctrl+PageUp / Ctrl+PageDown are the editor's own again | — |
+| Ctrl+Tab, with Shift back (25 December 2026) | ~~The next / previous tab~~ The tab used before, or the tabs' popup (28 December 2026); Ctrl+PageUp / Ctrl+PageDown are the editor's own again | — |
 | ~~Ctrl+PageUp / Ctrl+PageDown~~ (replaced 25 December 2026) | The previous / next tab: Drive, then the files, round the end; from the Desk, from Drive and from the editor (every editor, by its start page; in spreadsheets the tab switch wins over ONLYOFFICE's own Ctrl+PageUp / Ctrl+PageDown) | — |
 
 Alt+PageUp / Alt+PageDown no longer do anything in the Desk or the editor's start page; in spreadsheets they go back to
@@ -486,6 +559,7 @@ the limit, default 4 (owner, 16 December 2026), for 4 GB thin clients.
 | Setting | Default | Range | Meaning |
 |---|---|---|---|
 | Files open at once (at most) (`files_open_max`) | 8 (owner, 20 December 2026; was 4) | 2 to 12, refused on save | How many files a person can have open at once in the Desk. One more is refused: the tab row says "Close a file first: up to <n> files can be open at once." and the file does not open. Why 4: every open file keeps its own Drive page and editor in the browser, and a 4 GB thin client is the tight case (owner, 16 December 2026) |
+| ERP tabs open at once (at most) (`erp_tabs_max`) | 8 (as for files) | 2 to 12, refused on save | How many tabs opened with "Open in a new tab" a person can have at once, all applications of the business system together; an application's own page does not count. At the limit the menu row is grey. Each tab is a whole page with its own connection |
 
 - Tests: `tests/test_desk_file_tabs.py` (the model in node, Drive's half in node with a stand-in router, the rest as
   text).
@@ -499,6 +573,8 @@ changes it; a value an admin already saved stays as saved). Deploy the Desk (ERP
 **The key is replaced (owner, 25 December 2026, P198):** Ctrl + the key above Tab, by its place, with Shift one back; Ctrl+Tab is
 for tabs now. The strip, its order and the "Web" window below stay; "User", the person's menu, is its last stop. All keys: ["The Desk's keys"](#the-desks-keys-the-menu-the-command-box-and-links-p198-third-build).
 Where this section says Ctrl+Tab, read the new key.
+**The popups are replaced (owner, 28 December 2026):** see [the two popups](#the-two-popups-about-and-shortcuts-28-december-2026). The order and
+the "Web" window (now called "Browser") below stay.
 
 **Why:** on a thin client the Desk is the whole screen, and the person moves between Mail, Chat, Drive, the business
 system and the other applications of the Desk bar many times a day.
@@ -513,7 +589,7 @@ no longer opens the strip on a thin client. The shared keys:
 | ~~Ctrl+Tab~~ | ~~Switches between the Desk's applications~~ | 24 December 2026; replaced 25 December 2026 |
 | ~~Ctrl+PageDown / Ctrl+PageUp~~ | ~~The next / previous tab (Drive and its files; the Web window's tabs)~~ | 20 December 2026; replaced 25 December 2026 |
 | Alt+PageDown / Alt+PageUp | The next / previous sheet in the spreadsheet editor (ONLYOFFICE's own; the "Visible cells" add-on's `sheetkeys.js` leaves them to it) | 20 December 2026, unchanged |
-| Alt+Home | Back to the Desk | unchanged |
+| Alt+Home | Back to the Desk | unchanged; since 28 December 2026 also Alt + the key above Tab |
 
 The editor's own use of these keys (checked 24 December 2026 in ONLYOFFICE's keyboard help for the document,
 spreadsheet and presentation editors): Ctrl+Tab and Ctrl+Shift+Tab are listed only as "switch to the next / previous
@@ -561,18 +637,22 @@ the lower / upper header) in documents.
 
 ## The name and the time over the Desk (P198, fourth build)
 
-**State:** built 27 December 2026, **on** by default at the middle strength, which the owner chose from pictures; on no server yet. Tried in a headless browser only.
+**State:** built 27 December 2026, **on** by default. 28 December 2026: fewer lines, faint (owner, from new pictures); until then at the middle strength; on no server yet. Tried in a headless browser only.
 
 **Why:** a photo of the screen taken with a phone cannot be prevented. It then shows whose screen it was, and when: "Ravi Kumar · 27 Dec 2026 · 14:30".
 
-**Which name.** The one in the person's active Employee record, which only HR changes. A person without one can change their own name in the ERP (the
-sign-in writes it only when the account is made), so the sign-in name, which they cannot change, stands beside it: "Ravi Kumar (ravi)". 60 characters
-at most, and the sign-in name is never the part cut off.
+**Which name.** The one in the person's active Employee record, which only HR changes. For an account without one it is the mail
+address and nothing else, 60 characters at most (owner, 28 December 2026). This replaces the name with the sign-in name beside it, "Ravi Kumar (ravi)",
+of 27 December. Nobody can type another name into an account ([reading for people from outside](outside-access.md), section 2).
 
 **What it does.** The line is repeated at a slant over the whole Desk: Home, every application, boxes, menus, the command box, a video or a file on
 the whole screen, and a file in its own window; on each screen where a Desk is open. It takes no click and no key, is not read out, not found by a
 search and not selected, and is never printed. Dark letters with a light edge, so it shows on light and on dark pages. It goes on every minute
 without loading anything; the time is the server's, shown in the computer's time zone.
+
+**In a narrow window** (a phone, a PC at 200 percent) one whole name can always be read (28 December 2026): where none stands whole in the window, the picture is
+shifted so that a name stands in the middle; a line that does not fit so stands in two lines, the name above the date and time; only when these do not fit
+either, the letters get smaller. A usual PC window stays as it is (`nameFit`).
 
 **When it starts:** with the release that carries it, nobody has to switch it on; an open Desk shows it when it is loaded again. **Who can switch
 it off or change its strength:** only the owner (owner, 27 December 2026: it protects the owner's data), in **Desk Web Settings**, "Name on the screen".
@@ -582,7 +662,7 @@ settings on that page save as before. Changes are in the page's history (who, wh
 | Setting | Default | Allowed |
 | --- | --- | --- |
 | `name_on_screen` | on | off, on |
-| `name_on_screen_strength` | 2 | 1 faint, 2 middle, 3 strong; else `web_setting_out_of_range`, `web_setting_not_a_number` |
+| `name_on_screen_strength` | 1 (2 until 28 December 2026; a stored 2 that nobody chose, also one that an update filled in, becomes 1 at the update, `portal/patches/name_strength.py`) | 1 faint, 2 middle, 3 strong; else `web_setting_out_of_range`, `web_setting_not_a_number` |
 
 Both: the owner only, else `owner_only`.
 
@@ -601,6 +681,54 @@ so both windows show the same.
 
 **Code:** `www/place_holder.html` (`NAME-ON-SCREEN`), `portal/web_app.py` (`NAME_SETTINGS`, `name_for_desk`, `check_owner`). **Tests:** `tests/test_desk_notices_name.py`, `tests/test_desk_web_app.py`.
 
+## The two popups, About and Shortcuts (28 December 2026)
+
+**State:** built 28 December 2026, on no server yet. Tried in a headless browser with stand-ins for both programs, not in the real ones.
+
+| Situation (thin client and Windows client) | What happens |
+| --- | --- |
+| Ctrl + the key above Tab, let go at once | The last two applications change places at once, no popup |
+| The same with Ctrl held | The applications' popup, above the middle of the screen |
+| Ctrl+Tab, quick or held | The same with the tabs of the application in front, the most recently used first; the popup below the middle, its tabs side by side as tiles like the applications (the application's picture, the name beneath in up to two lines). In the Windows client's Browser: its tabs |
+| In a popup, Ctrl held | The same key or the arrows move; Enter or a click opens; letting go of Ctrl opens the marked one; Escape or a click beside it closes it |
+| Enter or Escape held down | The page that comes in front gets nothing of it: it has the keyboard when the key is let go, however long that takes. Where the release may never be seen (the key was pressed in the small window over a thin client's Browser, or a program told it), 1.2 seconds without a repeat end it; a new press in a box or menu of the Desk ends it at once and counts. Our own pages also do nothing at an Enter that was pressed elsewhere and is still down (`deskPopped` in the shared block of keys) |
+| An arrow, Enter, Tab or Escape right after the popup's key, before the Desk has the keyboard | Never for the page behind: the arrows and Escape are for the popup, Enter and Tab do nothing. The page has them again when nothing opened (`keys-free`), or after 1.5 seconds |
+| Command box, menu, About, Shortcuts or a popup while the Browser is in front | Windows client that names `over-web`: they lie over the website, which stays drawn. A thin client that names `over-1228`: the two popups, the command box and the menu stand in one small window above its Browser, which stays drawn; About and Shortcuts not. Any older one: the website goes away meanwhile, as before |
+
+- Never both popups at once. "Web" is called **"Browser"** wherever a person reads it.
+- **The menu under the name:** "About", "Shortcuts", "Minimise" (only a Windows client that names `put-away`), "Lock", "Sign out", on a thin client "Switch off". ~~"Commands"~~ is gone
+  (owner); the command box stays on Alt+Space. **In a plain browser nothing opens the command box any more:** that key belongs to the computer there.
+- **About** in two parts: "Frappe applications" with ERPNext first; "Other applications" with six of them, and the rest behind "More", in a column to the
+  right that never makes the box higher. Below stand our own name, version and the link to the source, which the licences ask for. Beneath our name: "Thin client v1.14" or "Windows client 0.9.3",
+  whichever the Desk runs in; in an ordinary browser nothing. No Close button: a click anywhere or Escape closes it.
+- **Shortcuts** lists the keys by application, only those that work on this computer. **One list:** `portal/shortcuts.json` (its form: `portal/shortcuts.py`). A key is added there with the code that
+  handles it: `tests/test_desk_shortcuts.py` reads the sources it names and fails for a key in neither part of the list. Not read by it: ONLYOFFICE's own keys and those of Mail, Chat and Drive.
+
+| Rule | Who decided, why |
+| --- | --- |
+| A quick press swaps without a popup; arrows and Enter; Ctrl+Tab the same; two places on the screen | Owner, 28 December 2026: "its taking so much time and its failing its purpose" |
+| The tabs side by side, like the applications | Owner, 29 December 2026: "make it look like how ctrl+` shows"; replaces the list of 28 December |
+| No flip to the Desk over the Browser | Owner, 28 December 2026: "a bit surprising and unpolished" |
+| ~~About in three parts~~, no Close button, "Commands" goes, "Shortcuts" comes | Owner, 28 December 2026 |
+| About: ERPNext stands under "Frappe applications", the client's version beneath our own name; the part at the top is gone | Owner, 29 December 2026; replaces "1st will show erpnext ver & wc ver" of 28 December |
+| A release is told by the program ("ctrl-up"); once told, none is guessed by the time. Without it for 5 seconds the marked one opens | Design |
+
+**Code:** `www/place_holder.html`: `deskKeys.press`, `up`, `host` (the Windows client's words) and `thin` (the thin client's), `takeKeys`, `holdOn`, `stepSwitch`, `stepTabs`, `lay`, `shortcutsHere`.
+**Tests:** `tests/test_desk_popups.py`, `test_desk_over_web.py`, `test_desk_shortcuts.py`. **Setting it up:** nothing. The server's Desk page goes out before the two programs; each new part shows
+only when the program names it (`over-web`, `put-away`, `keys-1228`, `over-1228`).
+
+**The small window on a thin client.** The Desk asks with `{type:'thinclient-over-ask', id, on:true, box}` (the box in the page's pixels) and opens one empty window only after
+`{type:'thinclient-over', id, ok:true}`; no answer within 2.5 seconds or another one, no window, or one without the keyboard a second later: the Browser goes away meanwhile. All of it is decided about 3.75 seconds after
+the key at the latest: the thin client keeps typed keys from the website for 4 seconds. What was typed between Alt+Space and the command box comes as `{source:'thinclient', type:'typed', text}`
+and is put before what stands in the box by then: plain text, 100 characters at most, it only searches; without the box it is dropped and kept nowhere (`deskKeys.typed`).
+The thin client sends it once for each box its `commands` opened, also empty; a second one is ignored. Until it has come, an Enter waits for it and then runs the first
+hit for the whole text. That wait ends once, 500 ms after the first Enter: the Enter that waited does nothing, the box stays open, and the next Enter counts at once, because the text may
+never come. If the choice was moved before the text came, the search starts anew on the first line and an Enter
+pressed before is dropped; Enter then does nothing for another 500 ms, unless an arrow or a letter comes first. A click does not wait. The window holds a picture of the box, names as text, and
+no script; it is given no way back to the Desk. A key or a click there is done to the same line of the box in the page, and to nothing else. It ends with the box (`on:false`),
+and when the thin client closes it, that is cancel. A quick press opens none. While a helper sees the screen it is not used. Code: `layThin`, `smallDraw`; test: `SmallWindow` in
+`tests/test_desk_over_web.py`, with a stand-in for the thin client.
+
 ## The Desk's keys, the menu, the command box and links (P198, third build)
 
 **State:** built 25 December 2026, not released. Tried with real key presses in a headless browser; not on a thin client. The Windows
@@ -611,15 +739,15 @@ client's side is built and was tried with a stand-in Desk; the thin client's sid
 | Keys (thin client and Windows client; a plain browser keeps its own) | What they do |
 | --- | --- |
 | Ctrl + the key above Tab, by its place on the keyboard (Shift: back) | The applications in rotation; "User", the person's menu, is a stop |
-| Ctrl+Tab (Shift: back) | The tabs of the application in front |
+| Ctrl+Tab (Shift: back) | The tabs of the application in front (both: [the two popups](#the-two-popups-about-and-shortcuts-28-december-2026)) |
 | Alt+Space | The command box; in the Windows client only while it is in front |
-| Alt+Home | The Desk's Home |
+| ~~Alt+Home~~ Alt + the key above Tab, by its place (28 December 2026, owner: everything with the left hand) | The Desk's Home. Alt+Home, the key before, still works and is no longer listed. With Shift or Ctrl held too: nothing |
 | Ctrl+PageUp / PageDown, Alt+PageUp / PageDown | Not ours: the editor's own |
 | Alt+F4, F5, Ctrl+R, Ctrl+F5, Ctrl+Shift+R, Ctrl+N | Nothing, in every frame |
 
 | Situation | Text | Choices |
 | --- | --- | --- |
-| The person's menu, at the bottom | "Commands", "Lock", "Sign out"; on a thin client also "Switch off" | |
+| The person's menu, at the bottom | ~~"Commands"~~ "Shortcuts", "Minimise" (28 December 2026), "Lock", "Sign out"; on a thin client also "Switch off" | |
 | The command box | "Type a command"; nothing fits: "No command found." | Arrows, Enter, Escape |
 | Lock did not work | "It did not work. The screen is not locked. Try again." | "OK" |
 | Switch off with unsaved work | "You have unsaved work in Mail. If you switch off now, it will be lost." | "Keep working", "Switch off anyway" |
@@ -1066,8 +1194,17 @@ requried", "only admin", then "go, add it to this build".
 |:--|:--|:--|
 | Mail | unread in the inbox | opens Mail |
 | Chat | unread messages and invitations | opens Chat |
-| Approvals | decisions waiting, as in the Inbox | the Inbox's decisions |
-| Tasks | open tasks; red with the overdue number when any is late | the Inbox's work list |
+| The logo | approvals and open tasks together; grey, red as soon as a task is overdue | the page under it |
+
+**From 28 December 2026** (owner: "approvals & tasks will go under cockpit (logo) as tabs"; replaces their two icons of
+4 December) the page under the logo has three tabs: **Home**, the page as it was; **Approvals**, only "Needs my decision",
+with the number of decisions; **Tasks**, only "My work" (Mine | Team), with the number of open tasks, or in red the overdue
+ones. It is one page: a tab hides the other parts (`homeTabs` in `www/place_holder.html`, `data-tab` in
+`public/team_tasks/inbox.css`). The same in a phone's browser, on the thin client and in the Windows client, whose notices
+about an approval or a task open the tab. The logo comes back to the tab that was left; clicked again, with that page in front, it opens Home. Alt + the key above Tab always opens Home
+(owner, 28 December 2026: "ok build c"). The numbers are read every
+minute, when the page under the logo comes to the front, with its list, and after a document was saved or decided in the Desk
+(at most every 5 seconds); without an answer in 15 seconds they go. Test: `tests/test_desk_home_tabs.py`.
 
 No number means not known yet (Mail or Chat not signed in) or nothing waiting. Counts refresh every minute
 (`portal.desk.counts` for approvals and tasks). Inside the Desk on a computer the Frappe left pane stays on every
@@ -1075,7 +1212,7 @@ page, and one foldable menu section is open at a time. No settings, and no step 
 
 ### Added the same day (owner, 4 December 2026)
 
-- **Top bar:** Mail, Chat, Approvals and Tasks stand beside the brand icon in place of the coloured Mail and Chat; the
+- **Top bar:** Mail and Chat (until 28 December 2026 Approvals and Tasks too) stand beside the brand icon in place of the coloured Mail and Chat; the
   other applications have plain single-colour outlines; the person's button is the initial in a thin ring.
 - **Phone menu:** on phones one list: the app's modules, the one on screen unfolded, screens indented, a module's own
   headers one step further; unfolding changes no page, one at a time; a page without the framework's header gets a slim

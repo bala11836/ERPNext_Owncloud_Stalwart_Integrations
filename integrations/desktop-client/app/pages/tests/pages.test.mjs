@@ -8,6 +8,7 @@ import {existsSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSyn
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {fileURLToPath} from 'node:url';
+import colours from '../../src/colours.js';
 
 const pages = fileURLToPath(new URL('..', import.meta.url));
 const chrome = [process.env.CHROME, 'C:/Program Files/Google/Chrome/Application/chrome.exe',
@@ -27,9 +28,9 @@ before(async () => {
   assert.ok(chrome, 'no Chrome or Edge found; set CHROME');
   server = createServer((q, r) => {
     asked.push(q.url);
-    const name = q.url.slice(1).split('?')[0];
+    const name = q.url.slice(1).split('?')[0], theme = new URL(q.url, 'http://x').searchParams;
     if (!readdirSync(pages).includes(name) || !types[name.split('.').pop()]) { r.writeHead(404).end(); return; }
-    r.writeHead(200, {'content-type': types[name.split('.').pop()]}).end(readFileSync(join(pages, name)));
+    r.writeHead(200, {'content-type': types[name.split('.').pop()]}).end(name.endsWith('.html') ? colours.themed(readFileSync(join(pages, name), 'utf8'), {colour: theme.get('colour'), dark: theme.get('dark') === 'true'}) : readFileSync(join(pages, name)));
   });
   await new Promise((r) => server.listen(0, '127.0.0.1', r));
   base = `http://127.0.0.1:${server.address().port}/`;
@@ -57,7 +58,7 @@ after(async () => {
   rmSync(profile, {recursive: true, force: true, maxRetries: 10, retryDelay: 200});
 });
 
-async function open(name, state, {width = 1920, height = 1080, dark = false} = {}) {
+async function open(name, state, {width = 1920, height = 1080, dark = false, colour = 'unformat'} = {}) {
   const {targetId} = await send('Target.createTarget', {url: 'about:blank'});
   const {sessionId} = await send('Target.attachToTarget', {targetId, flatten: true});
   const s = (m, p) => send(m, p, sessionId);
@@ -67,7 +68,7 @@ async function open(name, state, {width = 1920, height = 1080, dark = false} = {
   await s('Page.addScriptToEvaluateOnNewDocument', {source: `window.said=[];let st=${JSON.stringify(state)},fn=[];
     window.wcPage=Object.freeze({state:()=>st,on:(e,f)=>{if(e==='state')fn.push(f)},act:(n,id)=>said.push(id===undefined?n:n+' '+id)});
     window.tell=n=>{st=n;fn.forEach(f=>f(st))}`});
-  await s('Page.navigate', {url: base + name + '.html'});
+  await s('Page.navigate', {url: `${base}${name}.html?colour=${colour}&dark=${dark}`});
   const run = async (expression) => {
     const r = await s('Runtime.evaluate', {expression, returnByValue: true, awaitPromise: true});
     assert.ok(!r.exceptionDetails, r.exceptionDetails && r.exceptionDetails.text);
@@ -90,7 +91,7 @@ async function open(name, state, {width = 1920, height = 1080, dark = false} = {
 }
 
 const WAITS = 1300;     // longer than Allow waits
-const STRIPS = ['support-bar', 'download', 'strip', 'find'];
+const STRIPS = ['support-bar', 'download', 'find', 'rights'];
 const LAST = 'No connection. This is the last copy.';
 // page, state, the exact text shown, the buttons and what each one says to the app
 const table = [
@@ -109,7 +110,8 @@ const table = [
   ['support-ask', {name: 'A. Person'}, 'A. Person wants to help you and asks to see this window. Nothing is shown unless you allow it. You can end it at any time.\nAllow\nDecline', {Allow: 'allow', Decline: 'decline'}],
   ['support-bar', {name: 'A. Person'}, 'A. Person is seeing this window.\nEnd now', {'End now': 'end_support'}],
   ['support-bar', {name: 'A. Person', code: 'covered'}, "A. Person can't see this page.\nEnd now", {'End now': 'end_support'}],
-  ['strip', {}, '\u00d7', {'\u00d7': 'put_away'}],
+  ['rights', {}, 'Full rights for a short time\nEnd full rights now', {'End full rights now': 'end_rights'}],
+  ['rights', {code: 'time', left: '29:05'}, 'Full rights for a short time\nTime left: 29:05\nEnd full rights now', {'End full rights now': 'end_rights'}],
   ['download', {code: 'failed'}, 'The file was not downloaded. Try again.\nClose', {Close: 'close'}],
   ['download', {code: 'blocked'}, 'This file was blocked. It is not from one of our sites.\nClose', {Close: 'close'}],
   ['paused', {product: 'ERP Desktop'}, 'ERP Desktop is paused for a security update. Use your phone for now.\nClose', {Close: 'close'}],
@@ -216,17 +218,30 @@ test('the start page says after 8 seconds that it waits for the network', async 
 
 test('a new tab and the question for a site that is not on the list', async () => {
   const HINT = 'Type or paste a website address', tab = [{id: 'new.1', name: '', n: 1}];
-  const p = await open('web', {active: 'new.1', tabs: tab, sites: [], page: {n: 1, kind: 'new', address: '', wrong: false}});
+  const p = await open('web', {active: 'new.1', tabs: tab, sites: [], page: {n: 1, kind: 'new', address: '', wrong: 0}});
   if (process.env.PICTURES) await p.picture(join(process.env.PICTURES, 'web-new-tab.png'));
   assert.deepEqual(await p.run(`(()=>{const i=document.querySelector('#own input');return [i.placeholder,i.getAttribute('aria-label'),i.autocomplete,document.activeElement===i]})()`), [HINT, HINT, 'off', true]);
+  assert.deepEqual(await p.run(`(()=>{const t=document.querySelector('[data-site]'),n=document.getElementById('new');return [t.querySelector('.name').textContent,t.title,t.getAttribute('aria-label'),n.title,n.getAttribute('aria-label')]})()`), Array(5).fill('New tab'));
   await p.s('Input.insertText', {text: ' other.example.org/x '});
   await p.run(`tell({...wcPage.state(),tabs:[]})`);
   await p.key('Enter', 13);
   assert.deepEqual(await p.run('said'), ['go other.example.org/x'], 'what was typed stays when only the tabs change');
-  await p.run(`said.length=0;tell({...wcPage.state(),page:{n:1,kind:'new',address:'',wrong:true}})`);
+  await p.run(`said.length=0;tell({...wcPage.state(),page:{n:1,kind:'new',address:'',wrong:1}})`);
+  const under = () => p.run(`[document.querySelector('#own .said').textContent,document.querySelector('#own input').value.trim()]`), NOT = 'This is not a website address. Check it and try again.';
+  assert.deepEqual(await under(), [NOT, 'other.example.org/x'], 'what was typed stays');
   assert.equal(await p.run(`document.querySelector('#own input').getAttribute('aria-invalid')`), 'true');
+  await p.s('Input.insertText', {text: 'cheap <b>flights</b>'});
+  await p.run(`tell({...wcPage.state(),tabs:[]})`);
+  assert.deepEqual(await under(), ['', 'cheap <b>flights</b>'], 'the line goes when the person types again, and does not come back by itself');
+  await p.run(`tell({...wcPage.state(),page:{n:1,kind:'new',address:'',wrong:2}})`);
+  assert.deepEqual(await under(), [NOT, 'cheap <b>flights</b>']);
+  const [x, y] = await p.run(`(()=>{const r=document.getElementById('new').getBoundingClientRect();return [r.x+r.width/2,r.y+r.height/2]})()`);
+  for (const type of ['mousePressed', 'mouseReleased']) await p.s('Input.dispatchMouseEvent', {type, x, y, button: 'left', clickCount: 1});
+  await p.s('Input.insertText', {text: 'typed'});
+  assert.deepEqual(await under(), ['', 'typed'], 'the + with its box there already: the keyboard goes back into it');
+  assert.deepEqual(await p.run('said.splice(0)'), ['new_tab']);
   const url = 'https://other.example.org/<b>x</b>?id=7';
-  const ask = async (state, n = 2) => { await p.run(`tell(${JSON.stringify({active: 'new.1', tabs: [{id: 'new.1', name: 'other.example.org', n}], sites: [], page: {n, kind: 'ask', url, state}})})`); await wait(50); };
+  const ask = async (state, n = 2, back = false) => { await p.run(`tell(${JSON.stringify({active: 'new.1', tabs: [{id: 'new.1', name: 'other.example.org', n}], sites: [], page: {n, kind: 'ask', url, state, back}})})`); await wait(50); };
   const own = () => p.run(`document.getElementById('own').innerText.replace(/\\s*\\n+\\s*/g,'\\n').trim()`);
   await ask('form');
   assert.equal(await own(), `This site is not on our list. Why do you need it?\n${url}\nAsk admin to allow\nCancel`);
@@ -242,15 +257,28 @@ test('a new tab and the question for a site that is not on the list', async () =
   await ask('sending');
   assert.equal(await p.run(`document.querySelector('#own .ask').disabled`), true);
   await ask('failed');
-  assert.match(await own(), /Could not send\. Nothing was sent\./);
+  assert.match(await own(), /Could not send\. Nothing was sent\. Please try again\./);
   assert.equal(await p.run(`document.querySelector('#own .why').value`), 'For the tender', 'the reason is still there');
+  await ask('unanswered');
+  assert.match(await own(), /\nNo answer yet\. It may have been sent\. Ask again only if nobody answers\.\n/);
+  assert.deepEqual(await p.run(`[document.querySelector('#own .why').value,document.querySelector('#own .why').disabled,document.querySelector('#own .ask').disabled]`), ['For the tender', false, false]);
+  if (process.env.PICTURES) await p.picture(join(process.env.PICTURES, 'web-no-answer.png'));
   for (const [state, text] of [['sent', 'Sent to your administrator.'], ['never', 'This site is not allowed.'], ['too_many', 'You have asked for many sites today. Try again tomorrow, or talk to your administrator.']]) {
     await ask(state);
     assert.equal(await own(), `${text}\n${url}`);
     await ask('form', 3);
+    await ask(state, 3, true);
+    assert.equal(await own(), `${text}\n${url}\nBack`, 'a website is behind it');
+    await p.run('said.length=0');
+    await p.click('Back');
+    assert.deepEqual(await p.run('said'), ['ask_cancel']);
+    if (process.env.PICTURES && state === 'sent') await p.picture(join(process.env.PICTURES, 'web-sent-back.png'));
+    await ask('form', 4);
   }
   await p.run(`tell({active:'',tabs:[],sites:[]})`);
   assert.equal(await p.run(`document.documentElement.innerHTML.includes('example')`), false, 'nothing typed is left');
+  await p.run(`tell({active:'bank',tabs:[{id:'bank',name:'Bank',n:0}],sites:[{id:'bank',name:'Bank'}],covered:true})`);
+  assert.equal(await p.run(`document.getElementById('tiles').hidden`), true, 'a covered website: nothing in its place');
   await p.run('said.length=0');
   await p.click('+');
   assert.deepEqual(await p.run('said'), ['new_tab']);
@@ -260,6 +288,7 @@ test('a new tab and the question for a site that is not on the list', async () =
 test('the name over the outside websites', async () => {
   const p = await open('mark', {name: 'A. <Person> \u00b7 27 Dec 2026 \u00b7 09:05', strength: 2});
   await wait(100);
+  assert.deepEqual(await p.run('said'), ['drawn']);
   assert.match(await p.run(`decodeURIComponent(document.getElementById('mark').style.backgroundImage)`), /opacity="0\.13".*A\. &#60;Person&#62; \u00b7 27 Dec 2026/);
   assert.deepEqual(await p.run(`[document.body.innerText.trim(),getComputedStyle(document.body).backgroundColor]`), ['', 'rgba(0, 0, 0, 0)']);
   await p.close();
@@ -284,6 +313,36 @@ test('the outside websites: tabs and tiles, each by its own name', async () => {
   await p.close();
 });
 
+test('back, forward and reload stand in the tab, grey where there is nothing to do', async () => {
+  const t = (id, more) => ({id, name: 'Example ' + id, n: 0, back: true, forward: false, loading: false, reload: true, ...more}), state = {active: 'a', sites: [], tabs: [t('a'), t('b', {reload: false})]};
+  const p = await open('web', state, {width: 1200, height: 600});
+  assert.equal(await p.run('document.title'), 'Browser');
+  assert.equal(await p.run(`document.querySelectorAll('h1').length`), 0);
+  if (process.env.PICTURES) await p.picture(join(process.env.PICTURES, 'web-tabs.png'));
+  const seen = (id) => p.run(`[...document.querySelectorAll('[data-site=${id}] .way')].filter(b=>b.offsetParent).map(b=>[b.title,b.getAttribute('aria-label'),b.disabled])`);
+  assert.deepEqual(await seen('a'), [['Back', 'Back', false], ['Forward', 'Forward', true], ['Reload', 'Reload', false]]);
+  assert.deepEqual((await seen('b')).map((x) => x[2]), [false, true, true]);
+  const press = async (what) => {
+    const [x, y] = await p.run(`(()=>{const r=document.querySelector(${JSON.stringify(what)}).getBoundingClientRect();return [r.x+r.width/2,r.y+r.height/2]})()`);
+    await p.s('Input.dispatchMouseEvent', {type: 'mousePressed', x, y, button: 'left', clickCount: 1});
+    await p.run(`tell({...wcPage.state(),tabs:wcPage.state().tabs.map(t=>({...t,loading:!t.loading}))})`);      // it says something new while the button is down
+    await p.s('Input.dispatchMouseEvent', {type: 'mouseReleased', x, y, button: 'left', clickCount: 1});
+  };
+  for (const way of ['back', 'forward', 'reload']) await press(`[data-site=a] [data-way=${way}]`);
+  await press('[data-site=b] [data-way=back]');
+  await press('[data-site=b] .name');
+  assert.deepEqual(await p.run('said'), ['back a', 'reload a', 'back b', 'show_site b']);
+  assert.equal(await p.run(`document.querySelector('[data-site=b] .way.busy').title`), 'Reload');
+  const order = await p.run(`['[data-way=back]','[data-way=forward]','[data-way=reload]','.name','.close'].map(s=>document.querySelector('[data-site=a] '+s).getBoundingClientRect().x)`);
+  assert.deepEqual(order, [...order].sort((a, b) => a - b), 'the x is the last');
+  const many = Array.from({length: 12}, (_, i) => t('n' + i));
+  await p.run(`tell(${JSON.stringify({active: 'n3', sites: [], tabs: many})})`);
+  if (process.env.PICTURES) await p.picture(join(process.env.PICTURES, 'web-tabs-narrow.png'));
+  assert.deepEqual([(await seen('n3')).length, (await seen('n4')).length], [3, 0], 'narrow tabs: only the one in front');
+  assert.ok(await p.run(`[...document.querySelectorAll('.tab .close')].every(x=>x.offsetParent&&x.getBoundingClientRect().right<=x.closest('.tab').getBoundingClientRect().right)`));
+  await p.close();
+});
+
 test('the find bar and the picture of what to share', async () => {
   const f = await open('find', {code: '1/3'}, {width: 340, height: 44});
   await f.s('Input.insertText', {text: 'two words'});
@@ -300,6 +359,29 @@ test('the find bar and the picture of what to share', async () => {
   await p.close();
 });
 
+test('pages in every colour, light and dark', async () => {
+  const rgb = (h) => `rgb(${[1, 3, 5].map((i) => parseInt(h.slice(i, i + 2), 16)).join(', ')})`;
+  for (const name of ['web', 'paused']) for (const [colour, modes] of Object.entries(colours.DESK_COLOURS)) for (const dark of [false, true]) {
+    const p = await open(name, name === 'web' ? {page: {n: 1, kind: 'ask', url: 'https://other.example.org/', state: 'form'}} : {product: 'X'}, {colour, dark, height: 600}), c = modes[dark ? 'dark' : 'light'];
+    assert.equal(await p.run('getComputedStyle(document.body).backgroundColor'), rgb(c.canvas), `${name} ${colour} ${dark}`);
+    if (name === 'web') assert.deepEqual(await p.run(`[getComputedStyle(document.getElementById('row')).backgroundColor,getComputedStyle(document.querySelector('.ask')).backgroundColor]`), [rgb(c.side), rgb(c.button)]);
+    await p.close();
+  }
+});
+
+test('a name whose picture cannot be drawn is not said to be there', async () => {
+  const p = await open('mark', {name: 'A\ufffe', strength: 2});      // no character of an SVG: the engine refuses the picture
+  await wait(500);
+  assert.deepEqual(await p.run(`[said, document.getElementById('mark').style.backgroundImage]`), [[], '']);
+  await p.run(`tell({name: 'A. Person', strength: 2})`);
+  await wait(500);
+  assert.deepEqual(await p.run('said'), ['drawn']);
+  await p.run(`tell({name: 'B\ufffe', strength: 2})`);
+  await wait(500);
+  assert.deepEqual(await p.run(`[said.length, decodeURIComponent(document.getElementById('mark').style.backgroundImage).includes('A. Person')]`), [1, true], 'the one before stays');
+  await p.close();
+});
+
 test('nothing from outside, and no error in any page', () => {
   const own = readdirSync(pages).filter((n) => /\.(html|css|js|svg)$/.test(n));
   for (const n of own.filter((n) => n.endsWith('.html'))) {
@@ -307,8 +389,31 @@ test('nothing from outside, and no error in any page', () => {
     assert.match(s, /http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'( data:)?; base-uri 'none'; form-action 'none'"/, n);
     assert.doesNotMatch(s, /https?:|<script>|<style|style="|\son\w+=/, n);
   }
-  assert.deepEqual([...new Set(asked)].filter((u) => !own.includes(u.slice(1)) && u !== '/favicon.ico'), []);
+  assert.deepEqual([...new Set(asked)].filter((u) => !own.includes(u.slice(1).split('?')[0]) && u !== '/favicon.ico'), []);
   assert.deepEqual(problems.filter((p) => !/favicon|404/.test(p)), []);
   const brand = fileURLToPath(new URL('../../../../../branding/unformat/logo.svg', import.meta.url));
   assert.equal(readFileSync(join(pages, 'logo.svg'), 'utf8'), readFileSync(brand, 'utf8'));
+});
+
+test('the name is drawn anew for another size of the window', async () => {
+  const p = await open('mark', {name: 'A. Person With A Longer Name \u00b7 27 Dec 2026 \u00b7 09:05', strength: 1}, {width: 1280, height: 720});
+  const now = () => p.run(`[decodeURIComponent(document.getElementById('mark').style.backgroundImage).split('<text').length, document.getElementById('mark').style.backgroundPosition]`);
+  for (let i = 0; i < 50 && (await p.run('said')).length < 1; i++) await new Promise((d) => setTimeout(d, 50));
+  const wide = await now();
+  assert.deepEqual(wide, [19, '0px 0px']);
+  await p.s('Emulation.setDeviceMetricsOverride', {width: 360, height: 640, deviceScaleFactor: 1, mobile: false});
+  for (let i = 0; i < 50 && (await p.run('said')).length < 2; i++) await new Promise((d) => setTimeout(d, 50));
+  assert.notDeepEqual(await now(), wide);
+  // `drawn` is said when the new picture is there; the old one goes with the next pictures of the screen.
+  for (let i = 0; i < 100 && (await p.run('document.querySelectorAll("#mark").length')) !== 1; i++) await new Promise((d) => setTimeout(d, 50));
+  // The same picture again: nothing is drawn and nothing said.
+  await p.run(`window.seen = 0; new MutationObserver((l) => { seen += l.length; }).observe(document.body, {childList: true, subtree: true, attributes: true}); dispatchEvent(new Event('resize')); 0`);
+  await new Promise((d) => setTimeout(d, 300));
+  assert.deepEqual(await p.run('[seen, said.length, document.querySelectorAll("#mark").length]'), [0, 2, 1]);
+  // Another one: the old goes only when the new one is there.
+  await p.run(`window.least = 9; new MutationObserver(() => { least = Math.min(least, [...document.querySelectorAll('#mark')].filter((e) => e.style.backgroundImage).length); }).observe(document.body, {childList: true, subtree: true, attributes: true}); tell({name: 'B. Person', strength: 1}); 0`);
+  for (let i = 0; i < 50 && !(await p.run('seen > 1 && document.querySelectorAll("#mark").length === 1')); i++) await new Promise((d) => setTimeout(d, 50));
+  assert.deepEqual(await p.run(`[least, said.length, document.querySelectorAll('#mark').length, decodeURIComponent(document.getElementById('mark').style.backgroundImage).includes('B. Person')]`), [1, 3, 1, true]);
+  if (process.env.PICTURES) await p.picture(join(process.env.PICTURES, 'mark-narrow.png'));
+  await p.close();
 });

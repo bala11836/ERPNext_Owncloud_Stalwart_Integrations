@@ -669,19 +669,27 @@ class PayPrivacy(Harness):
                         Doc(name='SH-3', share_doctype='Salary Slip', share_name='SS-1', user=None, everyone=1)]
             if doctype == 'ToDo':
                 return [Doc(name='TD-1', reference_type='Salary Slip', reference_name='SS-1', allocated_to='hr@x'),
-                        Doc(name='TD-2', reference_type='Salary Slip', reference_name='SS-1', allocated_to='head@x')]
+                        Doc(name='TD-2', reference_type='Salary Slip', reference_name='SS-1', allocated_to='head@x'),
+                        Doc(name='TD-3', reference_type='Salary Slip', reference_name='GONE', allocated_to='hr@x')]
             return []
         self.frappe.get_all = get_all
-        removed = []
+        removed, closed = [], []
         assign_to = types.ModuleType('frappe.desk.form.assign_to')
-        assign_to._remove = lambda doctype, name, user, ignore_permissions=False: removed.append(
-            (doctype, name, user, ignore_permissions))
+        self.frappe.LinkValidationError = type('LinkValidationError', (Exception,), {})
+        self.frappe.db.set_value = lambda *a, **k: closed.append(a)
+        self.frappe.get_doc = lambda doctype, name: types.SimpleNamespace(update_in_reference=lambda: closed.append(name))
+
+        def remove(doctype, name, user, ignore_permissions=False):
+            if name == 'GONE':   # Frappe saves no assignment whose record is gone
+                raise self.frappe.LinkValidationError
+            removed.append((doctype, name, user, ignore_permissions))
+        assign_to._remove = remove
         names = ('frappe.desk', 'frappe.desk.form', 'frappe.desk.form.assign_to')
         saved = {n: sys.modules.get(n) for n in names}
         sys.modules['frappe.desk'], sys.modules['frappe.desk.form'] = types.ModuleType('a'), types.ModuleType('b')
         sys.modules['frappe.desk.form.assign_to'] = assign_to
         try:
-            self.assertEqual(pay.remove_old_shares(), {'shares': 2, 'assignments': 1})
+            self.assertEqual(pay.remove_old_shares(), {'shares': 2, 'assignments': 2})
         finally:
             for n, module in saved.items():
                 if module is None:
@@ -690,6 +698,7 @@ class PayPrivacy(Harness):
                     sys.modules[n] = module
         self.assertEqual(deleted, [('DocShare', 'SH-1'), ('DocShare', 'SH-3')])
         self.assertEqual(removed, [('Salary Slip', 'SS-1', 'hr@x', True)], 'cancelled the Frappe way, not deleted')
+        self.assertEqual(closed, [('ToDo', 'TD-3', 'status', 'Cancelled'), 'TD-3'], 'and closed directly when its record is gone')
 
     def test_old_assignment_rules_over_pay_are_disabled(self):
         pay = self.m.pay
@@ -721,14 +730,15 @@ class PayPrivacy(Harness):
                  'frappe.custom.doctype.property_setter.property_setter', 'frappe.permissions')
         with unittest.mock.patch.dict(sys.modules, {**{n: types.ModuleType(n) for n in names[:-2]},
                                                     names[-2]: property_setter, names[-1]: permissions}):
-            data.setup()
+            with unittest.mock.patch.object(data, '_show_nowhere', create=True):
+                data.setup()
         self.assertEqual({(d, f, level) for d, f, _p, level in setters},
-                         {('Employee', f, level) for f, level in rules.EMPLOYEE_LEVELS.items()} | {('User', 'birth_date', 2)})
+                         {('Employee', f, level) for f, level in rules.EMPLOYEE_LEVELS.items()} | {('User', 'birth_date', 2), ('Access Log', 'page', 2)})
         for each in (*rules.TYPES, 'Employee'):
             self.assertIn(('Custom DocPerm', 'C-' + each, 'role', 'Owner Records'), moved)
         self.assertEqual({r for r in rights if r[1] == 'System Manager'}, {('Employee', 'System Manager', 0, 'read')})
         self.assertEqual({r[2] for r in rights if r[1] == 'HR User'}, {2}, 'the HR Exec: personal data, no pay')
-        self.assertEqual({r[2] for r in rights if r[1] == 'HR Manager' and r[0] != 'Email Queue'}, {1, 2})
+        self.assertEqual({r[2] for r in rights if r[1] == 'HR Manager' and r[0] not in ('Email Queue', *rules.TAX_PAPERS)}, {1, 2})
         self.assertEqual({r[1:] for r in rights if r[0] == 'Email Queue'}, {('HR Manager', 0, 'read')}, 'a payslip that was not sent')
 
     def test_my_pay_details_is_only_ones_own(self):

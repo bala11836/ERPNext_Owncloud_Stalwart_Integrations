@@ -5,6 +5,7 @@ name, department, phone and account. The owner sees what the owner saw before th
 
 * `setup` (after every migrate): the personal fields of Employee stand on levels 1 (pay) and 2 (the rest), and every right that
   System Manager had on a personal record type moves to the role Owner Records, which only the owner's account holds.
+  The HR Head reads the tax papers of India Payroll too; making and filing them stays with its role Payroll Manager.
 * `kept_query`, `kept_permission`: Frappe keeps copies (versions, deleted records, comments, mails, logs). Those about personal
   records are shown to nobody who may not see them all.
 * `watch_forms`: Frappe sends every old and new value of a record with its form, whatever level the field has.
@@ -29,8 +30,10 @@ KEPT = {'Version': 'ref_doctype', 'Deleted Document': 'deleted_doctype', 'Commen
 SENDS = {'Notification': 'document_type', 'Webhook': 'webhook_doctype', 'Print Format': 'doc_type', 'Auto Repeat': 'reference_doctype',
          'Web Form': 'doc_type', 'Assignment Rule': 'document_type', 'Milestone Tracker': 'document_type'}
 # These send on their own: also copies, accounts, bank accounts and bookings stay in.
-SENT = rules.RIGHTS | {*rules.COPIES, *rules.MONEY, *rules.OF_A_PARTY, 'User'}
+SENT = rules.RIGHTS | {*rules.HIDDEN, *rules.COPIES, *rules.MONEY, *rules.OF_A_PARTY, 'User'}
 ALONE = ('Notification', 'Webhook', 'Auto Email Report')
+# These look at each record themselves, hidden fields too.
+LOOK = ('Auto Repeat', 'Assignment Rule', 'Milestone Tracker')
 
 
 def sees_all(user=None):
@@ -271,7 +274,7 @@ def guard_about(doc, method=None):
         return
     kind = doc.get('doctype')
     about = frappe.db.get_value('Report', doc.get('report'), 'ref_doctype') if kind == 'Auto Email Report' else doc.get(SENDS.get(kind))
-    if about in (SENT if kind in ALONE else rules.RIGHTS):
+    if about in (SENT if kind in ALONE else rules.RIGHTS | set(rules.HIDDEN) if kind in LOOK else rules.RIGHTS):
         administrators.refuse('server_only')
 
 
@@ -288,11 +291,17 @@ def setup():
     """After every migrate, before `pay_privacy.setup`; safe to run again. Frappe copies a type's standard rights into custom
     ones the first time (register HRMS-6: look again at every upgrade)."""
     _role()
-    _levels('Employee', rules.EMPLOYEE_LEVELS)
-    _levels('User', {'birth_date': rules.PERSONAL_LEVEL})   # ERPNext copies the date of birth onto the account
+    # ERPNext copies the date of birth onto the account; Frappe keeps the whole text of a report that is made into a PDF in its Access Log.
+    for doctype, levels in rules.HIDDEN.items():
+        _levels(doctype, levels)
+    _show_nowhere()
+    _right('Access Log', rules.OWNER_ROLE, rules.PERSONAL_LEVEL, ('read',))
     for doctype in (*rules.TYPES, *rules.WORK, 'Employee'):
         if frappe.db.exists('DocType', doctype):
             _to_the_owner(doctype)
+    for doctype in rules.TAX_PAPERS:
+        if frappe.db.exists('DocType', doctype) and not _rows_of(doctype, rules.HEAD):
+            _right(doctype, rules.HEAD, 0, ('read', 'report', 'export', 'print'))
     for role in (rules.HEAD, 'HR User', rules.OWNER_ROLE):
         for level in (rules.PAY_LEVEL, rules.PERSONAL_LEVEL):
             if role != 'HR User' or level == rules.PERSONAL_LEVEL:
@@ -303,7 +312,7 @@ def setup():
         _right('User', role, rules.PERSONAL_LEVEL, ('read',))
     _right('Email Queue', rules.HEAD, 0, ('read',))   # only mails about personal records: kept_query
     sync_owner()
-    for doctype in ('Employee', 'User'):
+    for doctype in ('Employee', 'User', 'Access Log'):
         frappe.clear_cache(doctype=doctype)
 
 
@@ -348,7 +357,8 @@ def way_back():
             _drop(row)
     for row in _rows_of('Email Queue', rules.HEAD):
         _drop(row)
-    for doctype, fields in (('Employee', rules.EMPLOYEE_LEVELS), ('User', {'birth_date': rules.PERSONAL_LEVEL})):
+    for doctype, fields in (('Employee', rules.EMPLOYEE_LEVELS), ('User', {'birth_date': rules.PERSONAL_LEVEL}),
+                            ('Access Log', {'page': rules.PERSONAL_LEVEL})):
         for row in frappe.get_all('Custom DocPerm', filters={'parent': doctype, 'permlevel': rules.PERSONAL_LEVEL}, fields=['name']) or []:
             _drop(row)
         for field, level in fields.items():
@@ -356,7 +366,9 @@ def way_back():
                 for row in frappe.get_all('Property Setter', filters={'doc_type': doctype, 'field_name': field, 'property': 'permlevel'},
                                           fields=['name']) or []:
                     frappe.delete_doc('Property Setter', row['name'], ignore_permissions=True, force=True)
-    for doctype in (*rules.TYPES, *rules.WORK, 'Employee', 'User', 'Email Queue'):
+                for row in frappe.get_all('Custom Field', filters={'dt': doctype, 'fieldname': field}, fields=['name']) or []:
+                    frappe.db.set_value('Custom Field', row['name'], 'permlevel', 0, update_modified=False)   # administrators.keep_level
+    for doctype in (*rules.TYPES, *rules.WORK, 'Employee', 'User', 'Email Queue', 'Access Log'):
         frappe.clear_cache(doctype=doctype)
     return state.get('waiting') or {} if isinstance(state, dict) else {}
 
@@ -374,12 +386,71 @@ def _role():
         frappe.get_doc({'doctype': 'Role', 'role_name': rules.OWNER_ROLE, 'desk_access': 1}).insert(ignore_permissions=True)
 
 
-def _levels(doctype, levels):
+def _set_property(doctype, field, what, value, kind):
     from frappe.custom.doctype.property_setter.property_setter import make_property_setter
+    make_property_setter(doctype, field, what, value, kind, validate_fields_for_doctype=False)
+
+
+def _levels(doctype, levels):
     meta = frappe.get_meta(doctype)
     for field, level in levels.items():
         if meta.has_field(field) and int(meta.get_field(field).permlevel or 0) != level:
-            make_property_setter(doctype, field, 'permlevel', level, 'Int', validate_fields_for_doctype=False)
+            _set_property(doctype, field, 'permlevel', level, 'Int')
+
+
+def _show_nowhere():
+    """No hidden field stands in the search index, a preview, a list or a filter, whoever ticked it: ERPNext ships the private mail address in
+    the index. Frappe answers a search from that index without a level, so what is in it already goes too. The index of the employees is
+    built again at every migrate: a tick that was taken away before leaves its values there."""
+    from frappe.utils import global_search
+    from erpnext_drive_integrations.custom_hr import administrators
+    again = ['Employee']
+    for doctype, fields in rules.HIDDEN.items():
+        found = False
+        for row in frappe.get_all('Property Setter', filters={'doc_type': doctype, 'field_name': ['in', list(fields)], 'property': ['in', rules.SHOWN]},
+                                  fields=['name', 'value']) or []:
+            if row['value'] not in (None, '', 0, '0'):
+                frappe.delete_doc('Property Setter', row['name'], ignore_permissions=True, force=True)
+                found = True
+        for row in frappe.get_all('Custom Field', filters={'dt': doctype, 'fieldname': ['in', list(fields)]}, fields=['name', *rules.SHOWN]) or []:
+            ticked = {each: None if each == 'fetch_from' else 0 for each in rules.SHOWN if row.get(each)}
+            if ticked:
+                frappe.db.set_value('Custom Field', row['name'], ticked, update_modified=False)
+                found = True
+        frappe.clear_cache(doctype=doctype)
+        meta = frappe.get_meta(doctype)
+        for field in fields:
+            for each in rules.SHOWN[:-1]:          # as the app ships it; none of them ships with "fetch from"
+                if getattr(meta.get_field(field), each, 0):
+                    _set_property(doctype, field, each, 0, 'Check')
+                    found = True
+        if found:
+            frappe.clear_cache(doctype=doctype)
+            again += [doctype] if doctype not in again else []
+    # ERPNext's fields for Italy on a site that has them already (`administrators.keep_level`).
+    for row in frappe.get_all('Custom Field', filters={'dt': 'Payment Schedule', 'fieldname': ['in', list(administrators.ITALY)]},
+                              fields=['name', 'fieldname', 'fetch_from']) or []:
+        if row['fetch_from'] == administrators.ITALY.get(row['fieldname']):
+            frappe.db.set_value('Custom Field', row['name'], {'fetch_from': None, 'read_only': 0}, update_modified=False)
+            frappe.clear_cache(doctype='Payment Schedule')
+    _index_again(global_search, again)
+
+
+def _index_again(search, doctypes):
+    """The old index goes first: when the new one cannot be built, nobody is found by the search until the next migrate, instead of by a hidden
+    value."""
+    try:
+        search.sync_global_search()                # what waits to be written would come after the new index
+    except Exception:  # noqa: BLE001
+        frappe.cache.delete_value('global_search_queue')
+        frappe.log_error(title='Personal data: what waited for the search could not be written and was dropped')
+    for doctype in doctypes:
+        search.delete_global_search_records_for_doctype(doctype)
+        try:
+            search.rebuild_for_doctype(doctype)
+        except Exception:  # noqa: BLE001
+            search.delete_global_search_records_for_doctype(doctype)
+            frappe.log_error(title=f'Personal data: the search index of {doctype} could not be built and is empty')
 
 
 def _to_the_owner(doctype):
@@ -434,5 +505,6 @@ def sync_owner():
         doc.set('roles', rows)
         if user in due:
             doc.append('roles', {'role': rules.OWNER_ROLE})
+        doc.flags.ignore_links = True   # as in personal_roles.take
         with administrators._authority():
             doc.save(ignore_permissions=True)

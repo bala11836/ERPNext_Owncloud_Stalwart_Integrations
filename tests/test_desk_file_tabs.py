@@ -131,27 +131,19 @@ console.log(JSON.stringify(out));""".replace('STEPS', json.dumps(steps)).replace
                                 ['ask', 'browser', False, A]])
         self.assertEqual(again[1]['fx'], [{'do': 'here', 'ref': 'browser', 'path': A}])
 
-    def test_tabs_switch_by_click_and_keys_drive_first(self):
+    def test_tabs_switch_by_click(self):
         out = self.run_model([
             ['report', 'browser', True, False, {'open': True, 'path': A}],
             ['ask', 'browser', False, B],
             ['ask', 'p2', False, C],
-            ['step', 1], ['step', 1], ['step', -1], ['select', 'browser'], ['step', -1],
+            ['select', 'browser'],
             ['select', 'id:a$b!2'], ['select', 'nothing'], ['select', 'all'],
         ])
         views = [o['state']['view'] for o in out]
-        # Ctrl+PageDown from the last file goes round to Drive, then the first file
-        self.assertEqual(views[2:], ['id:a$b!3', 'browser', 'id:a$b!1', 'browser', 'browser', 'id:a$b!3',
-                                     'id:a$b!2', 'id:a$b!2', 'id:a$b!2'])
+        self.assertEqual(views[2:], ['id:a$b!3', 'browser', 'id:a$b!2', 'id:a$b!2', 'id:a$b!2'])
         self.assertEqual(out[3]['fx'], [{'do': 'show', 'focus': True}])
-        self.assertEqual(out[9]['fx'], [])
-        self.assertEqual(out[10]['fx'], [], 'the ▦ view is gone')
-
-    def test_keys_need_a_file_besides_drive(self):
-        none = self.run_model([['step', 1], ['step', -1]])
-        self.assertEqual([o['fx'] for o in none], [[], []])
-        one = self.run_model([['report', 'browser', True, False, {'open': True, 'path': A}], ['step', 1], ['step', 1]])
-        self.assertEqual([o['state']['view'] for o in one[1:]], ['browser', 'id:a$b!1'])
+        self.assertEqual(out[5]['fx'], [])
+        self.assertEqual(out[6]['fx'], [], 'the ▦ view is gone')
 
     def test_close_waits_while_changes_are_saving(self):
         out = self.run_model([
@@ -305,7 +297,7 @@ console.log(JSON.stringify(out));""".replace('STEPS', json.dumps(steps)).replace
             ['report', 'browser', True, False, {'open': True, 'path': A}],
             ['ask', 'browser', False, B],
             ['ask', 'p3', True, C],                     # a browsing page asking with two files open and a limit of 2
-            ['step', 1],                                # another tab chosen: the notice goes
+            ['select', 'browser'],                      # another tab chosen: the notice goes
         ], most=2)
         self.assertEqual(out[2]['fx'], [{'do': 'elsewhere', 'ref': 'p3', 'path': C}, {'do': 'show'}])
         self.assertTrue(out[2]['state']['full'])
@@ -530,7 +522,8 @@ class DeskGlue(unittest.TestCase):
 
     def test_the_owner_agreed_text_at_the_limit_with_the_number_from_the_setting(self):
         self.assertIn("note:()=>blocked?BLOCKED:model.full()?'Close a file first: up to '+model.max+' files can be open at once.':model.closing()?NOTE:'',", GLUE)
-        self.assertIn("const note=el('span','ph-ftab-note',o.note()||'');", SHARED)
+        self.assertIn("note=o.note()||''", SHARED)
+        self.assertIn("const says=el('span','ph-ftab-note',note);", SHARED)
         self.assertIn("const model=fileTabsModel(F.files_open_max)", GLUE)
         self.assertIn('<script id="ph-filetab-data" type="application/json">{{ (file_tabs or {}) | tojson }}</script>', PAGE)
         code = (ROOT / 'erpnext_drive_integrations/www/place_holder.py').read_text(encoding='utf-8')
@@ -541,7 +534,7 @@ class DeskGlue(unittest.TestCase):
         self.assertIn("el('button','ph-ftab-close','×')", SHARED)  # ×
         # Drive's fixed tab: the application's own name, no ×
         self.assertIn("{key:'browser',label:app.name||'Drive',current:v==='browser',closable:false,", GLUE)
-        self.assertIn("if(t.closable){const x=el('button','ph-ftab-close','×');", SHARED)
+        self.assertIn("if(t.closable){const x=part(el('button','ph-ftab-close','×'),'close',t.key);", SHARED)
         # labels read out by screen readers only
         self.assertIn("x.setAttribute('aria-label','Close '+t.label)", SHARED)
         self.assertIn("const owner={label:'Open files',", GLUE)
@@ -553,7 +546,7 @@ class DeskGlue(unittest.TestCase):
         self.assertNotIn("'all'", MODEL)
 
     def test_the_row_shows_whenever_drive_is_in_front(self):
-        self.assertIn("const o=owners.get(front),on=!!o&&body.classList.contains('ph-active');row.hidden=!on;body.classList.toggle('ph-filetabs-on',on);", SHARED)
+        self.assertIn("const o=owners.get(front),on=!!o&&(!o.row||o.row())&&body.classList.contains('ph-active')===!!front;row.hidden=!on;body.classList.toggle('ph-filetabs-on',on);", SHARED)
         self.assertIn('.ph-filetabs-on #ph-frames{top:calc(var(--ph-bar) + var(--ph-tabs))}', PAGE)
         self.assertIn('<div id="ph-filetabs" role="tablist" aria-label="Open files" hidden></div>', PAGE)
 
@@ -563,7 +556,7 @@ class DeskGlue(unittest.TestCase):
         # P369: the shared row is made before the deep links show an application, and an application that registers
         # its tabs later is painted at once
         self.assertLess(SCRIPT.index('var deskTabs=null;'), SCRIPT.index('/* Deep links.'))
-        self.assertIn("deskTabs={add(id,o){owners.set(id,o);paint(false);}", SHARED)
+        self.assertIn("deskTabs={menu:openMenu,add(id,o){owners.set(id,o);paint(false);}", SHARED)
 
     def test_the_desk_shows_files_through_its_one_show(self):
         self.assertIn("else{if(!(deskTabs&&deskTabs.holds(id)))frameFor(id);", SCRIPT)
@@ -602,7 +595,6 @@ class DeskGlue(unittest.TestCase):
         for text in (SCRIPT, DRIVE_TABS, EDITOR):
             self.assertNotIn("'PageUp'", text)
             self.assertNotIn('cloud-editor-keys', text)
-        self.assertIn("step(dir){if(!model.list().length)return false;blocked=false;run(model.step(dir));return true;},", GLUE)
 
     def test_the_editor_says_when_changes_are_saving(self):
         self.assertIn("window.parent.postMessage({ source: 'cloud-editor-ui', type: 'saving', value: !!event.data }, '*');", EDITOR)
@@ -675,9 +667,9 @@ class Setting(unittest.TestCase):
 
     def test_default_and_range(self):
         tabs = load_file_tabs()
-        self.assertEqual({k: v[:3] for k, v in tabs.SETTINGS.items()}, {'files_open_max': (8, 2, 12)})
-        self.assertEqual(tabs.settings(), {'files_open_max': 8})
-        self.assertEqual(load_file_tabs(broken=True).settings(), {'files_open_max': 8})
+        self.assertEqual({k: v[:3] for k, v in tabs.SETTINGS.items()}, {'files_open_max': (8, 2, 12), 'erp_tabs_max': (8, 2, 12)})
+        self.assertEqual(tabs.settings(), {'files_open_max': 8, 'erp_tabs_max': 8})
+        self.assertEqual(load_file_tabs(broken=True).settings(), {'files_open_max': 8, 'erp_tabs_max': 8})
 
     def test_a_save_out_of_range_or_not_a_number_is_refused_with_its_code(self):
         tabs = load_file_tabs()
@@ -692,9 +684,9 @@ class Setting(unittest.TestCase):
             self.assertEqual(caught.exception.code, code, value)
 
     def test_a_stored_value_out_of_range_falls_back_to_the_default(self):
-        self.assertEqual(load_file_tabs({'files_open_max': 6}).settings(), {'files_open_max': 6})
-        self.assertEqual(load_file_tabs({'files_open_max': 40}).settings(), {'files_open_max': 8})
-        self.assertEqual(load_file_tabs({'files_open_max': 'x'}).settings(), {'files_open_max': 8})
+        self.assertEqual(load_file_tabs({'files_open_max': 6}).settings(), {'files_open_max': 6, 'erp_tabs_max': 8})
+        self.assertEqual(load_file_tabs({'files_open_max': 40}).settings(), {'files_open_max': 8, 'erp_tabs_max': 8})
+        self.assertEqual(load_file_tabs({'files_open_max': 'x'}).settings(), {'files_open_max': 8, 'erp_tabs_max': 8})
 
     def test_the_settings_screen_checks_on_save_and_logs_changes(self):
         folder = ROOT / 'erpnext_drive_integrations/cloud_integrations/doctype/desk_file_tab_settings'
@@ -712,6 +704,6 @@ class Setting(unittest.TestCase):
     def test_the_setting_and_its_refusal_codes_are_in_the_readme_and_the_guide(self):
         for path in ('erpnext_drive_integrations/portal/README.md', 'docs/guides/desk-portal.md'):
             text = (ROOT / path).read_text(encoding='utf-8')
-            for word in ('files_open_max', 'Desk File Tab Settings', 'file_tabs_setting_out_of_range',
+            for word in ('files_open_max', 'erp_tabs_max', 'Desk File Tab Settings', 'file_tabs_setting_out_of_range',
                          'file_tabs_setting_not_a_number'):
                 self.assertIn(word, text, path)

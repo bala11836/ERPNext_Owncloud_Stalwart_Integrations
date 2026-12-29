@@ -31,10 +31,10 @@ import re
 
 # key: (default, lowest, highest, what it is). The defaults live here and nowhere else.
 SETTINGS = {
-    'idle_minutes': (10, 2, 60, 'No key or mouse input in Personal for this long ends it and wipes it.'),
+    'idle_minutes': (10, 2, 60, 'No key or mouse input in Guest for this long ends it.'),
     'retention_days': (90, 30, 365, 'Session log rows older than this are deleted by a daily job.'),
-    'short_minutes': (5, 1, 30, 'How long a short personal session during restricted hours lasts.'),
-    'short_per_day': (3, 1, 20, 'How many short personal sessions a person may open a day.'),
+    'short_minutes': (5, 1, 30, 'How long a short Guest session during restricted hours lasts.'),
+    'short_per_day': (3, 1, 20, 'How many short Guest sessions a person may open a day.'),
     'short_gap_minutes': (30, 0, 240, 'The least time between the end of a short session and the next.'),
     # P311 (owner, 20 December 2026): the LocalSend transfer record, kept 1 year by default.
     'localsend_retention_days': (365, 30, 3650, 'LocalSend transfer records older than this are deleted by a daily '
@@ -44,11 +44,31 @@ SETTINGS = {
     # admin may shorten it, never weaken it below the MD's rule (owner's review on #467, 21 December 2026).
     'ticket_max_hours': (24, 1, 24, 'A thin-client session ticket older than this is refused; the person gets a new '
                          'one at the next sign-in.'),
+    # What Guest keeps (owner, 28 December 2026; guest_box.py): in the person's own box on the thin client.
+    'guest_stick_mb': (500, 100, 5000, 'The most a person can keep on a thin client that starts from a stick, in MB.'),
+    'guest_disk_mb': (5000, 500, 50000, 'The most a person can keep on a thin client on a hard disk, in MB.'),
+    'guest_keep_days': (90, 7, 365, 'What nobody opened for this long is deleted.'),
 }
 # key: (default, what it is): the on/off settings.
 SWITCHES = {
-    'short_sessions': (True, 'Allow short personal sessions during restricted hours.'),
+    # Guest keeps things only on a PC that proved its TPM (owner's choice still open; guest_box.py).
+    'guest_only_tpm': (False, 'Guest keeps things only on a thin client with a TPM.'),
+    'short_sessions': (True, 'Short sessions during office hours, and during the older restricted hours.'),
 }
+# The ticks of a row of office hours (owner, 28 December 2026), with what an empty one means. Off: open all day.
+OFFICE_TICKS = {'free_time_only': False, 'mon': False, 'tue': False, 'wed': False, 'thu': False, 'fri': False,
+                'sat': False, 'sun': True, 'holidays': True}
+# What the settings page says about these rows; the labels are in the doctype Thin Client Office Hours.
+TEXTS = {
+    'time_missing': 'Office hours need both From and To.',
+    'name_missing': 'Each row needs a company or site.',
+    'listed_twice': '{name} is listed twice.',
+    'no_list': '{name} has no holiday list. Holidays count as ordinary days.',
+    'list_ended': 'The holiday list of {name} ended on {day}. Holidays count as ordinary days.',
+    'no_company': '{name} has no company. Holidays count as ordinary days.',
+}
+DAY_MINUTES = 1440
+SITE_KEEP_DEFAULT = True           # a site not listed keeps what people do in Guest
 SITE_PERSONAL_DEFAULT = True       # a site not listed in the sites table offers Personal
 ROLE = 'Personal profile on thin clients'
 SHORT_WARN_SECONDS = 60            # a short session is warned this long before its end
@@ -161,6 +181,39 @@ def days(text):
     return frozenset(out)
 
 
+def ticked(row, key):
+    """One tick of an office-hours row; an empty one has its default."""
+    value = _switch_value(row.get(key), OFFICE_TICKS[key])
+    return OFFICE_TICKS[key] if value is None else value
+
+
+def office_name(row):
+    """(level, name) of an office-hours row: its company or its site, each chosen from what there is."""
+    level = str(row.get('applies_to') or '').strip()
+    return level, str(row.get(level.lower()) or '').strip() if level in LEVELS else ''
+
+
+def office_row(row):
+    """An office-hours row as {'on', 'start', 'end', 'open', 'holidays'}. Raises SettingError (tc_bad_time)."""
+    if any(row.get(key) in (None, '') for key in ('from_time', 'to_time')):
+        raise SettingError(TEXTS['time_missing'], 'tc_bad_time')
+    win = window('', row.get('from_time'), row.get('to_time'))
+    return {'on': ticked(row, 'free_time_only'), 'start': win['start'], 'end': win['end'],
+            'holidays': ticked(row, 'holidays'),
+            'open': frozenset(n for n, day in enumerate(DAYS) if ticked(row, day.lower()))}
+
+
+def office_windows(office, holidays=()):
+    """The restricted windows an office-hours row makes: none when it is off. A day open all day, or a holiday, is
+    open from midnight to midnight, so overnight hours are two windows, each on its own day."""
+    if not office['on']:
+        return []
+    start, end = office['start'], office['end']
+    parts = [(start, end)] if start < end else [(start, DAY_MINUTES)] + ([(0, end)] if end else [])
+    return [{'days': frozenset(range(7)) - office['open'], 'start': a, 'end': b,
+             'not_on': frozenset(holidays) if office['holidays'] else frozenset()} for a, b in parts]
+
+
 def window(day_text, start, end):
     """A restricted window {'days', 'start', 'end'} from a row's three fields. From and To are both needed and must
     differ; To before From runs overnight. Raises SettingError (tc_bad_time, tc_bad_days)."""
@@ -187,9 +240,9 @@ def _key(level, value):
 
 # ---------- the settings screen ----------
 
-def check(values, devices=(), sites=(), restricted=(), role_exists=None):
-    """Refuse what the settings screen must not save. values: the single's fields; devices, sites and restricted: the
-    three tables' rows (dicts). role_exists: a callable, when the site can say (None: not checked)."""
+def check(values, devices=(), sites=(), restricted=(), role_exists=None, office=()):
+    """Refuse what the settings screen must not save. values: the single's fields; devices, sites, restricted and
+    office: the tables' rows (dicts). role_exists: a callable, when the site can say (None: not checked)."""
     for key, (_default, low, high, _what) in SETTINGS.items():
         raw = values.get(key)
         if raw in (None, ''):
@@ -241,7 +294,9 @@ def check(values, devices=(), sites=(), restricted=(), role_exists=None):
             raise SettingError(f'The site "{site}" is listed twice.', 'tc_duplicate_site')
         seen.add(site.lower())
         if _switch_value(row.get('personal'), SITE_PERSONAL_DEFAULT) is None:
-            raise SettingError(f'The site "{site}": Personal must be on or off.', 'tc_bad_site')
+            raise SettingError(f'The site "{site}": Guest must be on or off.', 'tc_bad_site')
+        if _switch_value(row.get('keep'), SITE_KEEP_DEFAULT) is None:
+            raise SettingError(f'The site "{site}": Guest must be on or off.', 'tc_bad_site')
     for row in restricted or ():
         level = str(row.get('applies_to') or '').strip()
         value = str(row.get('value') or '').strip()
@@ -249,11 +304,21 @@ def check(values, devices=(), sites=(), restricted=(), role_exists=None):
             raise SettingError('Each restricted-hours row needs "Applies to" (Company or Site) and a company or '
                                'site name.', 'tc_bad_level')
         window(row.get('days'), row.get('from_time'), row.get('to_time'))
+    seen = set()
+    for row in office or ():
+        level, value = office_name(row)
+        if level not in LEVELS or not 1 <= len(value) <= VALUE_MAX:
+            raise SettingError(TEXTS['name_missing'], 'tc_bad_level')
+        if (level, _key(level, value)) in seen:
+            raise SettingError(TEXTS['listed_twice'].format(name=value), 'tc_duplicate_site')
+        seen.add((level, _key(level, value)))
+        office_row(row)
 
 
-def clean(values, devices=(), sites=(), restricted=()):
+def clean(values, devices=(), sites=(), restricted=(), office=(), holidays=None):
     """The settings in force. A stored value out of range falls back to its default; a row that does not pass the
-    checks is left out (it cannot be saved that way; this guards rows written some other way)."""
+    checks is left out (it cannot be saved that way; this guards rows written some other way). holidays:
+    {company: dates}, under '' those for a thin client without a company."""
     values = values or {}
     out = {}
     for key, (default, low, high, _what) in SETTINGS.items():
@@ -272,12 +337,14 @@ def clean(values, devices=(), sites=(), restricted=()):
         device, site = str(row.get('device') or '').strip(), str(row.get('site') or '').strip()
         if DEVICE.match(device) and 1 <= len(site) <= SITE_MAX and device not in out['devices']:
             out['devices'][device] = {'site': site, 'company': str(row.get('company') or '').strip()}
-    out['sites'] = {}
+    out['sites'], out['sites_keep'] = {}, {}
     for row in sites or ():
         site = str(row.get('site') or '').strip()
         on = _switch_value(row.get('personal'), SITE_PERSONAL_DEFAULT)
         if 1 <= len(site) <= SITE_MAX and on is not None:
             out['sites'].setdefault(site.lower(), on)
+            # a value nobody can read keeps nothing: the safer side here
+            out['sites_keep'].setdefault(site.lower(), _switch_value(row.get('keep'), SITE_KEEP_DEFAULT) is True)
     out['restricted'] = {}
     for row in restricted or ():
         level, value = str(row.get('applies_to') or '').strip(), str(row.get('value') or '').strip()
@@ -288,10 +355,24 @@ def clean(values, devices=(), sites=(), restricted=()):
         except SettingError:
             continue
         out['restricted'].setdefault((level, _key(level, value)), []).append(win)
+    out['office'], out['holidays'] = {}, dict(holidays or {})
+    for row in office or ():
+        level, value = office_name(row)
+        if level not in LEVELS or not value:
+            continue
+        try:
+            out['office'].setdefault((level, _key(level, value)), office_row(row))
+        except SettingError:
+            continue
     return out
 
 
 # ---------- time windows ----------
+
+def _on_day(win, day):
+    """Whether a window opens on this day."""
+    return (win['days'] is None or day.weekday() in win['days']) and day not in win.get('not_on', ())
+
 
 def is_open(win, now):
     """(open, ends) for one window at `now`, an aware datetime in the thin client's own time zone. ends: the aware
@@ -299,12 +380,14 @@ def is_open(win, now):
     tz = now.tzinfo
     today = now.date()
     at = now.hour * 60 + now.minute
-    start, end, on = win['start'], win['end'], win['days']
+    start, end = win['start'], win['end']
 
     def starts(day):
-        return on is None or day.weekday() in on
+        return _on_day(win, day)
 
     def moment(day, mins):
+        if mins == DAY_MINUTES:
+            day, mins = day + datetime.timedelta(days=1), 0
         return datetime.datetime.combine(day, datetime.time(mins // 60, mins % 60), tzinfo=tz)
 
     if start < end:
@@ -325,7 +408,7 @@ def _starts(win, now):
     tz = now.tzinfo
     for offset in range(-1, LOOK_AHEAD_DAYS + 1):
         day = now.date() + datetime.timedelta(days=offset)
-        if win['days'] is None or day.weekday() in win['days']:
+        if _on_day(win, day):
             yield datetime.datetime.combine(day, datetime.time(win['start'] // 60, win['start'] % 60), tzinfo=tz)
 
 
@@ -369,13 +452,22 @@ def _site_on(s, place):
     return s['sites'].get(place['site'].lower(), SITE_PERSONAL_DEFAULT)
 
 
+def keeps(s, device):
+    """Whether what people do in Guest is kept at this thin client's site (guest_box.py)."""
+    return s['sites_keep'].get(_place(s, device)['site'].lower(), SITE_KEEP_DEFAULT)
+
+
 def windows_for(s, device):
-    """The restricted hours a thin client follows: its site's when its site has any, else its company's (the most
-    specific wins)."""
+    """The restricted hours a thin client follows: its site's when its site has any row, else its company's (the
+    most specific wins). Restricted hours and office hours of the same name add up. A site's office-hours row that is
+    off leaves the site open all day, whatever its company says."""
     place = _place(s, device)
     for level, value in (('Site', place['site']), ('Company', place['company'])):
-        if value and (level, _key(level, value)) in s['restricted']:
-            return s['restricted'][(level, _key(level, value))]
+        key = (level, _key(level, value))
+        if value and (key in s['restricted'] or key in s['office']):
+            office = s['office'].get(key)
+            days_off = s['holidays'].get(place['company'], ())
+            return s['restricted'].get(key, []) + (office_windows(office, days_off) if office else [])
     return []
 
 
@@ -407,18 +499,18 @@ def decide(s, device, user, roles, now, shorts=()):
     started, ended, status), on any thin client. Raises Refused with tc_personal_off, tc_personal_not_for_you,
     tc_personal_outside_hours, tc_short_limit or tc_short_gap."""
     if not _site_on(s, _place(s, device)):
-        raise Refused('tc_personal_off', 'Personal is not offered on this computer.')
+        raise Refused('tc_personal_off', 'Guest is off on this computer.')
     if ROLE not in set(roles or ()):
-        raise Refused('tc_personal_not_for_you', 'Personal is not open to you. Ask your administrator.')
+        raise Refused('tc_personal_not_for_you', 'Guest is not open to you. Ask your administrator.')
     if not restricted_now(windows_for(s, device), now):
         return {'short': False}
     if not s['short_sessions']:
-        raise Refused('tc_personal_outside_hours', 'Personal is not open at this hour.')
+        raise Refused('tc_personal_outside_hours', 'Guest is closed at this hour.')
     unix = _unix(now)
     day_start, day_end = _day_bounds(now)
     today = [r for r in shorts or () if r.get('started') is not None and day_start <= r['started'] < day_end]
     if len(today) >= s['short_per_day']:
-        raise Refused('tc_short_limit', f'You have had your {s["short_per_day"]} short personal sessions today.')
+        raise Refused('tc_short_limit', f'You have had your {s["short_per_day"]} short Guest sessions today.')
     gap = s['short_gap_minutes'] * 60
     last = None
     for r in shorts or ():
@@ -426,7 +518,7 @@ def decide(s, device, user, roles, now, shorts=()):
         if end is not None:
             last = end if last is None else max(last, end)
     if last is not None and gap and unix < last + gap:
-        raise Refused('tc_short_gap', f'The next short personal session can start at {_clock(last + gap, now.tzinfo)}.')
+        raise Refused('tc_short_gap', f'The next short Guest session can start at {_clock(last + gap, now.tzinfo)}.')
     return {'short': True}
 
 
@@ -524,14 +616,17 @@ def ticket_key(secret):
     return hmac.new(raw, TICKET_DOMAIN, hashlib.sha256).digest()
 
 
-def make_ticket(key, session_id, user, profile, device, tz, issued, short=False, was=None):
+def make_ticket(key, session_id, user, profile, device, tz, issued, short=False, was=None, guest=None):
     """The signed ticket; 'h': 1 marks a short session (so a row lost on the server is written again as one);
-    'w': the name an older image gave this thin client (`known_as`)."""
+    'w': the name an older image gave this thin client (`known_as`); 'g': what `guest_box.note` says of the sign-in
+    a Guest session began with."""
     claim = {'s': session_id, 'u': user, 'p': profile, 'd': device, 'z': tz, 't': int(issued)}
     if short:
         claim['h'] = 1
     if was:
         claim['w'] = was
+    if guest:
+        claim['g'] = guest
     body = json.dumps(claim, separators=(',', ':'), sort_keys=True).encode('utf-8')
     mac = hmac.new(key, b'v1.' + body, hashlib.sha256).digest()
     return 'v1.' + _b64(body) + '.' + _b64(mac)

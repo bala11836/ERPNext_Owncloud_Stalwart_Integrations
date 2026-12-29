@@ -3,6 +3,9 @@
 Why: authentik 2026.8.7 puts `mfa` into `amr` for a passkey given after a user name, the same word as for a code, so the
 ERP cannot tell them apart. A Windows client's approval is renewed only after a passkey sign-in, so it needs to know.
 
+Beside it `"unformat_passkey": "<64 hex>"`: which passkey it was, as a SHA-256 of its public number (the box of a thin client's
+Guest opens only with a passkey the ERP knew for it, P236).
+
 Two more claims of the same session, each on its own (P198, the phone's sign-out and the browser block):
 `"unformat_session": "<uuid>"`: the name under which this sign-in service lists the session (not its key), so the ERP can
 end exactly this one; `"unformat_gate": true`: the login came through the thin clients' gate node (`gate_addresses`);
@@ -37,7 +40,7 @@ import re
 from pathlib import Path
 
 CLAIM = 'unformat_login'
-CLAIMS = (CLAIM, 'unformat_session', 'unformat_gate', 'unformat_desktop_gate', 'unformat_acting', 'unformat_acting_by')
+CLAIMS = (CLAIM, 'unformat_passkey', 'unformat_session', 'unformat_gate', 'unformat_desktop_gate', 'unformat_acting', 'unformat_acting_by')
 MAPPING = 'unformat-login-claim'
 SCOPE = 'openid'      # every OpenID sign-in asks for it
 SLUG = re.compile(r'[a-z0-9][a-z0-9_-]{0,99}')
@@ -86,14 +89,18 @@ def login_way(event, user_pk, flows):
 
 
 def login_claim(token, flows):
-    """{"unformat_login": "passkey"}, or nothing; never an error, so the token's other claims are never at risk."""
+    """{"unformat_login": "passkey"} and which one, or nothing; never an error, so the token's other claims are never at risk."""
     try:
         from authentik.events.signals import get_login_event
         from authentik.stages.authenticator_webauthn.models import WebAuthnDevice
         session, user = getattr(token, "session", None), getattr(token, "user", None)
         key = login_way(get_login_event(session), user.pk, flows) if session and user else None
-        if key is not None and WebAuthnDevice.objects.filter(pk=key, user=user, confirmed=True).exists():
-            return {"unformat_login": "passkey"}
+        device = None if key is None else WebAuthnDevice.objects.filter(pk=key, user=user, confirmed=True).first()
+        if device is not None:
+            import hashlib
+            number = getattr(device, "credential_id", None)
+            which = {"unformat_passkey": hashlib.sha256(("unformat-passkey-v1:" + number).encode()).hexdigest()} if isinstance(number, str) and number else {}
+            return {"unformat_login": "passkey", **which}
     except Exception:
         pass
     return {}

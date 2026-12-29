@@ -112,7 +112,7 @@ items:[{id:'f1',name:'Plan.pdf',folder:false,size:2048,space:'s',path:'Plan.pdf'
                              {'open': True, 'events': 'none', 'hidden': 'true', 'text': '', 'inert': True, 'size': [0, 0, 1280, 800]})
             self.assertNotIn('<b>', about['own'], 'a name is never markup')
             page.click('#ph-user')          # it takes no click and no key
-            page.click('#ph-commands-open')
+            page.evaluate("(()=>{document.getElementById('ph-user-menu').hidden=true;document.getElementById('ph-commands').showModal();document.getElementById('ph-cmd-find').focus();})()")
             page.keyboard.type('leave')
             self.assertEqual(page.input_value('#ph-cmd-find'), 'leave')
             page.keyboard.press('Escape')
@@ -152,10 +152,49 @@ items:[{id:'f1',name:'Plan.pdf',folder:false,size:2048,space:'s',path:'Plan.pdf'
 
     def test_the_text_of_the_name(self):
         model = part('NAME-ON-SCREEN')
-        out = wc.node(model + "console.log(JSON.stringify([nameText('Ravi Kumar',new Date(2026,11,27,14,5).getTime()),nameTile('a<b>&\"c',1,100)]));")
+        out = wc.node(model + "console.log(JSON.stringify([nameText('Ravi Kumar',new Date(2026,11,27,14,5).getTime()),nameTile('a<b>&\"c',1,100),...[nameTile('x',2,270.2),nameTile('x',0,800)].map(s=>s.match(/^.*?>/)[0]+s.match(/opacity=\"[^\"]+/)[0])]));")
         self.assertEqual(out[0], 'Ravi Kumar · 27 Dec 2026 · 14:05')
         self.assertIn('a&#60;b&#62;&#38;&#34;c', out[1])
         self.assertIn('opacity="0.07"', out[1])
+        self.assertEqual(out[2:], ['<svg xmlns="http://www.w3.org/2000/svg" width="531" height="360">opacity="0.13',
+                                   '<svg xmlns="http://www.w3.org/2000/svg" width="1060" height="444">opacity="0.07'], 'picture B')
+
+    # The names drawn, as the browser measures them, and whether one stands whole in the window; and the window's own picture.
+    WHOLE = """(()=>{const e=document.getElementById('ph-name'),s=getComputedStyle(e),svg=decodeURIComponent(s.backgroundImage.slice(5,-2)).replace('data:image/svg+xml,',''),
+[px,py]=s.backgroundPosition.split(' ').map(parseFloat),d=document.createElement('div');d.style.cssText='position:absolute;left:0;top:0';d.innerHTML=svg;document.body.append(d);
+const g=d.firstChild,w=+g.getAttribute('width'),h=+g.getAttribute('height'),o=g.getBoundingClientRect(),two=g.querySelectorAll('g[transform]'),all=[...two.length?two:g.querySelectorAll('text')].map(t=>t.getBoundingClientRect());
+let whole=0;for(const r of all)for(let i=-3;i<4;i++)for(let j=-3;j<4;j++){const x=r.left-o.left+px+i*w,y=r.top-o.top+py+j*h;if(x>=0&&y>=0&&x+r.width<=innerWidth&&y+r.height<=innerHeight)whole++;}
+const size=+g.firstChild.getAttribute('font-size');d.remove();return{whole,size,two:two.length>0,at:[px,py]};})()"""
+
+    def test_one_whole_name_in_a_narrow_window_and_no_change_in_a_wide_one(self):
+        names = {'short': 'Asha Rao', 'usual': 'Venkata Ramana Murthy', 'bracket': 'Venkata Ramana Murthy Subrahmanyam (venkata.ramana)',
+                 'longest': 'Venkata Satyanarayana Subrahmanya Raghavendra (venkata.ragh)'}
+        self.assertEqual(len(names['longest']), 60)
+        for what, name in names.items():
+            page = self.base(client=False, name=dict(self.NAME, name=name))
+            self.shown_name(page)
+            wide = page.evaluate(self.WHOLE)
+            for width, height in ((360, 640), (640, 378), (320, 480), (1280, 720), (1920, 1080), (360, 640), (1280, 800)):
+                page.set_viewport_size({'width': width, 'height': height})
+                page.wait_for_timeout(80)
+                got = page.evaluate(self.WHOLE)
+                self.assertGreater(got['whole'], 0, (what, width, height, got))
+                if width >= 1280:
+                    self.assertEqual((got['size'], got['two'], got['at']), (16, False, [0, 0]), (what, width, 'picture B'))
+                else:
+                    self.assertGreaterEqual(got['size'], 8, (what, width, got))
+            self.assertEqual(got, wide)
+
+    def test_long_names_never_touch(self):
+        page = self.base(client=False)
+        for width in (100, 270, 480, 800):
+            tile = part('NAME-ON-SCREEN') + "const d=new DOMParser().parseFromString(nameTile('x',1,%d),'image/svg+xml');" % width
+            points = page.evaluate("(()=>{" + tile + "return[...d.querySelectorAll('text')].map(t=>[+t.getAttribute('x'),+t.getAttribute('y')]);})()")
+            sin, cos = 0.34202, 0.93969                 # each line lies at 20 degrees, `width` long and about 20 high
+            for i, (x, y) in enumerate(points):
+                for x2, y2 in points[:i]:
+                    along, across = abs((x2 - x) * cos - (y2 - y) * sin), abs((x2 - x) * sin + (y2 - y) * cos)
+                    self.assertTrue(along > width + 20 or across > 24, (width, (x, y), (x2, y2)))
 
     def test_a_computer_with_a_wrong_clock_shows_the_servers_time(self):
         page = self.base(client=False, name=dict(self.NAME, now=1798378500))

@@ -3,18 +3,18 @@
 // trusted: src/main.js checks again who speaks and what is said (CONTRACT.md 3).
 'use strict';
 const { contextBridge, ipcRenderer } = require('electron');
-const START = JSON.parse(atob(process.argv.find((a) => a.startsWith('--wc=')).slice(5)));      // {desk, chat, version}
+const START = JSON.parse(atob(process.argv.find((a) => a.startsWith('--wc=')).slice(5)));      // {desk, chat, version, rights}
 const put = (func, ...args) => contextBridge.executeInMainWorld({ func, args });
 
 // The Desk's own page: window.desktopClient.
-const desktopClient = function(send, version, give) {
+const desktopClient = function(send, version, give, hasRights) {
 'use strict';
 const {freeze, defineProperty, create} = Object, {parse, stringify} = JSON, P = Promise, isArray = Array.isArray;
 const listeners = create(null), last = create(null);
 const say = (name, ...args) => { send(name, stringify(args)); };
 const run = (fn, value) => { try { fn(value); } catch (_) {} };
 const later = (fn, value) => { P.resolve().then(() => run(fn, value)); };
-const names = ['helper', 'open', 'visible', 'update', 'key', 'open-link', 'web', 'support', 'download'], waits = (name) => name === 'open' || name === 'open-link';
+const names = ['helper', 'open', 'visible', 'update', 'key', 'open-link', 'web', 'support', 'rights', 'download'], waits = (name) => name === 'open' || name === 'open-link';
 let files = [];      // that came before the page listened: every one, not only the last
 function fire(name, value) { const all = listeners[name] || []; for (const fn of [...all]) run(fn, value); return all.length; }
 function on(name, fn) {
@@ -47,7 +47,7 @@ const take = (name, value) => {
   if (name === 'helper') { helper = value ? freeze(value) : null; value = undefined; }
   if (name === 'update') last.update = value;
   if (name === 'hold') { held(value); return; }
-  if (name === 'key' && !document.hasFocus()) return;      // the engine's own print window or picker has the keyboard
+  if (name === 'key' && !document.hasFocus() && value !== 'ctrl-up' && value !== 'cancel') return;      // the engine's own print window or picker has the keyboard
   if (name === 'locked') { const done = locks.shift(); if (done) done(freeze(value)); return; }
   if (fire(name, value)) return;
   if (waits(name)) last[name] = value; else if (name === 'download') files.push(value);
@@ -56,12 +56,26 @@ const take = (name, value) => {
 const asks = new Map();
 let asked = 0;
 const answered = (go) => new P((done) => { const n = ++asked; asks.set(n, done); go(n); });
+// Above an outside website only once the page is drawn as it is to be seen there: it hides itself, then calls. A call after this one takes its place.
+let lift = 0;
+const over = (on) => {
+  const mine = ++lift;
+  if (on !== true) return answered((n) => say('web.over', n, false));
+  return new P((done) => {
+    let went = false;
+    const go = () => { if (went) return; went = true; done(mine === lift ? answered((n) => say('web.over', n, true)) : freeze({ok: false, code: 'not_now'})); };
+    requestAnimationFrame(() => requestAnimationFrame(go));
+    setTimeout(go, 200);
+  });
+};
 // A file goes beside the text, as bytes.
 const web = freeze({
   sites: (list) => say('web.sites', isArray(list) ? list : []),
   open: (id) => answered((n) => say('web.open', n, String(id).slice(0, 200))),
   show: () => say('web.show'),
   hide: () => say('web.hide'),
+  over,
+  tab: (id) => say('web.tab', String(id).slice(0, 200)),
   answered: (what) => { const {id, state} = what || {}; say('web.answered', String(id), String(state)); },
   mark: (what) => { const {name, strength, now} = what || {}; say('web.mark', what ? {name, strength, now} : null); },
   give: (file) => {
@@ -75,14 +89,26 @@ const support = freeze({
   close: () => say('support.close'),
   on: (name, fn) => on(name === 'support' ? name : '', fn),
 });
+// Full rights in the sign-in service, in this window. No address goes with it: the program knows it.
+const rights = freeze({
+  open: (id) => answered((n) => say('rights.open', n, String(id).slice(0, 200))),
+  time: (id, left) => say('rights.time', String(id).slice(0, 200), left === null || left === undefined ? null : left),
+  close: (id) => say('rights.close', String(id).slice(0, 200)),
+  show: () => say('rights.show'),
+  hide: () => say('rights.hide'),
+  on: (name, fn) => on(name === 'rights' ? name : '', fn),
+});
 const api = {
-  version, on, can: freeze(['lock', 'keys-1225', 'web', 'support']),
+  version, on, can: freeze(['lock', 'keys-1225', 'web', 'support', 'over-web', 'put-away', ...(hasRights ? ['full-rights'] : [])]), ...(hasRights ? {rights} : {}),
   web: freeze({...web, on: (name, fn) => on(name === 'web' ? name : '', fn)}), support,
   helper: () => helper,
   notify: (kind, count) => say('notify', kind, count),
   unsaved: (list) => say('unsaved', isArray(list) ? list : []),
   keepOffline: (inbox, tasks) => say('keepOffline', inbox || [], tasks || []),
   signedOut: () => say('signedOut'),
+  look: (name, dark) => say('look', String(name).slice(0, 20), dark === true),
+  escaped: (used) => say('escaped', used !== false),
+  putAway: () => say('putAway'),
   restartForUpdate: () => say('restartForUpdate'),
   lock: () => new P((done) => { locks.push(done); say('lock'); }),
 };
@@ -165,14 +191,21 @@ window.open = {open(url, name, ...more) {
 // In every frame of chat_site: calls go over the private network only, so the way to the call server that the node on this PC opens
 // takes the place of the page's own list. The list may come after the connection (LiveKit gives its own later), and our way may
 // change when the node starts again: then what is open gets the new one.
-const calls = function(ask) {
+const calls = function(ask, runs) {
 'use strict';
 const Real = window.RTCPeerConnection;
 if (!Real) return null;
 const {apply, construct, defineProperty, getOwnPropertyDescriptor} = Reflect, {create, freeze} = Object, Ref = WeakRef;
 const proto = Real.prototype, set = proto.setConfiguration, get = proto.getConfiguration;
 const state = getOwnPropertyDescriptor(proto, 'signalingState').get;
-let ours = null, open = [];
+let ours = null, open = [], beat = 0;
+const again = setInterval, enough = clearInterval, how = getOwnPropertyDescriptor(proto, 'connectionState');
+// Each second while a call runs, so that the window is not put away by a key in the middle of it.
+const look = () => {
+  if (open.some((r) => { const c = r.deref(); return !!c && !!how && ['connecting', 'connected', 'disconnected'].includes(apply(how.get, c, [])); })) runs();
+  open = open.filter((r) => { const c = r.deref(); return !!c && apply(state, c, []) !== 'closed'; });
+  if (!open.length) { enough(beat); beat = 0; }
+};
 const add = (c) => {
   if (c === undefined || c === null) c = {};
   if (typeof c !== 'object' && typeof c !== 'function') return c;      // the engine says what is wrong with it
@@ -184,6 +217,7 @@ const Ours = new Proxy(Real, {construct(target, args, as) {
   const made = construct(target, [add(args[0]), ...args.slice(1)], as);
   open = open.filter((r) => r.deref());
   open.push(new Ref(made));
+  if (!beat) beat = again(look, 1000);
   return made;
 }});
 defineProperty(proto, 'constructor', {value: Ours, enumerable: false, writable: true, configurable: true});
@@ -255,7 +289,7 @@ put(links, (to, whole) => ipcRenderer.sendSync('wc-taken', to, whole) === true);
 if (self.origin === START.desk) {
   put(windows);
   if (process.isMainFrame) {
-    const deliver = put(desktopClient, (name, json) => ipcRenderer.send('wc', name, json), START.version, (n, name, bytes) => ipcRenderer.send('wc-give', n, name, bytes));
+    const deliver = put(desktopClient, (name, json) => ipcRenderer.send('wc', name, json), START.version, (n, name, bytes) => ipcRenderer.send('wc-give', n, name, bytes), START.rights === true);
     ipcRenderer.on('wc', (e, name, json, bytes) => deliver(name, json, bytes));
     // How far down the Desk's own bar reaches: the outside websites stand below it.
     let told = 0, bar = null;
@@ -273,6 +307,6 @@ if (self.origin === START.desk) {
 // The origin the page really has: a frame in a sandbox has none, whatever its address says.
 if (START.chat && self.origin === START.chat) {
   put(shares, (on) => ipcRenderer.send('wc-share', on));
-  const take = put(calls, () => ipcRenderer.send('wc-calls'));
+  const take = put(calls, () => ipcRenderer.send('wc-calls'), () => ipcRenderer.send('wc-in-call'));
   if (take) ipcRenderer.on('wc-calls', (e, port, password) => take(port, password));
 }

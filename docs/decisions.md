@@ -4,6 +4,123 @@ What we decided and why, for anyone building a similar setup from scratch.
 Newest first. Each entry: **decision**, **why**, and where it lives. The
 discussion that led to a decision is not repeated here.
 
+### "Auto fit row height" shows the whole text of merged cells (owner, 29 December 2026, P198)
+
+- **What:** for text that is wrapped in cells merged across columns, ONLYOFFICE's own command now gives the row the height of the whole text, in
+  one undo step. **Why:** it showed the first line only, as Microsoft's does, and a person had to drag each row by hand.
+- **Only when a person gives the command.** The height is then kept like one set by hand; if the text grows, the command is needed again.
+- **Alternatives:** a command of our own beside theirs (two that do nearly the same); fitting every such row by itself (files would change
+  just by opening them); leaving it.
+- **Way back:** if an update changes ONLYOFFICE's code, the correction stays out by itself, the start log says so, and the editor works as they made it.
+- **Where:** guide `docs/guides/office-editor.md`; `integrations/onlyoffice/patch_sdkjs.py`; register OFFICE-14.
+
+### Thin clients and Windows PCs report their faults by themselves (owner, 28 December 2026, P198)
+
+- **Decided (owner):** "build a feature for tc and wc to send logs automatically when something unusual happens. also build a mechanism they're
+  analyzed and sent for admin review".
+- **What goes** (design): codes, numbers and cleaned technical lines; never a text, address, file name or person's name. From Guest only that it hung.
+- **What the ERP does** (design): one numbered problem for each kind of fault, and an alert to the administrators when it is serious: three PCs in an
+  hour, for a failed update in a day, or one PC whose screen freezes three times in a day. Logs stay 30 days (a setting, 7 to 90); number, kind, PC and time 400 days.
+- **The client asks its pages itself** whether they answer: the browser engine's own notice does not come for them.
+- **Alternative:** reading the logs on a PC when somebody complains: too late, and it needs a way into the PC.
+- **State:** server and Windows client built; the thin client's part is not. On no site yet. The administrators' words are not agreed.
+- **Where:** guide `docs/guides/fault-logs.md`; `erpnext_drive_integrations/fault_logs/`; `integrations/desktop-client/CONTRACT.md`, section 23; switch
+  `cloud_features.fault_logs`.
+
+### Sign in with the passkey at once, without typing the mail address (owner, 28 December 2026, P28, P198)
+
+- **Decided (owner):** "A it is": the sign-in page asks for the passkey by itself, with the QR code for the phone. "Use email instead" stays for whoever
+  needs it. "Powered by authentik" and the choice of language go from the sign-in pages; authentik stays named under About.
+- **How** (design): a passkey names its owner, so nobody has to say who they are first. A sign-in flow of its own, `cloud-signin`, asks for the key;
+  today's flow stays as it is behind "Use email instead". The new one has every rule of the old one, and the tool that installs it compares both and
+  refuses when one is missing.
+- **Opening the page ends nobody's login.** Only another person's proven key does.
+- **Alternatives:** the QR code hands the mail address to today's page (one step more, and a page that takes a name from outside); staying as it was.
+- **Limits:** which comes first, the QR code or the computer's own choice of keys, is the browser's decision. Not tried yet: a real phone, the Windows
+  client, our own sign-in service.
+- **Where:** guide `docs/guides/sign-in.md`; `integrations/authentik/signin-page/` (README: the order of installing, each check, the way back); `portal/sso.py`.
+
+### The editor's pages in a browser process of their own (28 December 2026, P198)
+
+- **What:** every answer of the editor's address carries `Origin-Agent-Cluster: ?1`, and coming back to a page asks the server for the
+  sign-in at most once in 3 seconds. **Why:** Desk, Drive and editor shared one process, so a document that works for long, or waits for
+  its server, stopped the whole Desk (3.6 s without the header, 0.1 s with it, in a test page).
+- **Not shown to cure** the standstill the owner saw that day; its cause is open. All open documents share the one process, and a
+  browser's message box (`alert`, `confirm`) in a document still stops the whole window.
+- **Alternative:** an address outside our domain for the editor: a new certificate, new sign-in rules and cookies, for the same gain.
+- **Where:** guide `docs/guides/office-editor.md`; register OFFICE-13; `tests/test_editor_own_process.py`.
+
+### Thin clients: "Guest" instead of "Personal", and it keeps what a person does there (owner, 28 December 2026, P236)
+
+- **The name (owner):** "ok, lets call this 'guest' instead of 'personal'". On every screen; the code, the record and the role keep the old word.
+- **It keeps things, only for that person, on that PC.** Replaces "nothing saved, memory only" of 13 December 2026. The box is a locked file on the
+  thin client; its key is only at the server and is given for one session. Not kept: beside Windows, without room, at a site where it is
+  switched off. Alternatives: boxes on our server (they follow the person, but we would hold private logins); remembering logins without a
+  lock (whoever has the stick has them).
+- **Who gets the key** (design): the person, after a passkey sign-in made anew for this Guest session, through the thin clients' gate, at an approved
+  thin client that proves itself. One sign-in, one key. The box belongs to the machine, not to its name.
+- **What deletes it:** "Start fresh"; the person has left (the record says Left) or the account is deleted; 90 days without use (owner); an administrator. A switched-off
+  account, a leaving date alone or a renamed account deletes nothing, and what the server does not know is never "delete": a server put back from a backup would otherwise empty every PC.
+- **Outside the ERP's database** (design): Frappe's `get_password` shows a System Manager any stored password, so the keys are encrypted in the sign-in registry.
+- **Open:** what happens with a passkey the box does not know; whether only PCs with a TPM keep things (a switch, off). Limits: the guide, section 5.
+- **State:** the server's side is built; the sign-in's claim and the new sign-in were tried on a throwaway authentik of our release. Not tried: the thin
+  client's side, our own site. The words of the settings
+  are not agreed.
+- **Where:** guide `docs/guides/thin-client-personal.md`, 4 and 5; SOP `docs/sop/thin-client-personal.md`; code `thinclient_sessions/guest_box.py`,
+  `portal/sso.py` (`guest_signin`), `integrations/authentik/login-claim/`; tests `tests/test_guest_box.py`.
+
+### Thin clients: Guest without a time limit in free time (owner, 28 December 2026, P236)
+
+- **Decided (owner):** "let admin give unrestricted usage of personal session during sundays and evening hours after office / build it as a
+  configurable choices". Per company or site: "Limit Guest to free time" (off at the start: open all day, as now), the office hours
+  (9:00 to 18:00), the days open all day (Sunday), and also on the company's holidays (on, from its Holiday List in ERPNext).
+- **What it adds to 13 December 2026:** then an administrator wrote each restricted window with its days by hand. Now the free time is
+  chosen, holidays included. Nothing of 13 December is replaced: short sessions in office hours, the five-minute warning and the wipe when
+  they begin, the site before the company, the block list, the sealed network and the wipe when idle.
+- **One rule underneath** (design): a row makes the same windows as restricted hours, so rows that exist go on unchanged and the thin client's
+  answers keep their form; no new stick. Rows of both kinds for one name add up. Alternative: turn the old rows into new ones; dropped,
+  because a row may hold several windows a day.
+- **Holidays** (design): the list assigned to the company in Frappe HR, else the Company's default list; full days only. Missing or ended: ordinary
+  days, and the settings page says so, without an alert.
+- **Where:** guide `docs/guides/thin-client-personal.md`, 4 and 5; SOP `docs/sop/thin-client-personal.md`, 2; code `thinclient_sessions/rules.py`
+  (`office_windows`, `windows_for`), `free_time.py`; tests `tests/test_thinclient_sessions.py` (`FreeTime`, `CompanyHolidays`).
+
+### People from outside read chosen projects, for a time, in a browser (owner, 28 December 2026, P409)
+
+- **Reading only, for a period and for chosen projects** (owner: "we may have to give 'read-only' access for specific 'period' and for specific 'projects'"; "we cant' have them install mobile app and install a key on their phones"; "we may
+  have to let them use browser access for this"). Six calls of ours are open to such an account, everything else is refused, also what a later app brings. Alternative: a role with read rights on ERPNext's own screens; dropped, because its
+  reports, search and link fields don't keep to a project.
+- **The department asks, its head confirms, an administrator approves** (owner: "request comes from dept & admin approves if the request is generated by dept. head or if he verifies the same"). Replaces, for these accounts only: the owner alone gives
+  the role Auditor (27 December 2026). They get a role of their own without any right; the Auditor role stays the owner's to give.
+- **A yes is given on the key phone**, by the code a computer shows (the owner's fixed rule of 2 December 2026). A head of a department can use that way for this one question only. A no needs no signature: it only takes something away.
+- **Nobody is told a rule they don't need** (owner: "why would anil have to know the policy?"): an administrator who asked or confirmed is not sent the question and has no button.
+- **They sign in with their own laptop's passkey, for a time, to the ERP only** (owner: "passkey"). Why: they can't be asked to install our app or keep a key on their phone. Changes for them alone: "the browser is off for everybody" and "Windows Hello is
+  not accepted". Design: a way of its own at the sign-in service, so the ordinary list of keys stays as it is; the ERP's calls are signed; at most 8 hours for one sign-in, 90 days for one access, 7 days for a link.
+- **No download of attachments; print and export with a limit** (owner: "can't download attachments. can print /export reports with a safe limit"): 1,000 rows, 20 a day, settings of the owner. An attachment is shown as pictures.
+- **Every report of ERPNext and Frappe HR stays closed, and journal entries are never shown** (design). None was proven to keep to the projects; a journal entry may be wages typed in by hand. So the ledger of a project is not complete here.
+- **The end needs no job** (design): every request compares the clock with the record. A request nobody answered closes after its last day.
+- **State:** built without screens; the words are not agreed, so nobody can ask for an access. Not tried on a real site with a real sign-in service.
+- **Where:** guide `docs/guides/outside-access.md`, `docs/guides/sign-in.md`; SOP `docs/sop/outside-access.md`; code `outside_access/`, `portal/outside_signin.py`, `integrations/authentik/outside-reader/`.
+
+### The name of an account is HR's, or the mail address (owner, 28 December 2026, P409)
+
+- **Decided (owner):** "hr will record the legal name in the records and it doesn't change even by the employee himself"; "for non-employee users, email is the only details we need and we dont allow him to name himself or change the same".
+- Replaces: the name with the sign-in name beside it, "Ravi Kumar (ravi@...)" (27 December 2026).
+- **How:** the rule holds where a name is shown (our lists and messages, the name on the screen) and for new accounts. The stored name of an account that exists is never written over by an update or a save (design, after the review of
+  28 December: service accounts, administrators and people whose staff record is not linked would have lost theirs, and only a database restore brings a name back). HR's correction in the staff record, or linking it, still reaches the account.
+- **Not reached yet:** the name in the sign-in service, which chat takes over, and the name a person gives themselves in webmail.
+- **Where:** `custom_hr/account_names.py`, `portal/web_app.py`; guide `docs/guides/outside-access.md`, section 2.
+
+### The Windows client's window: no row of its own, Esc twice, popups over a website (owner, 28 December 2026, P198)
+
+- **No row with Close; Esc twice within 2 seconds puts the window away** (owner: "'x' button on app bar on top is wasting screen space"; replaces "only a Close button" of 24 December 2026). Only when nothing used either Esc, and never during a call or a support view.
+  When it is not known whether a page used it, it counts as used (design). The menu's line and the taskbar do the same.
+- **The Desk's popups stand over a website, which stays visible** (owner: picture B). The Desk's view is laid above it with a clear ground, gets every key and click, and goes back by itself when it does not answer. Alternative: a picture of the website below the popup; dropped, because no picture of it is to be made.
+- **Ctrl's release, the arrows and Enter come to the Desk as words of the client**, so that it need not guess by time. Ctrl+Esc closes the popup, but opens Windows' Start menu too: Windows gives that key to no program (tried, 28 December 2026), and there is no keyboard hook.
+- **Alt and the key above Tab opens Home** (owner: "it makes more convenient like operating everything with left hand"); Alt+Home goes on working beside it.
+- **The browser** (owner's name for it) **has back, forward and reload in each tab.** Reload is off on the answer to a form (design): the engine has no question of its own before it sends a form again.
+- **Where:** guide `docs/guides/desktop-client.md`; `integrations/desktop-client/app/README.md`; code `src/core.js` (`Switching`, `EscapeTwice`), `src/app.js` (`lift`, `escapeWaits`), `src/outside.js` (`turn`).
+
 ### The fourth build of the Windows client: how the entries below belong together (owner, 26 December 2026, P198, P347, P374, P397, P398)
 
 - **Decided (owner):** every open point was settled one by one, then "build faster with several agents". One entry per decision follows; "design" marks what the owner did not say.
@@ -104,6 +221,43 @@ A review of our own code by AI agents, not an outside audit. Found and changed b
   Everything is still recorded, and the owner is still told about tampering. The first list after the handover shows the counts.
 - **Where:** guide [the owner](guides/owner-and-administrators.md); SOP [personal data](sop/personal-data.md); `custom_hr/personal_window.py`, `personal_data.py`, `personal_told.py`, `installed.py`.
 
+### A new site starts by itself, and no app opens tax papers to an administrator (P403, P198, 27 December 2026)
+
+- **What was wrong** (found by installing on an empty site for the first time): the install stopped, because the site had no language yet; the setup wizard could not make its first user; the first migrate would have raised a false alarm; and the
+  signed-out page showed an error to a person still signed in. No unit test had shown it, so "New site" on GitHub now installs all our apps, runs the wizard and tries the ways around at every change of these parts.
+- **The first administrator holds only the technical roles** (design, after the owner's "admin takes care of technical aspects"). Frappe's wizard gives every role there is; the ones that open pay, payments, bank accounts or people's records are left out,
+  and the owner gives them. Alternative: take them off at the handover; dropped, because until then the first administrator would read everything.
+- **What a new site is:** nobody is administrator and no owner is recorded. Frappe's own mark "set-up complete" does not count, because an administrator could clear it. Nothing is let through because a site is new; roles are only taken away.
+- **Form 16, TDS Return and TDS Challan are pay** (design, same decision of the owner). The HR Head reads them; the role Payroll Manager makes and files them. Alternative: HR Head files too; left out, because nobody asked for it and the owner can give the role.
+- **Report rights for a country** pass only word for word as the apps ship them. Replaces: whatever the wizard wrote passed, and a first company in another country was refused later. Alternative: such companies on the server only; dropped, because it is ordinary work.
+- **No hidden field stands in the search** (design): Frappe's search index knows no levels, so a PAN ticked for it is shown to everybody who may read the employee. An existing personal field is changed on the server only; a new one passes without such a tick,
+  and so do Property Setter and Customize Form, which Frappe lets write past every check. Every migrate takes such ticks away and builds the employees' index again. ERPNext itself ships the private mail address in the index; it is taken out.
+- **Frappe's own forms that read a whole record** (design): no hidden value goes into the name of a record (series, naming rule, `autoname`), and naming rules for personal records are made on the server only. The preview of a series shows no record. Previews of
+  notifications and web hooks, Audit Trail, heatmaps, workflow conditions on employees and accounts, and the next record by a hidden field ask for the right first or are refused; a letter head prints what the person who prints may read; the list of jobs shows
+  no arguments; a personal data download is for oneself. Settings from before stay and stand in the owner's record, for a person to decide.
+- **Invoices in Italy** (design): ERPNext's fields there copy the number of any bank account, also a person's, into an invoice without asking who may read it. They are made without the copying, and lose it at the next migrate where they exist already; the number is typed.
+- **The first password sign-in after the cache was emptied** was refused with "Only the owner can do this", because Frappe has Administrator in the session at that moment. It passes now; sign-ins through the sign-in service were not affected.
+- **A list that must be complete:** the check asks the real site which records with pay, tax, bank, identity, health or family fields an administrator reads. One that is not on the reviewed list stops it, also when it comes with a new app version.
+- **Where:** guide [the owner](guides/owner-and-administrators.md); `tools/new_site/`, `.github/workflows/new-site.yml`; `custom_hr/personal_rules.py`, `personal_roles.py`, `personal_doors.py`, `administrators.py`.
+
+AI-assisted by Claude Code.
+
+### A save never writes who made a record, or when (design, 27 December 2026, P398)
+
+- **Decided:** both are put back at every save, for every record type and its rows; the save itself is not refused. Only a command on the server may write them.
+- **Why:** that whoever made a record never approves it, who linked an account, and what somebody may read as the maker all rest on these two. Frappe refuses others in an ordinary save, but
+  takes them as sent at a cancel and in the rows of a record, and asks for rights by the sent maker.
+- **Where:** guide [the owner](guides/owner-and-administrators.md); `custom_hr/record_maker.py`; `docs/upstream-customizations.md`, HRMS-6; tests `tests/test_record_maker.py`.
+  AI-assisted by Claude Code.
+
+### A held message about a read record does not wait for ever (design, 27 December 2026, P398)
+
+- **Decided:** only the owner may hold back the message to a person whose record was read (the owner's decision, above). It waits for the owner's first answer no longer than the case is open. After the owner's yes it waits
+  `mailbox_hold_days` (14; 1 to 90). Then the owner is asked every day, and without an answer the person is told 7 days after the first of these questions.
+- **Why:** nobody may be left untold for ever. **The 7 days are our default, not the owner's words.**
+- **Where:** guide [the owner](guides/owner-and-administrators.md); SOP [personal data](sop/personal-data.md); `custom_hr/personal_told.py`, `NO_ANSWER_DAYS` in `custom_hr/owner_rules.py`; tests `tests/test_personal_data.py`.
+  AI-assisted by Claude Code.
+
 ### The record of administrators, and the owner's report every Monday (owner, 27 December 2026, P398)
 
 - **Decided** (owner: "keep watching an admin's log, sumnmarize and build an integrity report"; "Is this the report you have in mind? / yes"): what administrators do is written to a record they can neither read nor change. Every Monday the owner
@@ -130,9 +284,141 @@ A review of our own code by AI agents, not an outside audit. Found and changed b
 - **Decided** (owner: "build the one-hour rule ... can we keep it 30min?"): an administrator asks with a reason, the owner approves on the phone, and after 30 minutes the rights end by themselves. Replaces "about an hour" of 1 December 2026
   for the sign-in service. Alternative: standing full rights, watched; dropped, because one stolen sign-in would then open everything at any hour.
 - **A lost passkey is no reason for full rights** (owner: the person first gets the chance to make a new key): the person makes a new key themselves.
-- **Switched off until its last messages are agreed** (`AGREED` in `custom_hr/full_rights_texts.py`): the move of the standing rights is refused before that.
+- **Its messages** (owner, 27 December 2026: "yes, these texts are fine, put them in"): the owner hears at once of full rights opened on the server, of an end nobody could check (every day until it is seen), of somebody who has them all the time and
+  of an open link for the owner or an administrator; the other administrators hear of every window. The first four also go out during set-up and while data is moved. Replaces: switched off until its last messages are agreed.
+  The extra mail from the sign-in service itself stays off.
+- **A warning counts as told only when somebody it is for got it** (design): until then it is kept and tried every hour, and the other administrators it is not about hear it once. Otherwise a switched-off owner account would silence it for good.
 - **Known limit:** whoever has full rights can run their own rules inside the sign-in service and so, in theory, use its key. New and changed rules are listed for the owner; that is told, not prevented.
 - **Where:** guide [full rights](guides/full-rights.md); `custom_hr/full_rights.py`, `full_rights_api.py`.
+
+### The Desk and the clients after the owner's first look (28 December 2026, P198, P180, P369, P374)
+
+The owner tried the Windows client on the test site and decided, for the Windows client and the thin client alike:
+
+- **Switching:** a quick Ctrl + the key above Tab swaps the last two applications, and a quick Ctrl+Tab the last two tabs, without a popup. While Ctrl is held a popup shows them; the arrow keys mark one, and letting go of Ctrl or Enter opens it. *Replaces* the popup that closed by itself after a time.
+- **Over a website:** the popups and the command box open on top of the outside website, which stays visible. *Replaces* the change to the Desk for as long as they were open.
+- **Bar:** Approvals and Tasks are tabs of the page under the logo, which shows how many wait; Websites is a tab of Admin. *Replaces* the two icons of 4 December 2026 (P180) and Websites as an application of its own (P369, P374).
+- **Logo:** a click opens the tab of that page that was left; a second click, or the key for Home, opens Home.
+- **Home** is Alt + the key above Tab. *Replaces* Alt+Home of 24 December 2026, which goes on working without a line in the list.
+- **Outside websites** are called "Browser", with Back, Forward and Reload in each tab.
+- **The window:** no x on the bar; Esc twice or "Minimise" in the menu under the name puts it away. Not on the thin client.
+- **About** has ~~three~~ two parts and "More" (29 December 2026, owner: ERPNext first under "Frappe applications", the thin or Windows client's version beneath our own name); a click anywhere closes it. "Commands" is no longer in the menu; "Shortcuts" is, one list for all programs, and a test fails when a key has no line there.
+- **The name on the screen** is fainter and stands less often (strength 1 where nobody had chosen a value); at least one whole name is visible in a small window too.
+
+- **Where:** guides `docs/guides/desk-portal.md` and `docs/guides/desktop-client.md`; code `www/place_holder.html`, `portal/shortcuts.json`, `portal/patches/name_strength.py`, `integrations/desktop-client/app/src/`; the words between them: `integrations/desktop-client/CONTRACT.md` sections 9 and 16.
+
+### How a PC learns when a new owner's phone counts (28 December 2026, P198)
+
+A PC whose store knows the phones without the time learns it by going back through the list to the step that brought this owner. A held step that was signed too early is dropped, and a step that is dated far ahead or changes no phones teaches nothing. *Why:* the review by the phone app's side found that such a step could become final, or that a good list could be refused. Two cases stay as known limits (CONTRACT section 11). 133 cases in the shared test file bind every reader.
+
+- **Where:** guide `docs/guides/desktop-client.md` and `integrations/desktop-client/CONTRACT.md` section 11; code `integrations/desktop-client/update/internal/wcu/approval.go`; no manual step: every reader does it by itself.
+
+### Full rights for a short time, on the computer (28 December 2026, P28, P398)
+
+An administrator asks, and the owner answers, at `/full-rights` in Admin. The yes is signed on the key phone; refusing and ending need no signature, because they only take away. An owner who is no administrator may answer. For one personal record, asking, listing and reading need the person's own computer signed in with the key phone; ending does not. A record that is open already is not asked for twice, and a try with an unknown number is written down.
+
+- **Where:** guide `docs/guides/owner-and-administrators.md`; page `/full-rights`; code `custom_hr/full_rights.py`, `custom_hr/personal_api.py`.
+
+### The Windows client keeps from when the owner's new phone counts (28 December 2026, P198)
+
+- **Decided** (design; the rule itself is unchanged): the updater stores, beside the list of phones, the time from which a replaced
+  owner's phone counts. A list of phones that this phone signed earlier, and a second replacement signed earlier, are refused,
+  whether the PC reads them at once or days later. Why: the time was known only while the change waited, so a PC that read late
+  could answer differently from one that read in time.
+- **The server refuses such a step too and never publishes it;** the file before it stays and the administrators get an alert. A
+  phone with a slow clock could otherwise have put out a file that every PC refuses.
+- **Older stored files** are read as before and learn the time from the next update list that has the step. Alternative: treat
+  them as damaged and begin again from the package; dropped, because that could bring older phones back.
+- **Where:** `integrations/desktop-client/CONTRACT.md` (section 11), `integrations/desktop-client/update/internal/wcu/approval.go`,
+  `desktop_updates/service.py`; guide `docs/guides/desktop-client.md`. AI-assisted by Claude Code.
+
+### The way back for an owner without a phone: a late vote, an early refusal, no password in any log (28 December 2026, P398)
+
+Repairs inside what the owner had already decided ("24 hour wait", "the old phone or any administrator can stop it").
+
+- **The owner's request lives until a day after its 24 hours.** Before, a last vote that came late started a wait that ended after
+  the request itself had closed. A vote for a request that has ended is refused.
+- **An owner who also administers the sign-in service is refused at the first step,** not after 24 hours. When the sign-in service
+  does not answer, the way goes on and the last step asks again.
+- **The master password, the codes and the phone's signature stay out of everything Frappe keeps of a request.** Frappe's Recorder,
+  which only the built-in Administrator can switch on, kept them as sent.
+- **Taking a naming back names the person,** and the server compares under its lock.
+- **The list of roles that go before an owner confirms is exact,** and comes whenever no owner is confirmed, also when it is empty.
+- **"No account" at the sign-in service counts as locked only while another owner or administrator is visible there;** the lookup
+  takes the mail address first and the kept sign-in name only when no account has that address.
+- **Where:** `custom_hr/owner_recovery.py`, `custom_hr/ownership.py`, `custom_hr/signin_service.py`, `custom_hr/API.md`; guide
+  `docs/guides/owner-and-administrators.md`. AI-assisted by Claude Code.
+
+### An administrator lets a blocked person in again from the key phone (owner, 28 December 2026, P411)
+
+An administrator, never the person themselves, lets a blocked person in again from the key phone, with a reason and only with signal. Only the blocks
+that were shown end; a newer one stays. HR's suspension stays. When the sign-in service does not answer, the block stands. While a block stands, a job
+every five minutes keeps the key suspended. The command on the server stays as the last way.
+The sentences of the rare answers and of the two alerts ("Block not finished. Block again.", "Unblock not finished. Do it again.") are agreed by the
+owner, 29 December 2026.
+
+- **Replaces:** letting somebody in again only by a command on the server.
+- **Where:** `custom_hr/admin_tools.py`; guide `docs/guides/device-and-presence.md`; steps `docs/sop/block-a-person-now.md`.
+
+### Tabs for ERP pages, chat projects and rooms, and mailboxes (owner, 22 and 28 December 2026, P369 steps 3 to 5)
+
+- **Owner, 22 December 2026:** "i need multiple mail boxes to add as tabs under mail / & multiple chat rooms as tabs under chat"; "let different modules open in different tabs under the same app". **28 December 2026:** "better we start with tabs as projects / with a suggestion to the user (who you think is stuck with one project) to spread rooms over tabs"; "the changes should survive multiple logins across TC and WC"; "head office people are typically requried to deal with multiple projects, unless they're restricted to one project"; "build the tabs".
+- *Replaces* "all is in single tab in the beginning for everyone" (28 December 2026, earlier the same day).
+- **Chat** starts with a tab for each project; the office is a tab of its own. Only somebody with exactly one project is asked, once, "Show your rooms as tabs?". The choice, the picked rooms, their order and the answer are kept for the person on the server, never in the browser.
+- **Mail** has a tab for each mailbox; with one mailbox there is no row.
+- **ERP:** a right-click on a link offers "Open in a new tab"; those tabs close at sign-out or a reload. The limit (8 at once, 2 to 12, a setting) is our default, not the owner's choice.
+- One chat page and one mail page run, whatever the number of tabs. The same on the thin client, the Windows client and in a browser. An outside reader has none of it.
+- **Known limits:** the ERP's links are found by Frappe's own class names (in the register of our changes, for every upgrade); a site's room that somebody put by hand into another space is taken off that space by the next run; a change of the tabs is lost if the page closes before the server has taken it.
+- **Not tested yet:** a real thin client, a real chat server and a real ERP together.
+
+### Jobs every minute, no advertisement in our mails, the webmail's source readable (28 December 2026, P198, P398)
+
+- **Decided** (design; found in the trial on the test site): the ERP stack sets `scheduler_tick_interval` to 60, and the
+  scheduler is restarted for it. Frappe wakes its scheduler every 240 seconds unless told otherwise, so jobs meant for every
+  minute ran every four, and the watch for phone alerts (3 minutes) could take that for a standstill.
+- **Outside chat with jobs every minute:** the reading of the rooms stops at a room without an answer, and the next run begins
+  after it. All tries of one minute to pass a message on count as one, so `delivery_tries` is about that many minutes. After two
+  rooms, or two people on Telegram, in a row without an answer, that service is not asked again in that minute, and the next run
+  begins after them. The minute counts for the messages that were not asked, but none is marked as not delivered before its own
+  room or person was asked. What the members could not be told meanwhile is told later, once. A job that ran too long stops and is no message's error. Alternative: only one of the two jobs passes messages on;
+  dropped, because the other one stops early when chat is not set up.
+  A word to the members ("this was not delivered") that waits for a silent room is given up with the alert a day after it began
+  to wait, whether its room was asked or not.
+- **ERPNext's line "Sent via ERPNext"** is off for every mail of the site, with Frappe's own switch, after every install and
+  migrate: no agreed text has it.
+- **The source archive the webmail offers under its licence** gets its file mode after it is written; before, only root could read
+  it and the link failed.
+- **Where:** guides `docs/guides/operations-build-and-deploy.md` and `docs/guides/outside-communication.md`. AI-assisted by Claude
+  Code.
+
+### An old record of somebody else does not end an update half done (28 December 2026, P398, P371, P403)
+
+Found on the test site: the update stopped in the middle, because a list that our step saves again still named record types that
+were removed long ago; and a second step failed without anybody seeing it.
+
+- **Rows of removed record types leave Frappe's "Log Settings"**, with one line in the error log; other people's log days stay.
+- **Our own fields and rights are put back** also beside an old one that Frappe refuses today; what was found is in the error log.
+  When Frappe's message names one of our own fields, the update stops.
+- **Steps of comfort** (menu links) are undone, reported and passed over. **Steps that keep something closed stop the update.**
+- **Empty settings boxes are filled again** with the value that already applies (Frappe changed the values we handed it).
+- **The "New site" check** holds such old rows, and fails on a failure that was only logged.
+- Before production: the same update first on a fresh copy of production's data, and the error log read right after it.
+- **Where:** `migrate_steps.py`, `admin_record/service.py`, `settings_fill.py`, `tools/new_site/old_rows.py`; register FRAPPE-48;
+  guide `docs/guides/operations-release-and-promotion.md`.
+
+### An owner's stop and pause hold, also while the sign-in service is away (28 December 2026, P398)
+
+Repairs inside what the owner had already decided; nobody sees a new text.
+
+- **What reaches outside the database waits until the change is stored:** messages, the sign-in service and other systems are
+  called only after the change is saved, so nobody is told about something that was undone.
+- **The owner's stop takes its locks first,** and whether a phone's key may sign is asked at every use, also from the cache.
+- **Roles and sessions are checked at every request,** so a role that ended is not carried on by an open window.
+- **A lift of an administrator's pause stays stored** until the key is known to be open; a new pause ends a waiting lift.
+- **While HR's suspension for an incident stands, lifting a pause leaves the key locked;** HR's own lift opens it. The key of
+  every standing pause is checked every five minutes.
+- **Where:** `custom_hr/administrators.py`, `custom_hr/owner_recovery.py`, `custom_hr/signin_service.py`, `custom_hr/API.md`,
+  guide `docs/guides/owner-and-administrators.md` (section 5).
 
 ### No ordinary browser once the Windows client is out, and nobody in another person's Desk (owner, 27 December 2026, P198)
 
@@ -144,12 +430,25 @@ A review of our own code by AI agents, not an outside audit. Found and changed b
   locked for everyone"); only the system's own jobs use it.
 - **Where:** guide [sign-in](guides/sign-in.md); SOP [browser off](sop/browser-block-and-pass.md), [acting as somebody else](sop/admin-impersonation.md).
 
+### Six colour themes for the Desk, chosen by each person (P198; owner, 27 December 2026)
+The person's menu gets "Colour" with six names: Unformat (default), Ocean, Forest, Plum, Brick, Graphite, each in light and dark. The bars,
+links, buttons and plain areas of the Desk and its applications follow it; red, amber and green, printouts, mails and the name over the
+screen do not change. Why: the app should look like an app of its own, not like a browser with a border. The choice is kept with the person
+on the server, so it follows them to another computer. Only the name is told to the applications; the values stand in one list in the code,
+with a contrast of at least 4.5 for text and 3 for controls, checked by a test.
+The Windows client's window, tabs and own pages follow it while the person is signed in; before and after that the default counts, so nobody sees whose PC it was.
+
+- **Where:** guide [the Desk](guides/desk-portal.md), "The colour themes"; `tests/test_desk_colours.py`.
+
 ### Outside websites: an address may be typed, and asked for with one button (owner, 27 December 2026, P374)
 
 - **Decided** (owner: "yes, build the + tab and ask admin button"): the outside window has a `+` for a new tab with one box for an address. A listed site opens there; for any other the tab shows "This site is not on our list. Why do you
   need it?" with "Ask admin to allow". Alt+Space stays for commands only.
 - **Replaces** "no address bar" of 10 December 2026, and the web address in the command box of 27 December 2026.
 - **Why:** a full address is long to type, and the administrator needs all of it to decide quickly. What opens is still only what is on the list; ~~nothing goes to a search engine~~ (replaced the same day, below).
+- **Words in the box** (owner, later on 27 December 2026: "lets change. lets go with 'a' / when she type gst portal, load the duckduckgo results automatically with gst portal as the string"): they open DuckDuckGo's results (`html.duckduckgo.com`) in the
+  same tab, only while that website is on the list. Not searched, because it would carry something of ours or a mistake outside: another kind of address, a mail address, a number address, a
+  name of a private network, the short name of a site of ours; then the box says "This is not a website address. Check it and try again." A full address of our own sites opens in the Desk, as a link to it does. A clicked result is treated as any clicked address. The words stand in no log and never reach our server.
 - **The full address stands in the request only;** logs, alerts and errors hold the host. The part after `?` is deleted with the answer, the rest 30 days later.
 - **Alternative:** a separate "Ask for a website" button.
 - **Where:** guide [outside websites](guides/thin-client-web.md); SOP [approving a website](sop/website-approval.md).
@@ -18064,5 +18363,9 @@ check themselves in keep their existing workflows.
   the virus scanner without a time limit, within a total size (replaces: dropped after a day); one alert and one notice after an
   hour. The link in a reminder is derived from the site's key, so it is never stored readable. Alternative: a new link each time.
 - **Where:** guides `docs/guides/file-requests.md`, `docs/guides/file-archive.md`, `docs/guides/sign-in.md`; SOP `docs/sop/website-approval.md`.
+- **28 December 2026: full rights in the sign-in service open inside the Windows client's one window** (owner: "build A"), below
+  the bar, in a memory of their own. They end after the time, with "End full rights now" or when the person signs out of the Desk.
+  Reason: in the Desk's place the sign-in service counts as a sign-out and wipes what is open. A Desk that is silent for five
+  minutes counts as gone, so sleep ends them too. Guide `docs/guides/full-rights.md`.
 
 AI-assisted by Claude Code.

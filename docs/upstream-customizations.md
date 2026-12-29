@@ -209,6 +209,14 @@ Made against: frappe_docker `0ad1a11`, bench 5.31.1, Node 24.22.1, Yarn 1.22.22
   Frappe's private `frappe.installer._new_site(...)`.
 - **Upgrade:** **re-check**. **Loud** (TypeError), but only when a fresh site is created.
 
+### BUILD-12 The scheduler wakes every minute
+
+- **What and why:** Frappe wakes its scheduler every 240 seconds unless the bench says otherwise, so our jobs for every minute ran every four.
+- **How:** the configurator in `deployment/stacks/erp.compose.json` writes `scheduler_tick_interval` 60 into the common site settings. Frappe reads
+  it once, when the scheduler starts. Frappe's own jobs of the kind "All" keep their four minutes (`scheduler_interval`, another setting).
+- **Made against:** Frappe v16.63.1 (`frappe/utils/scheduler.py`). **Upgrade:** **re-check** the name. **Silent.**
+- **Tests:** `tests/test_scheduler_tick.py`.
+
 ### BUILD-10 Two apps pinned to commits on `develop`
 
 - **What:** payment_integration_utils and razorpayx_integration publish no release
@@ -262,7 +270,17 @@ Made against: v16.60.2 (`2df0425`).
   `custom_hr/hr_writes.py` `install` records the time stamp as a settings version itself; `phone_app/test_reports.py` `_leave_out` takes the
   report reader role off the first administrator; `www/signed_out.py` raises `frappe.Redirect(302)`. In `custom_hr/administrators.py`,
   `guard_share` lets through the row by which Frappe shares an account with its own person at every save (`User.share_with_self`), and
-  `guard_custom_role` the report rights Frappe HR makes for the company's country, only inside the wizard's own request.
+  `guard_custom_role` the report rights ERPNext and Frappe HR write for the first company of a country, only word for word as
+  they ship them (`COUNTRY_REPORTS`; read in their `regional/*/setup.py`). `keep_level` gives the fields Frappe HR adds to Employee their
+  level at once, and makes ERPNext's two bank fields for Italy (`ITALY`) without "fetch from". `refuse_login` takes "Administrator"
+  without a session (`frappe.local.session_obj`) for nobody: with an empty cache `frappe.init` connects as Administrator.
+  `CustomizeGuard` is mixed into Customize Form, because `update_in_custom_field` writes with `db_update` past every hook; virtual fields on
+  record types with hidden fields are refused (`Document.get_valid_dict` computes them with the whole record). `personal_data._show_nowhere`
+  takes the hidden fields out of the search index (`frappe.utils.global_search` asks no level; ERPNext ships `Employee.personal_email` in it).
+  `personal_doors.py`: classes mixed into Document Naming Settings, Notification, Webhook, Audit Trail and RQ Job; `dashboard_chart.get` and
+  `form.utils.get_next` replaced by ours, which ask first and then call theirs; checks on Document Naming Rule, Workflow and Personal Data
+  Download Request. Read again: every whitelisted function or form of a new version that calls `get_doc`, `get_last_doc` or `get_query`
+  without a right (`get_query` ignores all rights unless told otherwise).
 - **Upgrade:** **re-check:** "New site" (`.github/workflows/new-site.yml`) runs by itself when a pin changes and must pass.
 - **Made against:** Frappe 16.63.1, ERPNext 16.62.0, Frappe HR 16.60.2.
 
@@ -283,7 +301,8 @@ Made against: v16.60.2 (`2df0425`).
   (`preferred_username`) into the person's `User Social Login` row (provider `authentik`, same `userid`); relies on
   Frappe keeping that row with `userid` = the subject and leaving `username` empty for this provider. The callback is a
   GET, which Frappe does not commit (`frappe.app.sync_database`), so the write is committed at once. **Re-check** on
-  an upgrade: a phone sign-in on test, then `bootstrap`'s `signin_user`.
+  an upgrade: a phone sign-in on test, then `bootstrap`'s `signin_user`. Since 28 December 2026 `custom_hr/signin_service.account` compares that
+  row's `userid` with `uid` of authentik's list of users (the subject of `sub_mode` `hashed_user_id`): **re-check** both at an authentik upgrade.
 - **Tests:** `tests/test_logout_and_signin.py`, `tests/test_signin_settings.py`, `tests/test_app_signin_return.py`
   (fake Frappe, not real Frappe).
 
@@ -366,6 +385,14 @@ Made against: v16.60.2 (`2df0425`).
   for it. Opened on its own, the business system keeps it. **Upgrade: re-check** a narrow window in each Desk
   application, inside the Desk and outside it; **silent** if the element, the class or the variable is renamed
   (the bar would show again, or a blank strip would stay).
+- **"Open in a new tab" in the Desk (P369, owner, 28 December 2026; made against Frappe 16.63.1):** the Desk page
+  (`www/place_holder.html`, block "P369 step 3") reads Frappe's own elements on a right-click: `.body-sidebar a.item-anchor`
+  with `.sidebar-item-label`, `.desktop-container a` with `.desktop-icon .icon-title`, and our own module list, whose entries
+  take their address from `Sidebar.module_landing_route`. Whether a tab holds unsaved work is asked with a `beforeunload` event
+  that nobody else sees: Frappe's form prevents it while it is dirty (`form.js`, `beforeUnloadListener`), next to `session.js`.
+  **Upgrade: re-check** a right-click on a left-pane link, a module and a start-page icon, and the × of a tab with a changed
+  form; **silent** if a name changes (the browser's own menu shows, or a tab closes without the question). Tests:
+  `tests/test_desk_page_tabs.py` (stand-in page).
 - **The Desk's search** (29 November 2026) **was withdrawn on 30 November 2026** (owner: each application's own
   search, with its own filters, is better): the business system's own search screen and Ctrl+K work as Frappe made
   them; nothing of ours is involved.
@@ -541,6 +568,8 @@ Made against: v16.60.2 (`2df0425`).
   P182: `GET /file-link` and `POST` `erpnext_drive_integrations.file_links.public.look`, `.send_code` and
   `.download` on the ERP host pass without the sign-in gate (our own link page; each call checks the link's
   secret itself); `tests/test_file_links.py::Wiring` checks exactly these four and no broader path.
+  P198: `POST` `erpnext_drive_integrations.fault_logs.api.report`, a PC's fault report, 80 KB at most; the call checks the PC's
+  signature or ticket itself; `tests/test_fault_logs.py::Wiring`.
 - **How:** `deployment/config/proxy/cloud-native-clients.yaml` (was `cloud-raven-native.yaml` until P108),
   `cloud-push-registration.yaml`.
 - **Upgrade:** **re-check:** **silent** if an endpoint is renamed (it falls behind the
@@ -1116,6 +1145,25 @@ Made against: v16.60.2 (`2df0425`).
 - **Tests:** `tests/test_site_locale.py`.
 - **Workaround to retire:** no.
 
+### FRAPPE-OUTSIDE-READERS An account that opens six calls and nothing else; the name of an account (P409)
+
+- **What:** the last check of who is calling (`custom_hr/administrators.py`, `check_request`, in `auth_hooks`) refuses every address but ours for an outside reader; `has_permission` and `permission_query_conditions` for
+  `*` give such an account no record and no row; `doc_events` for `*` and `before_job` refuse saving and jobs. `User.validate` sets the one role and
+  `Website User` after Frappe chose the kind of account, and refuses a typed name (a new account gets HR's name or its address); `Employee.on_update` writes HR's corrected name into the account.
+- **How:** `outside_access/hooks.py`, `outside_access/door.py`, `outside_access/guards.py`, `custom_hr/account_names.py`, root `hooks.py`.
+- **Relies on:** `auth_hooks` running on every request after keys and tokens; hooks named `*` being asked for every kind of record; `on_trash`,
+  `before_rename` and `before_change` (also for `db_set`) running for `*`. Read in Frappe 16.63.1.
+- **Upgrade:** **re-check** (silent). Run `outside_access.check.every_kind` on the test site, and `tests/test_outside_access.py` with `OUTSIDE_APPS`
+  set to the sources of the new versions.
+- **Tests:** `tests/test_outside_access.py`, `tests/test_account_names.py`.
+
+### ERPNEXT-OUTSIDE-READERS Fields and project of ten kinds of records are read directly (P409)
+
+- **What:** Sales Order, Purchase Order, Sales Invoice, Purchase Invoice, Payment Entry, Purchase Receipt, Delivery Note, their lines, Payment Entry Reference and
+  GL Entry are read by SQL with the field names of `outside_access/rules.py`; whose project a line has: its own, else that of the record.
+- **Upgrade:** **re-check** (a renamed field is loud, a new way to hold pay in one of these is silent). Read what is new in these kinds before adding a field.
+- **Tests:** `tests/test_outside_access.py` with `OUTSIDE_APPS` compares every field with the sources (ERPNext 16.62.0).
+
 ## ERPNext
 
 Made against: v16.60.0 (`886ab6a`). See also FRAPPE-5, -7, -8, -18.
@@ -1211,9 +1259,11 @@ Made against: v16.60.0 (`886ab6a`). See also FRAPPE-5, -7, -8, -18.
     refuses the tables of sessions, tokens and passwords; a driver it cannot watch is refused for this site's own database;
   - no DocType may be called `Sessions`;
   - an hourly check compares the administrators in the database with the record, for what was written past the document events.
-- **How:** hooks only, `custom_hr/owner_hooks.py`, always loaded and last; `custom_hr/administrators.py`, `owner_recovery.py`, `installed.py` (User `before_save`, Department `after_rename`; 27 December 2026). Nothing of Frappe's is patched.
+- **How:** hooks only, `custom_hr/owner_hooks.py`, always loaded and last; `custom_hr/administrators.py`, `owner_recovery.py`, `installed.py` (User `before_save`, Department `after_rename`; 27 December 2026). **One patch, in memory** (28 December 2026): from the first
+  request of a process, `frappe.utils.logger.sanitized_dict` also hides what `ownership._hide` names, for the Error Log and the log files; nothing else of Frappe's is patched.
 - **Relies on:** those document types and their event names; the order in which Frappe runs `auth_hooks`; the console's and the wizard's method names and arguments; backups served under `/backups`; Insights' method and driver named above; the site's
-  `encryption_key`; zxcvbn as Frappe ships it (common passwords); that Frappe's own permission check still runs.
+  `encryption_key`; zxcvbn as Frappe ships it (common passwords); that Frappe's own permission check still runs;
+  `utils/error.py` and `utils/logger.py` both taking the request through `sanitized_dict`, which answers with a copy (the check "New site" fails when they no longer do).
 - **Upgrade:** **re-check** on every Frappe release: search its source for new writers of `Has Role` and for new ways to run code or sign in from the browser. **Silent** when a new way
   appears: only the hourly check sees the result. **Loud** when a method is renamed: the tests fail. On the test site: an administrator tries to add one on the user page, with a role profile, a data
   import and the API; each is refused.
@@ -1279,6 +1329,24 @@ Made against: v16.60.0 (`886ab6a`). See also FRAPPE-5, -7, -8, -18.
 - **Upgrade:** **re-check** a list, a form, a dialog and Insights in light and dark. **Silent** if a variable is renamed: that part then keeps upstream's
   colour. Test: `tests/test_desk_colours.py` (values and names; no upstream page).
 - **Upstream:** none.
+
+### FRAPPE-48 Our steps after an update pass by old rows Frappe refuses
+
+- **What and why:** Frappe checks a whole form, list of rights or account when one row is saved; one old row of somebody else ended the update.
+- **How:** `migrate_steps.own_fields` (`create_custom_fields`, a second time with `ignore_validate`), `make_property_setter(validate_fields_for_doctype=False)`,
+  `update_permission_property(validate=False)` (the check reads the rows of the record type itself, never the site's own), `flags.ignore_links` where a role is taken off an account or our sign-in client is written, and
+  `admin_record/service.py` takes rows without a record type out of Log Settings before the save (Frappe itself drops them only in its daily clean-up).
+- **Made against:** Frappe v16.63.1. **Upgrade:** **re-check** these arguments. **Loud**: the "New site" check holds such rows (`tools/new_site/old_rows.py`).
+- **Upstream:** nothing posted.
+
+### FRAPPE-49 ERPNext's line "Sent via ERPNext" is off in every mail
+
+- **What and why:** ERPNext adds the line and a link to its maker at the end of every mail; no agreed text has it, and outsiders got it.
+- **How:** `bootstrap.py`, after install and after every migrate: Frappe's own switch, System Settings > "Disable Standard Email Footer". Frappe
+  reads it from the defaults (`email_body.get_footer`), which only a save of the form fills, so both places are written. The footer of a mail
+  account, the sender's address and the line to unsubscribe stay. An administrator who takes the tick out loses that at the next migrate.
+- **Made against:** Frappe v16.63.1, ERPNext v16. **Upgrade:** **re-check**. **Loud**: the "New site" check writes a footer on a real site.
+- **Tests:** `tests/test_frappe_mcp_off.py`, `tools/new_site/trial.py`.
 
 ## HRMS (Frappe HR)
 
@@ -1406,6 +1474,9 @@ Made against: v16.60.0 (`1b2d7e0`). See also FRAPPE-5, -7, -8.
   itself (`database/query.py`, `check_filter_field_permission`): look at it again, our guide relies on it.
   **Upgrade: re-check** each of these, new modules for Insights' list (`personal_rules.OPEN_MODULES`, also for texts and reports: `OPEN_TEXT`, `OPEN_REPORTS`), new personal types and fields, and the tests of the SOP [personal data](sop/personal-data.md), "Checks on the test site".
   **Silent** if a wrapped function moves: old values or files show again.
+  Since P403 also India Payroll (`TAX_PAPERS`, its rows of System Manager become Owner Records and the HR Head gets read, report, export and print; five fields on Employee), the roles of
+  payment_integration_utils and razorpayx_integration (`PAYING`), and Frappe's `Access Log.page` on level 2 (`frappe.utils.print_format.report_to_pdf` keeps the whole report there). "New site"
+  asks a real site with all our apps for every record type with such a field that an administrator reads, and stops at one nobody has looked at (`tools/new_site/records.py`, `REVIEWED`).
   Since the third review also: the arguments of every read Frappe gives a text (`personal_calls.SHAPES`: `model/qb_query.py` execute, `Database.get_value`, `exists`,
   `count`, `get_single_value`, `get_last_doc`; the forms of fields and filters in `database/query.py`) and the names of its other functions (`personal_templates._PLAIN`; a
   new one is not there until it is added): **re-check** both at every upgrade; `before_rename` on every record type (`model/rename_doc.py` rewrites links by a query); a mixin on Frappe HR's
@@ -1413,9 +1484,9 @@ Made against: v16.60.0 (`1b2d7e0`). See also FRAPPE-5, -7, -8.
   every party type of the account type when none is given). Look for new reports and tools of that kind.
 
 
-- **Who made a record is never written again** (27 December 2026; `custom_hr/record_maker.py`, every record type). Frappe (read in v16.63.1) writes `owner` and
-  `creation` of an existing record as a client sends them (`Document._save`, `db_update`) and compares the **sent** owner when it asks for rights
-  (`permissions.get_doc_permissions`, `is_user_owner`). A permission hook and an event for `"*"` put the stored ones back. **Upgrade: re-check** that the hooks of `"*"`
+- **Who made a record is never written again** (27 December 2026; `custom_hr/record_maker.py`, every record type). Frappe (v16.63.1) refuses another `owner` or
+  `creation` in a save, submit or change after the submit (`Document.validate_set_only_once`), but stores them as sent at a cancel (`frappe.client.save` with docstatus 2)
+  and in the rows of a record, and compares the **sent** owner when it asks for rights (`permissions.get_doc_permissions`, `is_user_owner`). A permission hook and an event for `"*"` put the stored ones back. **Upgrade: re-check** that the hooks of `"*"`
   are still asked before those of the record type and before the owner is compared (`has_controller_permissions`, `reversed`), that `before_validate`, `before_cancel` and
   `before_update_after_submit` still run before `db_update`, and that `set_user_and_timestamp` still fills a new record itself. **Silent** if it breaks: whoever made a record could approve it.
 
@@ -1676,6 +1747,16 @@ Made against: v16.60.0 (`1b2d7e0`). See also FRAPPE-5, -7, -8.
   **Loud** if HRMS renames those fields or approves a leave without saving its status.
 - **Tests:** `tests/test_custom_hr_hr_writes.py`.
 
+### HRMS-12 The company's holidays open Personal on the thin clients (P236)
+
+- **What and why:** "Also on company holidays" reads the company's holidays (owner, 28 December 2026).
+- **How:** read only, `thinclient_sessions/free_time.py`: submitted `Holiday List Assignment` rows (`assigned_to`, `applicable_for`
+  Company, `holiday_list`, `from_date`), else `Company.default_holiday_list`; `Holiday` (`holiday_date`, `is_half_day`) and
+  `Holiday List.to_date`. Before the first assignment its list counts, as in HRMS's `holiday_list.py`.
+- **Made against:** ERPNext v16.62.0, HRMS v16.60.2.
+- **Upgrade:** **re-check** these names. A renamed field is one line an hour in the Error Log, and holidays count as ordinary days.
+- **Tests:** `tests/test_thinclient_sessions.py` (`CompanyHolidays`, with stand-ins).
+
 ## India Compliance
 
 Made against: v16.11.1 (`6898239`). **Upgrade to v16.11.3 (`fe3a98e`, P188, with the December batch): both entries to re-check on the test site; this line changes to v16.11.3 once they pass.**
@@ -1831,6 +1912,9 @@ clean upload 200, the EICAR test file 400).
   Ctrl+K shortcut for its search window, the settings `baseFontSizeV2`, `theme` and
   `use_system_theme`, and the translation keys `composer|placeholder`, `composer|placeholder_reply`,
   `composer|placeholder_thread`.
+- **The Desk's tabs (P369):** the module shows one project or one room and tells the Desk the projects, rooms and unread counts. It goes to a room by Element's own
+  address (`#/room/…`) and leaves drafts and a running call to Element. Element folds the left pane while a call is open and unfolds it afterwards. **Upgrade: re-check** with
+  `integrations/chat/tabs-test/trial.py` (passed on 1.12.36 and 1.12.38 on 28 December 2026, with a stand-in chat server).
 - **The Desk's colour theme (P198):** the module sets the variables `--cpd-color-*` of Element's design tokens (11.3.0 read) on `body`, with
   `!important`; critical, success and info colours stay. **Upgrade: re-check** the room list, a room and a dialog in light and dark. **Silent** if a variable is renamed: that part then keeps upstream's
   colour. Test: `tests/test_desk_colours.py` (values and names; no upstream page).
@@ -2688,8 +2772,9 @@ every authentik upgrade.**
   adds the scope mapping `unformat-login-claim` (scope `openid`) to the ERP's provider: `"unformat_login": "passkey"`, from the
   session's own login event, absent whenever it is not certain. Since 25 December 2026 also `unformat_session` (authentik's name for this session, so that a sign-out on the phone
   ends exactly that one through `core/authenticated_sessions`) and `unformat_gate` (the sign-in came from the thin clients' gate, `gate_addresses`). Object made live by the tool: `plan`, `apply` with a
-  receipt, `check`, `rollback`.
-- **Relies on (2026.8.7):** `authentik.events.signals.get_login_event`; the event's `action` `login`, `user.pk`, and in its
+  receipt, `check`, `rollback`. Since 28 December 2026 also `unformat_passkey`: which passkey, a hash of its credential id (P236).
+- **Relies on (2026.8.7):** `WebAuthnDevice.credential_id`; `prompt=login` asking for the passkey although a login is held, and giving a new `auth_time`
+  (Guest on the thin clients); `authentik.events.signals.get_login_event`; the event's `action` `login`, `user.pk`, and in its
   context `auth_method` (`auth_mfa`, `auth_webauthn_pwl`, `password`), `auth_method_args.mfa_devices` and `.device`, each a
   device as `{app, model_name, pk, name}` (`authentik_stages_authenticator_webauthn`, `webauthndevice`); `source`, `outpost`,
   `is_user_switch`; `http_request.path` with the flow's slug (`/api/v3/flows/executor/<slug>/`); a remembered second step
@@ -2701,6 +2786,7 @@ every authentik upgrade.**
   sign-in and a code give none; `unformat_session` is the uuid the sessions list shows, and deleting it signs Drive, mail and chat out. A renamed field is **silent**: no claim, so no renewal, and approvals run out after their days;
   it never lets one through. **The one thing that would let a wrong one through** is a remembered step or a code recorded as a
   passkey device: look at that first. Look too that a silent single sign-on does not give a new `auth_time`.
+- **Tests:** `tests/test_login_claim.py`; `integrations/authentik/login-claim/test_native.py` on a real authentik ("Real authentik").
 - **Workaround to retire** if authentik's `amr` names the second step itself.
 - **Files:** `integrations/authentik/login-claim/`, `erpnext_drive_integrations/portal/sso.py` (`claim_login`),
   `tests/test_login_claim.py`. The profile is in the private companion.
@@ -2758,6 +2844,32 @@ every authentik upgrade.**
   and one window opens and ends. An update could make a group superuser again: `state()` shows `only_way_to_full_rights`.
 - **Workaround to retire:** when authentik can give full rights for a limited time.
 - **Tests:** `tests/test_full_rights.py`, `integrations/authentik/full-rights/test_native.py`.
+
+### AUTHENTIK-26 Outside readers: an own way in, for a time, to the ERP only
+
+- **What and why:** auditors read in the business system with a passkey of their own laptop, which nobody else may use (owner, 28 December 2026; P409). `integrations/authentik/outside-reader/outside_reader.py` makes a group,
+  two flows with their stages and policies, a redirect step right after the name in the ordinary sign-in flow, a policy on every authorization flow, a policy in the place of the staff group on the ERP's applications, a claim and the
+  application `outside-reader-commands`. Every other application without a staff group gets a plain rule "not this group" (mode "all") and a policy with its text. Live objects, with a receipt, a rollback and `everybody_out`. The browser block has an optional setting `outside_readers`.
+- **Relies on (2026.8.7):** the redirect stage's mode `flow` with `keep_context` handing on `pending_user` and the address to go back to; `authentication: require_redirect`; `ReevaluateMarker` dropping a step whose
+  policy says no; a policy changing `flow_plan.context`; the deny stage's text from `deny_message`; an invitation deleted when it is opened and `continue_flow_without_invitation`; `device_type_restrictions` when a key is made and `webauthn_allowed_device_types` per
+  step at the sign-in; `auth_method_args.mfa_devices`; `session_duration` as a fixed end and `terminate_other_sessions`; the login event's `context.http_request.path` naming the flow; `check_access`; `goauthentik.io/user/can-change-*`;
+  authentik's list of kinds (`mds/aaguid.json`) knowing Windows Hello; an external account not opening the user pages; policy results not kept (`AUTHENTIK_CACHE__TIMEOUT_POLICIES=0`);
+  a negated group binding answered by the engine itself (`policies/engine.py`, `compute_static_bindings`), while a policy that raises an error gives the binding's `failure_result` (`policies/process.py`).
+- **Upgrade:** **re-check:** "Real authentik" (`.github/workflows/full-rights-real.yml`) passes with the new version, `check(profile)` is `[]`, then step 6 of the tool's README. **Loud** if a name changes (nobody from outside gets in); a login event without its
+  path refuses too.
+- **Workaround to retire:** the notice on the page of a refused application, when authentik shows a flow policy's text there (`handle_no_permission_authenticated()` without the result).
+- **Tests:** `tests/test_outside_reader_signin.py`, `tests/test_outside_signin.py`, `integrations/authentik/outside-reader/test_native.py`.
+
+### AUTHENTIK-27 The passkey at once, without a name; two lines less on every page of the sign-in
+
+- **What and why:** the owner (28 December 2026) did away with typing a mail address before the passkey, and with the lines "Powered by authentik" and the language choice. `integrations/authentik/signin-page/signin_page.py`
+  makes two flows, a passkey stage, a redirect stage, a deny stage and four policies, one link in the footer (tenant `footer_links`) and one marked block in the brand's style sheet. Live objects, with a receipt, `switch_off` and `rollback`.
+- **Relies on (2026.8.7):** a validate stage without a person asking for any passkey and setting `pending_user`, `auth_method_args.device` and `mfa_devices`; a held login narrowing it to that person, read from the request's user, which a policy may set for that one request; a policy that ends a login just before the login step and keeps the plan, after it asked `PolicyEngine` about the login step the way `flows/markers.py` does (`plan.bindings`, the context of the plan); every policy of a step run in the web process itself (`policies/engine.py`, `task.run()`); `SESSION_KEY_IMPERSONATE_USER`; user switching off in the brand (`flow_user_switch` empty: with it, "add a user" would end the first login); a policy changing `flow_plan.context["redirect"]`
+  and the session; the plan's `.../device_challenges`; the executor choosing its method after the policies ran (a forgotten page); `last_login_uid` in the session of the authorization page (`prompt=login` asked twice without it); the redirect stage's mode `flow`.
+  On the page: the brand's style sheet written into the page with `>` escaped (so our block has none); `ak-brand-links` with the line as its last `li`, `[part="locale-select"]` in `ak-flow-executor`, its `slug` attribute, and in `ak-stage-authenticator-validate-webauthn` the parts `ak-form-static`, `ak-empty-state` and `button.pf-m-primary`.
+- **Upgrade:** **re-check:** "Real authentik" (`.github/workflows/full-rights-real.yml`) passes with the new version: `test_page.py` fails when one of the lines or authentik's own words come back. Then `check(profile)` is `[]`.
+- **Workaround to retire:** the style sheet's words, when authentik lets a stage carry its own; the note for `prompt=login`, when authentik asks once.
+- **Tests:** `tests/test_signin_page.py`, `integrations/authentik/signin-page/test_native.py`, `test_page.py`.
 
 ## ownCloud oCIS and ownCloud Web (Drive)
 
@@ -3464,6 +3576,57 @@ on the pinned image 26 November 2026).
   (24 December 2026).
 - **Workaround to retire:** yes, when ONLYOFFICE's filter keeps "MS" and "MS " apart (#4041).
 
+### OFFICE-13 The editor's pages in a browser process of their own (28 December 2026; re-check)
+
+- **What and why:** Desk, Drive and editor share one domain, so the browser ran them in one process: a document that works for long,
+  or waits for an answer that does not come, stopped the whole Desk. Every answer of the editor's address now carries
+  `Origin-Agent-Cluster: ?1`, which asks the browser for a process of its own. A choice of ours, not a fault of ONLYOFFICE's.
+- **How:** a proxy rule. Production: `deployment/production/office-onlyoffice.traefik.yaml` (`office-onlyoffice-own-process`); a site from the
+  templates: `tools/prepare_ingress.py` (`office-own-process`). ONLYOFFICE's own web server and service worker stand behind the proxy; the
+  service worker keeps no page that is asked with POST, and our start page, the first of the address, is. The first page decides for the window.
+- **Limits:** all open documents share that one process, so they still wait for one another. `alert()` and `confirm()` in a document stop the
+  whole window as before; ONLYOFFICE shows one when its parts have not loaded within 30 seconds (`main/index.html`, `requireTimeoutID`).
+  A browser that is short of memory may ignore the header. Cost: about 50 MB more memory (headless Chrome on a developer's PC, not
+  measured on a thin client).
+- **Not shown to cure** the standstill the owner saw on 28 December 2026: with two real spreadsheets it did not come back in the trial,
+  with or without the header, and its cause is still open.
+- **After the release** loading the Desk again is enough: a window opened with a document before the header came, then loaded again,
+  had the document in a process of its own (headless Chrome; the test below repeats it).
+- **Relies on (re-check at every upgrade):** page and editor speak across addresses by `postMessage` only, and the editor uses no `document.domain`.
+- **Upgrade:** **re-check** with `integrations/onlyoffice/own-process-test/trial.py` and the new version's package.
+- **Tests:** `tests/test_editor_own_process.py`.
+- **Workaround to retire:** no.
+
+### OFFICE-14 "Auto fit row height" and merged, wrapped cells (owner, 29 December 2026; re-apply)
+
+- **What and why:** the owner's text stood in B to G, merged and wrapped, and "Auto fit row height" showed only its first line.
+  ONLYOFFICE measures the whole text and then counts one line on purpose, as Microsoft does (`_updateRowHeight`,
+  `cell/view/WorksheetView.js`, "mergedWrapHeight"; 8.1.0 counted all of it).
+- **Made against:** 10.0.0 build 169. **How:** `integrations/onlyoffice/patch_sdkjs.py`, in `sdkjs/cell/sdk-all.js`, `autoFitRowHeight`: after
+  the command has fitted the rows as before, a row with such a cell gets the height of the whole text, in the same undo step.
+  It is kept as a height set by hand; a fitted height would fall back to one line at the next change.
+- **Only the command** does this (the menu, the toolbar, a double click on the row's edge, `AutoFit` in a macro). Opening a file or typing
+  changes no row. Left as they are: hidden rows, turned text, cells merged over several rows, protected sheets.
+- **Limits:** text that grows later needs the command again. At most 409 pt a row, the format's own limit. Excel shows the height as a fixed one.
+  A text can wrap one line later on a screen with another scale (150 %) or in another program; the height was measured on the screen of whoever gave the
+  command, so there a line can be missing or left over. The editor's zoom at 75 to 200 % made no difference in the trial; at 50 % one row got a line more.
+  Below 50 % the command counts one line, as before. Rows with such a cell always cost an undo step, also when nothing changes. `AutoFit` from a macro on a
+  sheet that has not been opened yet counts one line. 10,000 such rows at once took 32 s, against 15 s for ONLYOFFICE's own command; taking it back took 15 s.
+- **An error in our part** is caught and the undo step is closed. Before the first row, the command ends as ONLYOFFICE made it; later, the rows already
+  done keep their new height.
+- **Relies on (re-check at every upgrade):** the statements in `FIT_START`, `FIT_CHOICE`, `FIT_DONE` and `FIT_RELIES_ON`, by this build's short names.
+  A new build has other names, so expect `merged-row-height correction NOT applied ... (register OFFICE-14)` in the start log: the
+  editor then works as ONLYOFFICE made it, and the other corrections are not affected. Find the names again, or drop this entry if theirs is mended.
+- **Upgrade:** **re-apply**. Test by hand: text over B to G, merged and wrapped, long and short; the menu and a double click on the row's edge; one
+  Ctrl+Z; save and open again.
+- **Tests:** `tests/test_onlyoffice_sdk_correction.py`. Tried in the real editor on 29 December 2026 (made-up file, with and without the
+  correction): long and short text, line breaks, two fonts, an indent, a hidden row, a filter, a merge wider than the screen, a protected sheet, two people at
+  once, view only, zoom 50 to 200 %, screen scale 125 and 150 %, save and open again, the converter's PDF, LibreOffice. Not tried: Excel; a row that another
+  person's private view hides.
+- **Upstream:** [ONLYOFFICE forum 9870](https://community.onlyoffice.com/t/spreadsheet-merged-cells-autofit-stopped-working/9870) (July 2024, answered as
+  "expected behavior"; not our post).
+- **Workaround to retire:** yes, when ONLYOFFICE's own command fits these rows.
+
 ## Stalwart mail
 
 Made against: 1.1.1; re-checked on 1.2.2 and moved to 1.2.3 (P163); moved to 1.2.4 and re-checked on the test site (P254, 14 December 2026); moved to 1.3.1 and re-checked on the test
@@ -3791,7 +3954,7 @@ Made against: commit `c843a4a` (1.22.1, re-applied 2 December 2026, P163), `inte
   `place_holder.html`).
   **Upgrade: re-apply**; **re-check**: open the Desk, wait 5 s, reload, wait 20 s, open Mail: signed in by itself.
 - **How:** `integrations/mail/overlay/`, applied by `tools/prepare_mail.py`, which also
-  packs the matching source for the AGPL.
+  packs the matching source for the AGPL (readable for the web server whatever the umask of the build).
 - **Upgrade:** **re-apply** by a three-way merge of each file against the new commit:
   `tools/refresh_webmail_overlay_base.py --checkout <clone>` lists the files upstream
   changed, then `--write` records the new base. **Loud** since P91:
@@ -3913,6 +4076,19 @@ Made against: commit `c843a4a` (1.22.1, re-applied 2 December 2026, P163), `inte
   `getAccountOwners` when the folder list is loaded, and use the name when it ends with " (left)". Everything else looks as before; if the names cannot be read, the address stands there.
 - **Upgrade:** **re-apply**; the build stops when a snippet changed. **Re-check** on the test site, also in the menu for moving a mail.
 - **Tests:** `tests/test_mailbox_left.py` (the added method runs in Node.js).
+
+### WEBMAIL-8 Each mailbox is a tab of the Desk's row (P369; made against 1.22.1)
+
+- **What and why:** the Desk shows the mailboxes a person reaches as tabs. On its word the webmail shows one of them alone, without a reload, and it tells the Desk the list, the names and
+  the unread number of each inbox. Upstream lists them all in one pane, reads the accounts at sign-in only, and lets a new mail change its sender when another mailbox is opened.
+- **How:** our files `components/cloud-mailbox-tabs.tsx`, `lib/cloud-mailbox-tabs.ts`, `stores/cloud-shown-store.ts`, and replacements in `source-patches.json`:
+  - `lib/jmap/client.ts`: the session is read again when an answer names another `sessionState`, and once a minute; upstream's `readLeftNames` (WEBMAIL-7) also keeps each account's kind and name.
+  - `components/layout/sidebar.tsx`: the pane shows the mailbox of the open tab. `components/mail/mail-app.tsx`: a mail being written keeps its sender; a new folder is made in the mailbox shown.
+  - `stores/email-store.ts`: "mark all read" marks the mailbox shown. `app/(main)/[locale]/layout.tsx`: the component is mounted.
+- **Outside the Desk** nothing changes but the sender of a mail being written.
+- **Relies on:** `openMailLink` for folder links, `confirmLeave`, `usePinnedPerSession`, `refreshSession`, `startSecondaryAccountPoll`, `buildMailboxTree`; on Stalwart naming a group as a `group` principal.
+- **Upgrade:** **re-apply**; the build stops when a snippet changed. **Re-check** on the test site: switch, a half-written mail, a mailbox given and taken away, one open for an emergency (no tab).
+- **Tests:** `tests/test_webmail_mailbox_tabs.py` (the rules and the added method run in Node.js).
 
 ## Paperless-ngx (documents)
 
@@ -4879,7 +5055,8 @@ read from the trial server that day).
   expiration, aclTags}` answering `{preAuthKey.key}`; an API key as `Authorization: Bearer`. Phones joining (P241,
   built ahead and merged off; the owner decides the switch-on date) also rely on `node.preAuthKey.id` on every node (the person
   behind a phone node); their keys are made by the narrow key service next to Headscale (`preAuthKey.id` in its
-  answer, `POST /api/v1/preauthkey/expire`), never by the ERP.
+  answer, `POST /api/v1/preauthkey/expire`), never by the ERP. Before the first call `GET /version`, open to anyone, must answer `version` and `commit`: without them
+  no key is sent and the page says that the server could not be reached (**loud**).
 - **How:** `erpnext_drive_integrations/private_network/headscale.py` (calls), `rules.py` (the auth id from a stick's
   code: `hskey-authreq-` plus the code without spaces), `api.py`.
 - **Upgrade:** **re-check** at every Headscale upgrade on the test site: list, approve a waiting request, tag, expire,

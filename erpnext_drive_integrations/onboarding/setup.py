@@ -1,6 +1,8 @@
 """Install / migrate setup for erpnext_drive_integrations.onboarding. Safe to run again (every migrate re-applies it)."""
 import frappe
 
+from erpnext_drive_integrations.migrate_steps import go_on, own_fields
+
 COORDINATOR = "Project Coordinator"
 
 
@@ -24,20 +26,18 @@ def coordinator_permissions():
         if not frappe.db.exists("Custom DocPerm", {"parent": doctype, "role": role, "permlevel": 0}):
             add_permission(doctype, role, 0)  # copies the standard rules first, then adds this role
         for right in rights:
-            update_permission_property(doctype, role, 0, right, 1)
+            update_permission_property(doctype, role, 0, right, 1, validate=False)   # else Frappe checks every row the record type itself has
 
 
 def baseline_fields():
-    from frappe.custom.doctype.custom_field.custom_field import create_custom_fields
-
-    create_custom_fields({"Task": [
+    own_fields({"Task": [
         dict(fieldname="hov_baseline_section", label="Baseline (original plan)", fieldtype="Section Break",
              insert_after="exp_end_date", collapsible=1),
         dict(fieldname="hov_baseline_start", label="Baseline Start", fieldtype="Datetime", read_only=1, no_copy=1,
              insert_after="hov_baseline_section"),
         dict(fieldname="hov_baseline_end", label="Baseline End", fieldtype="Datetime", read_only=1, no_copy=1,
              insert_after="hov_baseline_start"),
-    ]}, update=True)
+    ]})
 
 
 def projects_navigation():
@@ -60,10 +60,8 @@ def buying_navigation():
 
 def vendor_kyc_fields():
     """ADR-039: KYC facts kept on ERPNext's own Supplier / Contact (filled only by onboarding / amendment)."""
-    from frappe.custom.doctype.custom_field.custom_field import create_custom_fields
-
     ro = dict(read_only=1, no_copy=1)
-    create_custom_fields({
+    own_fields({
         "Supplier": [
             dict(fieldname="hov_kyc_section", label="Vendor KYC", fieldtype="Section Break", insert_after="pan", collapsible=1),
             dict(fieldname="hov_constitution", label="Constitution", fieldtype="Data", insert_after="hov_kyc_section", **ro),
@@ -84,14 +82,14 @@ def vendor_kyc_fields():
             dict(fieldname="hov_opt_in_on", label="Consent given on", fieldtype="Datetime", insert_after="hov_whatsapp_opt_in", **ro),
             dict(fieldname="hov_is_director", label="Director check (MCA)", fieldtype="Data", insert_after="hov_opt_in_on", **ro),
         ],
-    }, update=True)
+    })
 
 
 def after_migrate():
     ensure_roles()
-    coordinator_permissions()
+    go_on(coordinator_permissions)
     baseline_fields()
-    projects_navigation()
+    go_on(projects_navigation)
     vendor_kyc_fields()
-    buying_navigation()
+    go_on(buying_navigation)
     frappe.clear_cache()

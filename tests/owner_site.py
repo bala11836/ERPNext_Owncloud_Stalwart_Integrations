@@ -23,7 +23,7 @@ import erpnext_drive_integrations.custom_hr as custom_hr  # noqa: E402
 
 custom_hr.face_phone = face_phone
 from erpnext_drive_integrations.custom_hr import (access, admin_tools, administrators, app_settings, content_guard, owner_hooks,  # noqa: E402
-                                                       owner_recovery, owner_rules, ownership, presence, send_token,
+                                                       owner_recovery, owner_rules, ownership, presence, request_log, send_token,
                                                        signin_service)
 from erpnext_drive_integrations.portal import mobile, phone_signout  # noqa: E402
 
@@ -109,6 +109,7 @@ class Account:
 
 class World:
     """The stored rows and the transactions."""
+    sessions = {}
 
     def __init__(self):
         self.committed = {'User': {}, 'Owner Record': {}, 'Employee': {}, 'Field Face Enrolment': {},
@@ -123,7 +124,7 @@ class World:
         if not hasattr(self.local, 'snapshot'):
             with self.guard:
                 self.local.snapshot = copy.deepcopy(self.committed)
-            self.local.writes, self.local.holds, self.local.after = {}, False, []
+            self.local.writes, self.local.holds, self.local.after, self.local.points = {}, False, [], {}   # a commit ends the savepoints
         return self.local
 
     def rows(self, doctype):
@@ -146,24 +147,45 @@ class World:
         return after
 
     def commit(self):
+        if self.no_commits():   # as Frappe: only a warning
+            return
         with self.guard:
             for (doctype, name), row in self.tx().writes.items():
                 if row is None:
                     self.committed[doctype].pop(name, None)
                 else:
                     self.committed.setdefault(doctype, {})[name] = row
-        for call in self._end():
+        opened = getattr(fake.local, ownership.OPEN_LOCAL, None)
+        after = self._end()
+        if opened is not None:   # a commit inside `ownership.change` ends the transaction and its lock, not the change
+            setattr(fake.local, ownership.OPEN_LOCAL, opened)
+        for call in after:
             call()
+
+    def no_commits(self, value=None):
+        """Frappe's own switch of this connection (`Database._disable_transaction_control`)."""
+        if value is not None:
+            self.local.no_commits = value
+        return getattr(self.local, 'no_commits', 0)
 
     def savepoint(self, name):
         tx = self.tx()
-        tx.points = dict(getattr(tx, 'points', {}), **{name: copy.deepcopy(tx.writes)})
+        tx.points = dict(tx.points, **{name: copy.deepcopy(tx.writes)})
 
     def rollback(self, save_point=None):
         if save_point:   # the lock stays, as in InnoDB
+            if save_point not in self.tx().points:
+                raise RuntimeError(f'SAVEPOINT {save_point} does not exist')
             self.tx().writes = copy.deepcopy(self.tx().points[save_point])
             return
+        if self.no_commits():
+            return
         self._end()
+
+    def delete(self, doctype, filters):
+        for name, row in self.rows(doctype).items():
+            if all(name == v if k == 'name' else row.get(k) == v for k, v in filters.items()):
+                self.write(doctype, name, None)
 
     def newest(self, doctype, name):
         """What a locking read sees: the newest committed row, or this transaction's own write."""
@@ -173,6 +195,12 @@ class World:
 
     # ---------- Frappe's calls ----------
     def sql(self, query, values=None, **_):
+        if 'tabSessions' in query:
+            return [[sid] for sid, user in self.sessions.items() if user == values[0]]
+        if 'tabPresence Incident' in query:
+            return [[name, row['state']] for name, row in self.rows('Presence Incident').items() if row['user'] == values[0]]
+        if 'tabKey Mark' in query:
+            return [[name] for name, row in self.rows('Key Mark').items() if row['user'] == values[0] and not row.get('ended_at')]
         assert 'tabOwner Record' in query, query
         if 'FOR UPDATE' in query and not self.tx().holds:
             self.at_lock()
@@ -187,7 +215,7 @@ class World:
             return next((u for u in self.rows('User') if u.casefold() == str(filters['name']).casefold()), None)
         rows = self.rows(doctype)
         if isinstance(filters, dict):
-            found = [dict(r, name=n) for n, r in rows.items() if all(r.get(k) == v for k, v in filters.items())]
+            found = [dict(r, name=n) for n, r in rows.items() if all((n if k == 'name' else r.get(k)) == v for k, v in filters.items())]
             row = found[0] if found else None
         else:
             row = self.newest(doctype, filters) if for_update else rows.get(filters)
@@ -227,6 +255,9 @@ class World:
             if row['doctype'] in ('Personal Data Case', 'Full Rights Window'):
                 row = dict(row, name=f"CASE-{len(self.rows(row['doctype'])) + 1}", creation=gates.NOW[0])
                 return types.SimpleNamespace(insert=lambda **_: self.write(row['doctype'], row['name'], row), flags=Bag(), name=row['name'])
+            if row['doctype'] == 'App Request':
+                name = f"{row['user']}-{row['request_id']}"
+                return types.SimpleNamespace(insert=lambda **_: self.write(row['doctype'], name, dict(row, creation=gates.NOW[0])), flags=Bag(), name=name)
             keep = {'Notification Log': lambda: self.notices.append((row['for_user'], row['subject'])),
                     'Activity Log': lambda: self.logs.append(row)}.get(row['doctype'], lambda: self.write(
                         row['doctype'], row['name'], {k: v for k, v in row.items() if k not in ('doctype', '__newname')}))
@@ -276,6 +307,19 @@ class Each:
         del self._values()[name]
 
 
+class Connection(types.SimpleNamespace):
+    def table_exists(self, doctype):
+        return not doctype.startswith('Outside Access')      # P409: a site without outside readers
+
+    @property
+    def _disable_transaction_control(self):
+        return self.world.no_commits()
+
+    @_disable_transaction_control.setter
+    def _disable_transaction_control(self, value):
+        self.world.no_commits(value)
+
+
 class OwnerSite(gates.Site):
     def setUp(self):
         super().setUp()
@@ -284,10 +328,11 @@ class OwnerSite(gates.Site):
                             (PERSON, ['Employee'])):
             w.committed['User'][user] = {'enabled': 1, 'user_type': 'System User', 'email': user, 'roles': roles,
                                          'role_profiles': [], 'full_name': user.split('@')[0].title()}
-            w.committed['Employee'][f'EMP-{user}'] = {'user_id': user, 'status': 'Active', 'employee_name': 'x'}
+            w.committed['Employee'][f'EMP-{user}'] = {'user_id': user, 'status': 'Active', 'employee_name': user.split('@')[0].title()}
         self.enrolled = {A, B, C, OWNER, PERSON}
         self.signatures, self.mails, self.there = [], w.mails, {}
-        db = types.SimpleNamespace(
+        db = Connection(
+            world=w, delete=w.delete,
             get_tables=lambda cached=True: [f'tab{each}' for each in (
                 'Singles', 'Sessions', 'User', 'Employee', 'Customer', 'File', 'Communication', *w.rows('DocType'))],
             sql=w.sql, get_value=w.get_value, set_value=w.set_value, get_global=lambda key: None, exists=w.exists, commit=w.commit, rollback=w.rollback, savepoint=w.savepoint,
@@ -301,6 +346,7 @@ class OwnerSite(gates.Site):
                 mock.patch.object(fake, 'get_all', w.get_all),
                 mock.patch.object(fake, 'get_roles', create=True, side_effect=lambda user=None: list(
                     (w.rows('User').get(user or fake.session.user) or {}).get('roles', ()))),
+                mock.patch.object(fake, 'clear_cache', create=True, side_effect=lambda user=None, doctype=None: None),
                 mock.patch.object(fake, 'sendmail', create=True, side_effect=lambda recipients, **_: None),
                 mock.patch.dict(sys.modules, {'frappe.utils.password': password}),
                 mock.patch.object(app_settings, 'alert', side_effect=lambda key, title, detail, state='open', severity='warning':
@@ -310,11 +356,13 @@ class OwnerSite(gates.Site):
                     fake.session.user)),
                 mock.patch.object(mobile, 'token_binding_now', side_effect=lambda: getattr(fake.local, 'app', None)),
                 mock.patch.object(signin_service, 'phone_public_key', side_effect=self.key),
+                mock.patch.object(signin_service, 'suspension', side_effect=self.key_locked),
                 mock.patch.object(signin_service, 'end_other_sessions', side_effect=lambda u, r: self.calls.append(('end_other', u))),
                 mock.patch.object(phone_signout, 'end_everything', return_value=True),
                 mock.patch.object(admin_tools, '_send_token_left', return_value=False),
                 mock.patch.object(owner_rules, 'is_common', side_effect=lambda text, names=(): 'password' in text.lower()),
                 mock.patch.object(owner_rules, 'SCRYPT', {'n': 2 ** 4, 'r': 8, 'p': 1}),
+                mock.patch.object(owner_recovery, 'signin_administrator', side_effect=lambda user, ask=True: False if ask else None),
                 mock.patch.object(owner_recovery, '_send', side_effect=lambda *mail: self.mails.append(mail) or True)):
             patch.start()
             self.addCleanup(patch.stop)
@@ -336,6 +384,11 @@ class OwnerSite(gates.Site):
         if self.there is None:
             raise signin_service.Unavailable('no answer')
         return self.there, {}, False
+
+    def key_locked(self, user):
+        """What the sign-in service records on the person: the last of the locks and unlocks it was asked for."""
+        last = next((what for what, who, *_ in reversed([c for c in self.calls if len(c) > 1]) if who == user and what in ('suspend', 'lift')), None)
+        return {'since': 'x'} if last == 'suspend' else None
 
     def key(self, user):
         if user not in self.enrolled:
@@ -359,12 +412,15 @@ class OwnerSite(gates.Site):
                 delattr(fake.local, name)
         self.sign_in(claim, user=user, sid=f'{claim}-{user}')
         fake.local.app = gates._Row(device=claim) if app else None
+        fake.local.session_obj = object()   # Frappe begins a session for every request but a sign-in
         fake.local.response = {}
 
     def done(self, user, call, *args, **kwargs):
         """The call as this person, committed."""
         self.act(user)
         answer = call(*args, **kwargs)
+        self.world.commit()
+        request_log.then()   # what waited until the call was stored
         self.world.commit()
         return answer
 
@@ -384,7 +440,7 @@ class OwnerSite(gates.Site):
         """A person with the role HR Head, their employee record and key phone."""
         self.world.committed['User'][user] = {'enabled': 1, 'user_type': 'System User', 'email': user, 'roles': ['HR Manager', *more],
                                               'role_profiles': [], 'full_name': user.split('@')[0].title()}
-        self.world.committed['Employee'][f'EMP-{user}'] = {'user_id': user, 'status': 'Active', 'employee_name': 'x'}
+        self.world.committed['Employee'][f'EMP-{user}'] = {'user_id': user, 'status': 'Active', 'employee_name': user.split('@')[0].title()}
         self.enrolled.add(user)
         return user
 

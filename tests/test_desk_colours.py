@@ -189,10 +189,25 @@ class OneList(unittest.TestCase):
         for name, text in READ.items():
             self.assertEqual(desk_colours.BLOCK.findall(text), [desk_colours.block(name in desk_colours.TS)], name)
 
+    def test_the_windows_clients_pages(self):
+        self.assertEqual((ROOT / desk_colours.CSS).read_text(encoding='utf-8'), desk_colours.sheet())
+
     def test_only_a_name_is_told(self):
         self.assertIn('dark:dark(),colour:look.colour}', PAGE)
         self.assertIn('applyDeskColour(e.data.colour, e.data.dark === true);',
                       (ROOT / 'integrations/mail/overlay/components/cloud-session-guard.tsx').read_text(encoding='utf-8'))
+
+    @unittest.skipUnless(shutil.which('node'), 'needs Node.js')
+    def test_a_thin_client_hears_a_choice_at_once(self):
+        """Only in the Desk's own window on a thin client, and only the colour's name and dark or not."""
+        start = PAGE.index('function paintColour(){')
+        script = PAGE[start:PAGE.index('function sendLook(', start)]
+        said = node("const run=(thinClient,ownWindow)=>{const said=[];const window={postMessage:(m,o)=>said.push([m,o])};"
+                    "const location={origin:'https://desk.example.com'},look={colour:'teal'},colours=[],dark=()=>true;"
+                    + script + "paintColour();return said;};"
+                    "console.log(JSON.stringify([run(true,false),run(true,true),run(false,false)]));")
+        self.assertEqual(said, [
+            [[{'source': 'desk', 'type': 'look', 'colour': 'teal', 'dark': True}, 'https://desk.example.com']], [], []])
 
 
 @unittest.skipUnless(shutil.which('node'), 'needs Node.js')
@@ -217,7 +232,7 @@ class Desk(unittest.TestCase):
 
     def test_the_choice_stands_after_the_mode(self):
         self.assertLess(self.MENU.index('data-theme-choice="auto"'), self.MENU.index('id="ph-colour"'))
-        self.assertLess(self.MENU.index('id="ph-colour"'), self.MENU.index('id="ph-commands-open"'))
+        self.assertLess(self.MENU.index('id="ph-colour"'), self.MENU.index('id="ph-shortcuts-open"'))
         self.assertIn('<span>Colour: <b id="ph-colour-name"></b></span>', self.MENU)
         self.assertIn('{% for id, name in desk_colours.items() %}', self.MENU)
 

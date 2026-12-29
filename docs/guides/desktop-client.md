@@ -63,7 +63,7 @@ For each PC:
    section A2).
 
 Check at the end: the Desk opens after the phone sign-in; a page prints; a download arrives in Drive; the keys of section 4 work, F5 and Alt+F4 do nothing;
-Lock locks Windows; the window comes back from the taskbar after Close; Alt+Tab, the Win key, Ctrl+Alt+Del and Win+L still
+Lock locks Windows; the window comes back from the taskbar after Esc twice; Alt+Tab, the Win key, Ctrl+Alt+Del and Win+L still
 belong to Windows.
 
 ## 3. The workflow
@@ -77,11 +77,11 @@ belong to Windows.
    days, or ended by an administrator: the code comes again.
 3. **Sign-in** by phone only. No password and no passkey is kept on the PC. A newer sign-in on another computer ends
    this one, with the Desk's own message (P172).
-4. **Work.** The Desk full screen, with Close as the only window button. Files a page downloads go to Drive, Personal, Downloads, as on a thin client (owner, 26 December 2026); nothing is saved on the PC.
+4. **Work.** The Desk full screen, without a window button. Files a page downloads go to Drive, Personal, Downloads, as on a thin client (owner, 26 December 2026); nothing is saved on the PC.
    **Calls in Chat** have camera, microphone and screen sharing, there and nowhere else. For screen sharing the person picks
    each time what to share; our own window is not in that list: to show it, choose "Entire screen". A call goes on while the window is put away and ends at the sign-out or a pause. It uses the
    microphone, loudspeaker and camera that are chosen as default **in Windows' settings** (section 5, limits).
-5. **Close** puts the window away, and only Close: it stays on the taskbar, in Alt+Tab and as an icon beside the clock ("Open", "Quit").
+5. **Esc twice** within 2 seconds puts the window away, when nothing had a use for either; so does the line in the person's menu and the taskbar's own menu. Not while a call or a support view runs. It stays on the taskbar, in Alt+Tab and as an icon beside the clock ("Open", "Quit").
    The person stays signed in. Notifications come only now. **Lock**, in the person's menu just above Sign out and in the command box, locks Windows.
 6. **With Windows** it starts put away, ready on the taskbar.
 7. **No connection.** It says so and tries again by itself. The Inbox and tasks read last can still be read.
@@ -101,7 +101,7 @@ belong to Windows.
 12. **The phone's sign-out signs this PC out too,** at once ([sign-in](sign-in.md)).
 13. **One window.** A link to one of our own pages opens in the running Desk, without a reload and without a question. Only the print view, and Windows' own
     phone sign-in, are windows of their own; a report the business system prints "from a new window" opens the print window too. An empty new window of Mail, Drive or Chat is refused, there
-    are no small video windows, and one of our own addresses that has no place in the Desk opens nothing (a file goes to Drive). **Outside websites** on the administrators' list open in the same window, below the Desk's bar, one tab for each ([outside websites](thin-client-web.md)); the PC's own browser is never started.
+    are no small video windows, and one of our own addresses that has no place in the Desk opens nothing (a file goes to Drive), nor does one with the parameter `cmd`, which calls something on the server. **Outside websites** on the administrators' list open in the same window, below the Desk's bar, one tab for each ([outside websites](thin-client-web.md)); the PC's own browser is never started.
 14. **Removal** from Windows' list of installed apps takes the program and its data away. **The PC's device stays on the
     private network until an administrator removes it** ([SOP](../sop/private-network-devices.md)).
 
@@ -143,15 +143,18 @@ unless a line says otherwise.
 | Rule | Why |
 |:--|:--|
 | Same experience as the thin client: tabs, Admin's tabs, the Ctrl+Tab strip, the session message and the update notice are the Desk's own, shared. **Every change of a thin-client screen also names what happens in the Windows client** | Owner: "i want experience to be simiar on both platforms" |
-| Full screen, only a Close button. Close puts the window away, ~~and Alt+F4~~ (Alt+F4 does nothing since 25 December 2026); it stays on the taskbar and in Alt+Tab | Owner: "it starts on full screen with only close button, no minimize", "its always available on alt+tab". A window that is only beside the clock would leave Alt+Tab, so it is minimised too |
+| Full screen, ~~only a Close button. Close puts the window away~~ no window button: Esc twice puts it away (replaced 28 December 2026: the row took room of the screen), ~~and Alt+F4~~ (Alt+F4 does nothing since 25 December 2026); it stays on the taskbar and in Alt+Tab | Owner: "it starts on full screen with only close button, no minimize", "its always available on alt+tab". A window that is only beside the clock would leave Alt+Tab, so it is minimised too |
 | Installs and starts with Windows without asking | Owner. Pinning to the taskbar cannot be done without Windows asking the person, so starting with Windows takes its place |
 | Notifications on by default, only while the window is put away, no names and no amounts | Owner: "so the user knows if something is waiting for him"; other people can see the screen |
 | Sign-in by phone only | As on thin clients; no secret on the PC |
 | Electron, with Chromium's sandbox on for every page and no Node.js in any page (owner, 26 December 2026, after a trial; sections 5 and 6) | The sandbox keeps a page that exploits a flaw away from the person's files |
 | Only our own sites load in the Desk. Another address the person clicks goes to the Desk, one per click: a listed website opens inside the window, for any other the person can ask. An address may be typed in a new tab (owner, 27 December 2026). Nothing opens in the PC's own browser (owner, 26 December 2026) | One rule for thin clients and Windows clients |
-| **Outside websites** open below the Desk's bar, one tab for each. They have a memory of their own that is wiped at the sign-out, share nothing with the Desk, and reach only the hosts on the list, never this PC or a private network. Uploads and downloads only where an administrator ticked them; a file for an upload comes from Drive, never from the PC (owner, 26 December 2026) | An outside page must not reach our data or carry a file away |
-| The **+** at the end of the outside websites' tabs takes a typed or pasted address. On the list it opens in that tab; otherwise the person can ask an administrator, with a reason and the full address. No search engine, no history, nothing kept after the sign-out (owner, 27 December 2026) | People ask for the page they need, and the administrator sees which one |
-| The name and the time stand over the outside websites too, as over the Desk (owner, 27 December 2026) | A photo of the screen shows whose screen it was, there as well |
+| **Outside websites** open below the Desk's bar, one tab for each. A page whose website is taken off the list closes at once, wherever its tab began. They have a memory of their own that is wiped at the sign-out, share nothing with the Desk, and reach only the hosts on the list, never this PC or a private network. Uploads and downloads only where an administrator ticked them; a file for an upload comes from Drive, never from the PC (owner, 26 December 2026) | An outside page must not reach our data or carry a file away |
+| The **+** at the end of the outside websites' tabs takes a typed or pasted address. On the list it opens in that tab; otherwise the person can ask an administrator, with a reason and the full address. When no answer comes within 20 seconds, the page says "No answer yet. It may have been sent. Ask again only if nobody answers."; "Nothing was sent" stands there only when that is certain. No history, nothing kept after the sign-out (owner, 27 December 2026) | People ask for the page they need, and the administrator sees which one |
+| **Words** in that box, as "gst portal", open the results of DuckDuckGo (`html.duckduckgo.com`) in that tab, only while that website is on the administrators' list. Otherwise, and for what would carry something of ours outside (another kind of address, a mail address, a number address, a name of a private network, the short name of a site of ours), the box says "This is not a website address. Check it and try again." A full address of our own sites opens in the Desk, as a link to it does. A clicked result counts as any clicked address. This replaces "no search engine" of the same day (owner, 27 December 2026: "lets go with 'a' / when she type gst portal, load the duckduckgo results automatically with gst portal as the string") | People know the name of a site and not its address. The administrators switch it on or off with their list |
+| The window, the row above the Desk, the tabs and our own pages have the colour that the person chose in the Desk; before the sign-in and after the sign-out the default counts (owner, 27 December 2026) | It looks like one application, and nobody sees whose PC it was |
+| The name and the time stand over the outside websites too, as over the Desk (owner, 27 December 2026). A website is not to be seen before them; if they do not come within 10 seconds, it is shown without and the log says so | A photo of the screen shows whose screen it was, there as well |
+| **Full rights in the sign-in service** open below the Desk's bar too, in a memory of their own, and end after the time, with "End full rights now" or at the sign-out (owner, 28 December 2026: "build A"; [full rights](full-rights.md)) | In the Desk's place the sign-in service would count as a sign-out and wipe what is open |
 | An outside website never fills the whole screen (design) | Without our tabs above it, a site could pass for the Desk |
 | Downloads only from our own sites (`desk`, `sites`, `sign_in_site`), or made by one of their pages; checked again after a redirect (security review, 25 December 2026). **They stay in memory and go to the person's Drive, Personal, Downloads, never to the PC's disk** (owner, 26 December 2026) | Files of ours never land on the PC, and a page cannot bring a stranger's file |
 | Scripts, pictures, fonts and connections that our own sites take from elsewhere are **not** blocked by the program (design) | It could not stop every kind (WebSockets), and it would break pictures in mail and Drive's maps. Each site's own content security policy decides |
@@ -196,7 +199,7 @@ unless a line says otherwise.
 | Windows 11 only | The company has no Windows 10 PCs |
 | ~~Every update is checked against our own key, kept by the operator with a spare~~ | Replaced 25 December 2026: "i dont want any other keys apart from the one stored on the user phone" |
 | ~~`support_admins` in the program's settings~~ | Replaced 25 December 2026 by the list in the business system |
-| ~~Close and Alt+F4 put the window away~~ | Replaced 25 December 2026: only Close |
+| ~~Close and Alt+F4 put the window away~~ | Replaced 25 December 2026: only Close; 28 December 2026: Esc twice, the menu's line and the taskbar |
 | ~~Ctrl+Tab switches apps, Ctrl+PageDown / PageUp tabs~~ (24 December 2026) | Replaced 25 December 2026 by the keys below |
 | ~~Files, Mail and the editor may open windows of their own~~ | Replaced 25 December 2026: one window |
 | ~~"Use the ERP in your browser for now." during a pause~~ | Replaced 25 December 2026 by "Use your phone for now." |
@@ -223,7 +226,7 @@ unless a line says otherwise.
 | Ctrl + the key above Tab, by its place (Shift: back) | the applications in rotation; the person's menu, "User", is one of the stops |
 | Ctrl+Tab (Shift: back) | the tabs of the application in front |
 | Alt+Space | the command box, for commands only, only while the window is in front. Ctrl+Shift+Space is on record only, not built |
-| Alt+Home | the Desk's Home |
+| Alt + the key above Tab, by its place; Alt+Home still works | the Desk's Home (owner, 28 December 2026: "operating everything with left hand") |
 | Ctrl+PageUp / PageDown | the editor's own: previous / next sheet |
 | Alt+PageUp / PageDown | no job from us; the editor's own stays |
 | Alt+F4, F5, Ctrl+R, Ctrl+F5, Ctrl+Shift+R, Ctrl+N | nothing, in every frame and in the print window |
@@ -441,6 +444,7 @@ Desk's calls to the node on this PC.
 | Node's call relay | none of ours: the browser gets TURN's own answers; after 3 wrong passwords the connection is closed |
 | Node, `/renewal/proof` | `bad-request` (400), `not-ready`, `no-key` (the chip was cleared), `new-key` (another key waits for its approval) (409), `too-many` (429) |
 | Node, `/localsend/statement` | `bad-request` (400), `not-signed-in` (409) |
+| The Desk's calls for full rights | `rights.open`: `not_now` (the Desk is not in front), `not_here` (no sign-in service is given) |
 | The Desk's calls for outside websites | `web.open`: `not_listed`, `never_allowed`; `web.give`: `no_file`, `upload_off`, `failed`; the Desk's answers to a question for a website (`web.answered`): `sent`, `waiting`, `allowed`, `never`, `no_reason`, `too_many`, `not_address`, `failed` |
 | LocalSend helper | the thin client's codes ([guide](thin-client-localsend.md)); new: `old-session` (409), and 500 to the sender when the file could not be saved |
 | Support record | the reasons of [help inside the Desk](support-help.md), section 3 |

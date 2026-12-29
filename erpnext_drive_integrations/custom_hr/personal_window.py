@@ -19,6 +19,7 @@
   the app shows to administrators only: an HR Head can use it once the app shows it to them.
 * It gives no other role and opens neither the records of administrators nor their guard, and nothing in Drive, mail or chat.
 """
+import contextlib
 import datetime
 
 import frappe
@@ -35,6 +36,8 @@ ANSWERED = 'personal_record_answers'   # site config, set on the server once the
 WAITS_DAYS = 7           # a question nobody answered ends
 REMIND_DAYS = 7          # nobody has confirmed as the owner yet
 NO_OWNER_ALERT = 'owner-not-confirmed'
+FAILS_MINUTES = 60       # one step of the job failed at every run for so long
+FAILING = 'personal_data_failing'   # cache: {step: [since when, the hour is written]}; frappe.local: the steps that failed in this run
 ROLES = {kind: f'Records Window {kind.title()}' for kind in rules.KINDS}
 ALLOWED = ('read', 'write', 'create', 'submit', 'import')
 NOT_SHOWN = {'Password', 'Attach', 'Attach Image', 'Signature', 'Barcode', 'HTML', 'Button', 'Image', 'Geolocation',
@@ -116,6 +119,15 @@ def _administrator(user):
     return found
 
 
+def _at_the_computer():
+    """An administrator on their own computer, signed in there with the key phone, as for `question`: never an app token, an API key, a session
+    without that sign-in or a phone's browser. A session that somebody else got hold of asks for and reads nothing."""
+    from erpnext_drive_integrations.custom_hr import computer_changes
+    user = _administrator(frappe.session.user)   # first: who is none reads that, whatever they sit at
+    computer_changes.require_admin_computer()
+    return user
+
+
 def _reason(reason):
     from erpnext_drive_integrations.custom_hr import computer_changes
     if not str(reason or '').strip():
@@ -126,7 +138,7 @@ def _reason(reason):
 def ask(record_type, record_name, reason):
     """An administrator asks to read one record. Nothing opens; who can answer is told."""
     from erpnext_drive_integrations.custom_hr import access, personal_who
-    user = _administrator(frappe.session.user)
+    user = _at_the_computer()
     if not frappe.conf.get(ANSWERED):
         refuse('answers_not_ready')   # nobody could answer: no question that waits, and nobody is told
     reason = _reason(reason)
@@ -134,7 +146,10 @@ def ask(record_type, record_name, reason):
     if record_type != 'Employee' and record_type not in rules.KIND_OF:
         refuse('record_type_not_personal', frappe.ValidationError)
     if not frappe.db.exists(record_type, record_name):
+        _note('refused', record_type, record_name, None, code='record_not_found')   # whoever tries numbers learns which records there are
         refuse('record_not_found', frappe.ValidationError)
+    if any(entry['kind'] == RECORD and (entry['type'], entry['name']) == (record_type, record_name) for entry in _entries(user).values()):
+        refuse('case_waits_already', frappe.ValidationError)   # it is open for them already: nobody is asked twice
     if frappe.get_all(DOCTYPE, filters={'administrator': user, 'state': WAITING, 'record_type': record_type,
                                         'record_name': record_name}, pluck='name'):
         refuse('case_waits_already', frappe.ValidationError)
@@ -189,7 +204,7 @@ def _ring_who_answers(row):
 def read(case):
     """The one record of an open case, as values: no files, pictures or passwords. Every read is written down, and at the first one the person is told."""
     from erpnext_drive_integrations.custom_hr import personal_told, personal_who
-    user = _administrator(frappe.session.user)
+    user = _at_the_computer()
     entry = _entries(user).get(str(case or ''))
     if not entry or entry['kind'] != RECORD:
         _note('refused', None, None, case, code='case_closed')
@@ -198,14 +213,22 @@ def read(case):
         refuse('record_not_found', frappe.ValidationError)
     doc = frappe.get_doc(entry['type'], entry['name'])
     if entry.get('by') != 'owner' and _is_the_owners(doc):   # it changed, or somebody became an HR Head: this yes was not the owner's
+        _hold(case)
         _end(case, 'changed')
         _note('refused', entry['type'], entry['name'], case, code='case_closed')
         frappe.db.commit()   # the refusal undoes the request, and nothing else was written in it
         refuse('case_closed')
-    _note('open', entry['type'], entry['name'], case, whose=personal_who.whose(doc), by=ownership.full_name(entry['approver']))
+    whose = personal_who.whose(doc)
+    _note('open', entry['type'], entry['name'], case, whose=whose, by=ownership.full_name(entry['approver']))
     personal_told.first_read(case, _row(case), doc)
-    return {'code': 'done', 'case': case, 'record_type': entry['type'], 'record_name': entry['name'],
-            'until': ownership.shown(entry['until']), 'fields': _values(doc)}
+    return {'code': 'done', 'case': case, 'record_type': entry['type'], 'record_name': entry['name'], 'whose': whose,
+            **_ends(ownership.when(entry['until'])), 'fields': _values(doc)}
+
+
+def _ends(until):
+    """When it ends, for a computer: the moment with its zone, and the seconds left, so that a wrong clock there counts right."""
+    return {'until': until.astimezone(ownership.zone()).isoformat(timespec='seconds'),
+            'left_s': max(0, int((until - ownership.now()).total_seconds()))}
 
 
 def _values(doc, inside=True):
@@ -223,9 +246,25 @@ def _values(doc, inside=True):
 
 
 def mine():
-    """An administrator's own questions and windows, newest first."""
-    user = _administrator(frappe.session.user)
-    return {'cases': [_public(row) for row in _rows({'administrator': user})]}
+    """An administrator's own questions and windows, newest first. `until` and `left_s` for what is open now, else null; `closed_by`: `you`,
+    `other` (with `closed_by_name`: who refused or ended it) or `system` (its time was over, or it became the owner's to answer)."""
+    user = _at_the_computer()
+    entries, found = _entries(user), []
+    for row in _rows({'administrator': user}, [*FIELDS, 'closed_by']):
+        ends = _ends(ownership.when(entries[row.name]['until'])) if row.name in entries else {'until': None, 'left_s': None}
+        found.append(_public(row) | ends | _closed_by(row, user))
+    return {'cases': found}
+
+
+def _closed_by(row, user):
+    if row.state not in (REFUSED, ENDED):
+        return {'closed_by': None, 'closed_by_name': None}
+    if row.closed_because not in ('refused', 'withdrawn', 'finished') or not row.closed_by or row.closed_by in ownership.SERVER:
+        # Whose request or job came upon it first is written there: nobody's act.
+        return {'closed_by': 'system', 'closed_by_name': None}
+    if owner_rules.one_account(row.closed_by, user):
+        return {'closed_by': 'you', 'closed_by_name': None}
+    return {'closed_by': 'other', 'closed_by_name': ownership.full_name(row.closed_by)}
 
 
 # ---------- who answers for one record ----------
@@ -460,14 +499,12 @@ def _heads():
 
 def _works_here(user):
     """It never stops the end of a window: whoever cannot be looked up is told."""
-    from erpnext_drive_integrations.custom_hr import access
+    from erpnext_drive_integrations.custom_hr import access, request_log
     try:
-        if hasattr(access, 'works_here'):   # the one rule for everybody; what follows only stands in until it is there
-            return access.works_here(user)
-        today = str(frappe.utils.now_datetime().date())
-        records = frappe.get_all('Employee', filters={'user_id': user}, fields=['status', 'relieving_date']) or []
-        return not records or any(row.get('status') != 'Left' and not (row.get('relieving_date') and str(row['relieving_date'])[:10] < today) for row in records)
-    except Exception:  # noqa: BLE001
+        return access.works_here(user)
+    except Exception as error:  # noqa: BLE001
+        if request_log.undone(error):
+            raise
         frappe.log_error(title='Whether an HR Head still works here could not be read')
         return True
 
@@ -480,23 +517,88 @@ def over(user=None):
 
 
 def tick():
-    """Every ten minutes: what is over ends. Also a window role that no open window explains, and a question nobody answered."""
+    """Every ten minutes: what is over ends. Also a window role that no open window explains, and a question nobody answered. Each case, account and
+    question is a step by itself (`_alone`): one that fails stops no other."""
     from erpnext_drive_integrations.custom_hr import personal_told
-    for case in over():
+    setattr(frappe.local, FAILING, [])
+    for case in _alone('the windows that are over', over) or ():
+        _alone(f'the end of case {case}', lambda: _end_when_over(case))
+    for user in _alone('the accounts with a window role', _with_window_roles) or ():
+        _alone('the window roles of one account', lambda: _right_roles(user))
+    for row in _alone('the questions that wait', lambda: _rows({'state': WAITING})) or ():
+        _alone(f'the question of case {row.name}', lambda: _still_waits(row))
+    personal_told.tidy()
+    _alone('the reminder to confirm as the owner', _remind_to_confirm)
+    _alone('the look at what failed', _tell_what_keeps_failing)
+
+
+def _tell_what_keeps_failing():
+    """One line in the Error Log when a step has failed at every run for an hour; a run in which it works starts the hour anew. The cache forgets
+    after three runs that did not come, and when it is emptied: then the hour starts again too. The alert for the operator (`app_settings.alert`)
+    waits for its words: the owner has not seen them yet."""
+    now, before = frappe.utils.now_datetime(), frappe.cache.get_value(FAILING) or {}
+    failing = {}
+    for what in getattr(frappe.local, FAILING):
+        since, written = before.get(what) or (now.isoformat(), False)
+        if not written and now - frappe.utils.get_datetime(since) >= datetime.timedelta(minutes=FAILS_MINUTES):
+            written = True
+            frappe.log_error(title='A step of the ten-minute job for personal data has failed for an hour', message=f'{what}: at every run since {since}')
+        failing[what] = [since, written]
+    frappe.cache.set_value(FAILING, failing, expires_in_sec=1800)
+
+
+def _end_when_over(case):
+    _hold(case)   # the first statement of its transaction (`_alone`): it waits its turn, and what is read after it is the newest
+    if case not in over():
+        return
+    entry = ownership.readable()['open'][case]
+    if entry['kind'] == WINDOW:
+        # First, while nothing of the record is changed yet (see `ownership.change`: should something commit inside, nothing is written over).
+        _right_roles(entry['user'])
+    with ownership.change():   # around all of it: one change
         _end(case, 'time')
-    held = frappe.get_all('Has Role', filters={'role': ['in', sorted(ROLES.values())], 'parenttype': 'User'}, fields=['parent', 'role']) or []
-    for user in sorted({row['parent'] for row in held if row['role'] in ROLES.values()}):
-        if {row['role'] for row in held if row['parent'] == user} & set(ROLES.values()) != live_roles(user):
+
+
+def _with_window_roles():
+    return sorted({row['parent'] for row in frappe.get_all(
+        'Has Role', filters={'role': ['in', sorted(ROLES.values())], 'parenttype': 'User'}, fields=['parent', 'role']) or [] if row['role'] in ROLES.values()})
+
+
+def _right_roles(user):
+    held = {row['role'] for row in frappe.get_all('Has Role', filters={'parent': user, 'parenttype': 'User'}, fields=['parent', 'role']) or []}
+    if held & set(ROLES.values()) != live_roles(user):
+        # Saving the account can change the record too: one change. A record that cannot be read keeps no role alive.
+        with ownership.change() if ownership.readable() else contextlib.nullcontext():
             _put_roles(user, live_roles(user))
-    limit = frappe.utils.now_datetime() - datetime.timedelta(days=WAITS_DAYS)
-    for row in _rows({'state': WAITING}):
-        if frappe.utils.get_datetime(row.creation) < limit:
+
+
+def _still_waits(row):
+    if frappe.utils.get_datetime(row.creation) < frappe.utils.now_datetime() - datetime.timedelta(days=WAITS_DAYS):
+        row = _locked(row.name)
+        if row.state == WAITING:   # else somebody has just answered
             _close(row, ENDED, 'time')
             _step('ended', row, 'time')
-        elif row.kind == RECORD:
-            _ring_who_answers(row)
-    personal_told.tidy()
-    _remind_to_confirm()
+    elif row.kind == RECORD:
+        _ring_who_answers(row)
+
+
+def _alone(what, step):
+    """One step of the ten-minute job by itself, in a transaction of its own: its locks go before the next one takes its first, or the job would
+    hold the record while it waits for the next case, and whoever ends that case holds it and waits for the record. When it fails, also because
+    the database gave it up, what it wrote is undone, a line says so without any name, and the next one runs. It answers what the step answers."""
+    frappe.db.commit()
+    ownership.forget()
+    try:
+        answer = step()
+        frappe.db.commit()
+        return answer
+    except Exception as error:  # noqa: BLE001 - tried again in ten minutes
+        frappe.db.rollback()   # a copy of the record that waits for the commit goes with it
+        ownership.forget()
+        getattr(frappe.local, FAILING, []).append(what)
+        frappe.log_error(title='A step of the ten-minute job for personal data failed', message=f'{what}: {type(error).__name__}')
+        frappe.db.commit()
+        return None
 
 
 def _remind_to_confirm():
@@ -520,27 +622,81 @@ def _remind_to_confirm():
         if kept.get('reminded') != state.get('reminded') or kept['owner']:
             return   # another run of this job was first, or the owner has just confirmed
         kept['reminded'] = ownership.now().isoformat()
-    if since:   # else the weeks are counted from now
-        named = ownership._named(state)
-        ownership.tell([named['user']] if named else ownership.users(), codes[0], line=personal_texts.text(codes[0]))
-        app_settings.alert(NO_OWNER_ALERT, title, detail)
+        if since:   # else the weeks are counted from now
+            named = ownership._named(state)
+            ownership.tell([named['user']] if named else ownership.users(), codes[0], line=personal_texts.text(codes[0]))
+            app_settings.alert(NO_OWNER_ALERT, title, detail)
 
 
 def before_work():
     """auth_hooks and before_job: a window that is over ends before anything else of this person runs. Nothing of the request has
     been written yet, so this is saved on its own; if it cannot be, nothing runs."""
+    _session_stands()
+    from erpnext_drive_integrations.custom_hr import request_log
     user = frappe.session.user
     if user in (None, '', *ownership.SERVER):
         return
-    ended = over(user)
-    for case in ended:
-        _end(case, 'time')
+    for tries_left in (2, 1, 0):
+        try:
+            ownership.at_the_start()
+            if _end_what_is_over(user):
+                frappe.db.commit()
+                ownership.right_cache(user, set(ROLES.values()) - live_roles(user))   # after it: the commit has the cache cleared once more
+            return
+        except Exception as error:  # noqa: BLE001
+            meanwhile = getattr(frappe, 'TimestampMismatchError', None)   # the account was saved by who ends it, after this call's first look
+            if not tries_left or not (request_log.undone(error) or meanwhile and isinstance(error, meanwhile)):
+                raise
+            # Somebody else ends it at this moment. Nothing of the request is lost: look again, from the start.
+            frappe.db.rollback()
+            ownership.forget()
+            frappe.clear_messages()
+            frappe.local.response.pop('code', None)
+
+
+def _end_what_is_over(user):
+    ended = sorted(over(user))
     # A role that no open window explains, also because the owner record cannot be read: it comes off all the same.
     left = set(frappe.get_roles(user)) & set(ROLES.values()) - live_roles(user)
+    for case in ended:
+        _hold(case)
     if left:
-        _put_roles(user, live_roles(user))
-    if ended or left:
-        frappe.db.commit()
+        _right_roles(user)
+    for case in ended:
+        _end(case, 'time')
+    return bool(ended or left)
+
+
+def _session_row(kept):
+    """`kept`: the hash under which Frappe stores the session."""
+    table = frappe.qb.DocType('Sessions')
+    return frappe.qb.from_(table).select(table.user).where(table.sid == kept).limit(1).run()
+
+
+def _session_stands():
+    """A session that was ended stays ended. Frappe asks the table only when its cache does not know a session, and a request that was under way
+    while the session was ended writes it back into the cache when it is done (`Session.update`), minutes later perhaps. So the row is asked for
+    at every request that came with a session cookie: no list of ended sessions, and nothing that depends on the moment."""
+    session = getattr(frappe.local, 'session_obj', None)
+    sid = getattr(session, 'sid', None)
+    if not sid or sid == 'Guest' or getattr(frappe.session, 'sid', None) != sid:   # a token or a key signed this call: no session of Frappe's
+        return
+    from frappe.sessions import hash_sid
+    kept = hash_sid(sid)
+    if _session_row(kept):
+        return
+    frappe.cache.hdel('session', kept)
+    frappe.local.response['session_expired'] = 1
+    raise frappe.AuthenticationError('Your SSO session has ended. Sign in again.')   # the sentence of portal/sso.py for the same
+
+
+def _hold(case):
+    """Everybody who ends a window locks in this order: the case, the owner record, the account. Else two of them wait for each other."""
+    from erpnext_drive_integrations.custom_hr import request_log
+    try:
+        frappe.db.get_value(DOCTYPE, case, 'name', for_update=True)
+    except request_log._busy():
+        request_log.in_progress()
 
 
 def before_job(method=None, kwargs=None, transaction_type=None, **_more):
@@ -568,6 +724,7 @@ def _put_roles(user, roles):
     doc.set('roles', [row for row in doc.get('roles') or [] if row.get('role') not in ROLES.values()])
     for role in sorted(roles):
         doc.append('roles', {'role': role})
+    ownership.sessions_end(user)
     with administrators._authority():
         doc.save(ignore_permissions=True)
 
@@ -598,7 +755,7 @@ def question(case=None, user=None, kinds=None, days=None, reason=None):
 
 def _asked(row):
     """What the phone shows as the new value, and what the signature then covers."""
-    who = f'{ownership.full_name(row.administrator)} ({row.administrator})'
+    who = ownership.with_address(row.administrator)
     if row.kind == RECORD:
         person = None
         if frappe.get_meta(row.record_type).has_field('employee_name'):
@@ -762,8 +919,8 @@ def _locked(case):
     return row
 
 
-def _rows(filters):
-    return frappe.get_all(DOCTYPE, filters=filters, fields=FIELDS, order_by='creation desc', limit=100)
+def _rows(filters, fields=None):
+    return frappe.get_all(DOCTYPE, filters=filters, fields=fields or FIELDS, order_by='creation desc', limit=100)
 
 
 def _public(row):
@@ -793,12 +950,15 @@ def _tell(people, code, **values):
     its text is not agreed: a person never reads a code."""
     if not personal_texts.agreed(code):
         return
+    from erpnext_drive_integrations.custom_hr import request_log
     for user in sorted({str(each) for each in people if each and each not in ownership.SERVER}):
         try:
             if frappe.db.get_value('User', user, 'enabled'):
                 frappe.get_doc({'doctype': 'Notification Log', 'subject': owner_rules.bell(personal_texts.text(code, **values)), 'for_user': user,
                                 'type': 'Alert'}).insert(ignore_permissions=True)
-        except Exception:  # noqa: BLE001
+        except Exception as error:  # noqa: BLE001
+            if request_log.undone(error):
+                raise
             frappe.log_error(title='A notice about a personal data case was not sent')
 
 

@@ -143,7 +143,7 @@ the audio group, only while a site has the tick), and the Web extension's `noteB
 
 **The mark:** the thin client opens the Desk with `?thinclient=1`. The Desk keeps `localStorage['thinclient'] = '1'`
 (as agreed) and a cookie `cloud_thinclient=1`, because every sign-out clears the site's storage (`Clear-Site-Data`) and
-the mark must survive to the next sign-in. `?thinclient=0` removes both.
+the mark must survive to the next sign-in. `?thinclient=0` removes both, also when nobody is signed in: it goes through the sign-in to the Desk (`sso.desk_page`).
 
 **The thin client's helper** (`http://127.0.0.1:8768`, JSON; it answers only the Desk's own address). Every call
 carries the start's token as `X-Thinclient-Web-Token` when the thin client gave the page one
@@ -197,7 +197,7 @@ with node); `tests/test_desk_app_access.py` (Web in the list);
 
 ### Workflow
 
-One list for the thin client and the Windows client, on the page **Websites** (`/thin-client-web-sites`; until 26 December 2026 "Web sites on
+One list for the thin client and the Windows client, on the page **Websites** (a tab of Admin from 28 December 2026; `/thin-client-web-sites`; until 26 December 2026 "Web sites on
 thin clients").
 
 1. **A person** types or pastes an address into a new tab (the `+` of the outside window), or follows a link to a site that is not on the list. The tab

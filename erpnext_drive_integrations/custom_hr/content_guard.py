@@ -21,9 +21,11 @@ import base64
 import collections
 import contextlib
 import datetime
+import functools
 import hashlib
 import json
 import time
+import unicodedata
 import urllib.parse
 
 import frappe
@@ -49,14 +51,29 @@ AGAIN_SECONDS = 3600                   # the same administrator at the same thin
 # Told at once (owner, 27 December 2026); everything else is a line in Monday's report. So is a changed sign-in flow or rule, and somebody
 # who became an administrator or Drive's administrator without the owner.
 AT_ONCE = ('rules', 'impersonate', 'recovery', 'log', 'drive_admin')
-RULE_WORDS = ('sign-in flow', 'rule')
+RULE_WORDS = ('sign-in flow', 'rule', "app's sign-in", 'sign-in key')      # who may sign in, how, where and with which key
+# Told during set-up too: the owner's own access, or tampering (owner, 27 December 2026). `lowered` and `unreadable` are always told.
+ALWAYS = ('rules', 'impersonate', 'log')
+DAY = 86400
 TOLD = 'erpnext_drive_integrations.custom_hr.content_guard.report_lines'
 ORDER = ('off', 'watch', 'on')
 KEPT = 200                             # so many made-up or changed things of one kind stand in the list; people who are there always do
 # What an owner reads instead of the name of a table.
 WORDS = {'flow': 'sign-in flow', 'flowstagebinding': 'sign-in flow', 'expressionpolicy': 'rule', 'policybinding': 'rule', 'oauth2provider': "app's sign-in",
-         'proxyprovider': "app's sign-in", 'application': 'app', 'scopemapping': "rule for what an app is told", 'token': 'access key',
-         'webauthndevice': 'passkey', 'invitation': 'invitation', 'group': 'group', 'role': 'role', 'brand': 'sign-in page'}
+         'samlprovider': "app's sign-in", 'certificatekeypair': 'sign-in key', 'proxyprovider': 'app', 'application': 'app', 'scopemapping': "rule for what an app is told", 'token': 'access key',
+         'webauthndevice': 'passkey', 'invitation': 'invitation', 'group': 'group', 'role': 'role',
+         'prompt': 'sign-in flow', 'brand': 'sign-in flow',      # a brand says which flow is the one for signing in
+         'blueprintinstance': 'sign-in flow'}      # a blueprint can write every flow and rule anew, and the log does not have what it wrote
+
+
+def _word(kind):
+    """What the owner calls it. The service has some twenty stages, sources and policies, and gets new ones, so they are known by their endings: a stage
+    is a step of signing in (the second factor, who somebody is), a source a sign-in from outside, with its links to accounts here."""
+    if kind.endswith('policy') or kind.startswith('policybinding'):
+        return 'rule'
+    if kind.endswith('stage') or 'source' in kind:
+        return 'sign-in flow'
+    return WORDS.get(kind, 'setting')
 
 
 class Changed(Exception):
@@ -146,11 +163,12 @@ def _proved(attributes, uuid, kind, value):
 
 
 def person(row, watched):
-    attributes = row.get('attributes') or {}
+    attributes = row.get('attributes')
+    attributes = attributes if isinstance(attributes, dict) else {}
     groups = {str(g.get('name')) for g in row.get('groups_obj') or ()} & watched
     if row.get('is_superuser') or signin_service.ADMIN_GROUP in {str(g.get('name')) for g in row.get('groups_obj') or ()}:
         groups.add('*')     # administrator of the sign-in service, by whatever group; after the move (full_rights.py) only the group says so
-    return {'pk': row['pk'], 'active': row.get('is_active') is not False, 'name': str(row.get('name') or ''), 'username': _text(row.get('username')), 'email': _text(row.get('email')).lower(),
+    return {'pk': row['pk'], 'active': row.get('is_active') is not False, 'name': str(row.get('name') or '')[:200], 'username': _text(row.get('username')), 'email': _text(row.get('email')).lower(),
             'mailbox': _text(attributes.get('office_mailbox')), 'chat': _text(attributes.get('chat_name')), 'groups': sorted(groups),
             'says': _says(attributes, row['uuid']), 'signed': _proved(attributes, row['uuid'], 'mailbox', attributes.get('office_mailbox')),
             'drive': _proved(attributes, row['uuid'], 'drive_admin', 'yes')}
@@ -201,13 +219,15 @@ def events(log):
         found = {str(r['pk']): r for r in rows if _at(r) >= since(rows)}
         newest = max([_at(r) for r in found.values()] + ([datetime.datetime.fromisoformat(log['at'])] if log else []),
                      default=datetime.datetime.now(datetime.timezone.utc))
+        newest = min(newest, datetime.datetime.now(datetime.timezone.utc))      # a date in the future must not hide what comes until then
+        first = newest - OVERLAP
     except signup_authentik.SigninServiceError as error:
         raise signin_service.Unavailable(str(error)) from None
-    except (KeyError, TypeError, ValueError, AttributeError):
+    except (KeyError, TypeError, ValueError, AttributeError, OverflowError):      # a date like 0001-01-01 too
         raise signin_service.Unavailable('The event log could not be read.') from None
     seen = log['seen'] if log else {}
     new = [r for pk, r in found.items() if pk not in seen] if log else []
-    place = {'at': newest.isoformat(), 'seen': {pk: str(r['created']) for pk, r in found.items() if _at(r) >= newest - OVERLAP}}
+    place = {'at': newest.isoformat(), 'seen': {pk: str(r['created']) for pk, r in found.items() if _at(r) >= first}}
     return sorted(new, key=_at), place, any(pk not in found for pk in seen)
 
 
@@ -218,16 +238,18 @@ def _recovery_flows():
     return {RECOVERY, str(brand.get('flow_recovery') or RECOVERY)} | {str(f) for f in named or ()}
 
 
-def entries(new, people, caller, changed):
+def entries(new, people, caller, changed, called_as=None, acted=None):
     """What the owner is told of these events: [(kind, by, name or thing, the person's uuid if they are there)]. Only what came through the administrators' interface counts; people
     change their own things in a flow. `changed`: the people who look otherwise than at the last comparison. One single request about such a
-    person can hide nothing: the comparison itself judges it."""
+    person can hide nothing: the comparison itself judges it, and `acted` gets who made it. `called_as`: `_called`."""
+    called_as = called_as or (lambda uuid, login='': login)
     by_pk = {str(p['pk']): (uuid, p) for uuid, p in people.items()}
-    called = lambda pk, fallback='': (lambda p: p['name'] or p['username'])(by_pk[pk][1]) if pk in by_pk else fallback
+    called = lambda pk, fallback='': called_as(by_pk[pk][0] if pk in by_pk else '', by_pk[pk][1]['username'] if pk in by_pk else fallback)
     known = lambda pk: by_pk[pk][0] if pk in by_pk else ''
     own, out, about = str(people[caller]['pk']) if caller in people else None, [], {}
     recovery = _recovery_flows() if any(e.get('action') == 'login' for e in new) else set()
-    for event in new:
+
+    def one(event):
         action, context, user = str(event.get('action')), event.get('context') or {}, event.get('user') or {}
         request, model, actor = context.get('http_request') or {}, context.get('model') or {}, str(user.get('pk'))
         path = str(request.get('path') or '')
@@ -236,24 +258,31 @@ def entries(new, people, caller, changed):
             if path.startswith(FLOW) and path[len(FLOW):].split('/')[0] in recovery:
                 out.append(('recovery', '', by, known(actor)))
         elif action == 'impersonation_started':
-            out.append(('impersonate', by, str((user.get('on_behalf_of') or {}).get('username') or by), known(str((user.get('on_behalf_of') or {}).get('pk')))))
+            out.append(('impersonate', by, called(str((user.get('on_behalf_of') or {}).get('pk')), str((user.get('on_behalf_of') or {}).get('username') or '')) or by, known(str((user.get('on_behalf_of') or {}).get('pk')))))
         elif not path.startswith(SIGN_IN_API) or path.startswith(FLOW):
-            continue
+            return
         elif action == 'password_set':     # the log names the person here, not who did it
             out.append(('account', '', by, known(actor)))
         elif actor == own:
-            continue
+            return
         elif action in ('secret_view', 'secret_rotate'):
             out.append(('secret', by, '', ''))
         elif (model.get('app'), model.get('model_name')) == ('authentik_core', 'user'):
             pk = str(model.get('pk'))
-            about.setdefault(pk, []).append((str(request.get('request_id') or event.get('pk')), by, called(pk, str(model.get('name') or ''))))
+            about.setdefault(pk, []).append((str(request.get('request_id') or event.get('pk')), by, called(pk, str(model.get('name') or '')[:200])))
         else:
             kind = str(model.get('model_name') or '')
-            out.append(('setup', by, f'{WORDS.get(kind, "setting")} {str(model.get("name") or "")[:80]}'.strip(), ''))
+            out.append(('setup', by, f'{_word(kind)} {str(model.get("name") or "")[:80]}'.strip(), ''))
+    for event in new:
+        try:
+            one(event)
+        except Exception:  # noqa: BLE001 - one that cannot be read hides no other, and is told as a part of the record that is missing
+            out.append(('log', '', 'not readable', ''))
     for pk, seen in about.items():
         if len({request for request, _, _ in seen}) > 1 or pk not in by_pk or by_pk[pk][0] not in changed:
             out += [('account', by, name, known(pk)) for _, by, name in seen]
+        elif acted is not None:
+            acted[by_pk[pk][0]] = seen[0][1]
     return out
 
 
@@ -262,9 +291,12 @@ def _heard(state, new, people):
     taken away may give an empty list instead of a refusal."""
     own = str(people[state['caller']]['pk']) if state['caller'] in people else None
     for event in new:
-        model = (event.get('context') or {}).get('model') or {}
-        if own and str((event.get('user') or {}).get('pk')) == own == str(model.get('pk')) and model.get('model_name') == 'user':
-            state['unheard'] = 0
+        try:
+            model = (event.get('context') or {}).get('model') or {}
+            if own and str((event.get('user') or {}).get('pk')) == own == str(model.get('pk')) and model.get('model_name') == 'user':
+                state['unheard'] = 0
+        except AttributeError:      # not ours: `entries` says that it cannot be read
+            pass
     return not state['unheard'] or time.time() - state['unheard'] < LASTS
 
 
@@ -272,20 +304,30 @@ def _write_down(state, found):
     """Into the list, where it stays until the owner has decided. The same thing again is counted. A flood of one kind becomes one line that
     says so; it takes no room from another kind, nor from anybody who has an account."""
     now, name_of = int(time.time()), lambda *parts: 'e' + hashlib.sha256(json.dumps(parts).encode()).hexdigest()[:15]
-    held = collections.Counter(e['kind'] for e in state['entries'].values() if not e['person'])
+    # A changed sign-in flow or rule is counted apart from an app or a key: 200 harmless things leave the room for a grave one.
+    room = lambda kind, what: (kind, kind == 'setup' and what.startswith(RULE_WORDS))
+    held = collections.Counter(room(e['kind'], e['name']) for e in state['entries'].values() if not e['person'])
+    left_out = []
     for kind, by, what, who in found:
         mark = name_of(kind, by, who or what)
         if mark not in state['entries'] and not who:
-            if held[kind] >= KEPT:
-                kind, what = 'setup', f'more than {KEPT} changes'
+            of = room(kind, what)
+            if held[of] >= KEPT:
+                left_out.append(f'{plain(by or "Somebody")}: {plain(what or kind, 120)}')
+                # What is told at once stays so: its line keeps the kind, or the word that says it is grave.
+                if kind not in AT_ONCE:
+                    kind = 'setup'
+                what = 'Somebody' if kind != 'setup' else f'sign-in flow: more than {KEPT} changes' if of[1] else f'more than {KEPT} changes'
                 mark = name_of(kind, '', what)
-            held[kind] += mark not in state['entries']
+            held[of] += mark not in state['entries']
         entry = state['entries'].setdefault(mark, {'id': mark, 'kind': kind, 'by': by, 'name': what, 'person': who, 'count': 0, 'told_at': 0})
-        entry.update(count=entry['count'] + 1, at=now)
+        entry.update(count=entry['count'] + 1, at=now, by=by if entry['by'] == by else '')      # one line for several people names none of them
+    if left_out:
+        frappe.log_error(title='Content guard: more changes than the list holds', message='\n'.join(left_out))
 
 
 def _standing(state):
-    return [{'id': e['id'], 'kind': e['kind'], 'person': e['person'], 'name': e['name'], 'by': e['by'], 'before': '', 'after': e['count'], 'others': []}
+    return [{'id': e['id'], 'kind': e['kind'], 'person': e['person'], 'name': e['name'] or ('Somebody' if e['kind'] in ('account', 'recovery') else ''), 'by': e['by'], 'before': '', 'after': e['count'], 'others': []}
             for e in state['entries'].values()]
 
 
@@ -300,31 +342,128 @@ def _change(kind, who, before, after, **more):
     return dict(more, id=mark, kind=kind, person=who, before=before, after=after)
 
 
-def differences(state, people, digests, impersonate):
-    """What the owner must decide, and the people as they may be kept without asking."""
+@functools.lru_cache(maxsize=65536)
+def _same(name):
+    """Two names that read the same in a warning."""
+    return plain(unicodedata.normalize('NFKC', name)).casefold()
+
+
+class _called:
+    """Who somebody is in a warning and in the owner's list. One rule: a full name or sign-in name is shown only when it belongs to exactly one person we
+    know, compared with every kept full name, sign-in name and address of all others, those they had before and those of people who are gone
+    included. First the full name of their account in the business system as it was when they were first seen (`_names_here`), then the sign-in name
+    they were approved with; when neither is theirs alone, '': "Somebody". The owner's yes to such a name changes nothing about that; before it, such
+    an account takes no name from anybody. Never the name shown in the sign-in service."""
+
+    def __init__(self, state, people):
+        self.known, self.people, self.names = state['people'], people, state.setdefault('names', {})
+        self.logins, self.fulls = collections.defaultdict(set), collections.defaultdict(set)
+        for uuid, p in [*((u, p) for u, p in people.items() if u not in self.known), *self.known.items()]:
+            for field in ('username', 'email'):
+                self.logins[_same(p[field])].add(uuid)
+        for field in ('username', 'email'):
+            for value, entry in state['had'].get(field, {}).items():
+                self.logins[_same(value)].add(entry[0])
+        for uuid, one in self.names.items():
+            if not one.get('asked'):      # one that waits for the owner takes nobody's name away
+                self.fulls[_same(one['name'])].add(uuid)
+        self.new = {uuid: self._full(uuid) for uuid in people if uuid not in self.names}      # not kept yet: as it is now
+        for uuid, name in self.new.items():
+            self.fulls[_same(name)].add(uuid)
+
+    def user(self, uuid):
+        """The account in the business system: by the sign-in name, else the address, that nobody else has or had."""
+        p = self.known.get(uuid) or self.people.get(uuid) or {}
+        for login in (p.get('username'), p.get('email')):
+            if login and not self.others(login, uuid, full=False):
+                user = frappe.db.get_value('User', {'name': signin_service.username(login)}, 'name')
+                if user:
+                    return user
+        return ''
+
+    def _full(self, uuid):
+        user = self.user(uuid)
+        return ownership.full_name(user) if user else ''
+
+    def others(self, text, uuid, full=True):
+        """Who else has this name or address. `full` False: as sign-in name or address. An account that is not known yet takes no name from one that is."""
+        if not text:
+            return set()
+        found = (self.logins.get(_same(text), set()) | (self.fulls.get(_same(text), set()) if full else set())) - {uuid}
+        return {each for each in found if each in self.known or uuid not in self.known}
+
+    def __call__(self, uuid, login=''):
+        """`login`: the sign-in name the event log has, for an account that is not there any more."""
+        full = self.names[uuid]['name'] if uuid in self.names else self.new.get(uuid, '')
+        login = (self.known.get(uuid) or self.people.get(uuid) or {}).get('username') or login
+        return next((text for text in (full, login) if text and not self.others(text, uuid)), '')
+
+
+def _names_here(state, people):
+    """Keeps each person's full name in the business system as it is when they are first seen, sealed with the rest: whoever administers that system
+    could give somebody a colleague's name before doing something. Of an administrator of the sign-in service a changed name, or an account
+    here that they did not have, is a difference for the owner; of others nothing is asked, and warnings go on with the kept name. Whoever
+    comes later with a full name that is somebody else's sign-in name or address is one too: it takes that name from them (`_called`)."""
+    names, changed = state.setdefault('names', {}), []
+    first, called = not names, _called(state, people)
+
+    def look_at(uuid):
+        kept, admin = names.get(uuid), '*' in state['people'][uuid]['groups']
+        if kept is None:
+            user = called.user(uuid)
+            if user or admin:
+                name = ownership.full_name(user) if user else ''
+                names[uuid] = {'user': user, 'name': name}
+                if not first and called.others(name, uuid, full=False):
+                    names[uuid]['asked'] = True      # until the owner's yes
+        elif kept.get('asked'):
+            pass      # below
+        elif admin:
+            user = kept['user'] or called.user(uuid)
+            now = ownership.full_name(user) if user and frappe.db.get_value('User', {'name': user}, 'name') else kept['name']
+            if now != kept['name']:
+                changed.append((uuid, user, kept['name'], now))
+    for uuid in [u for u in state['people'] if u in people]:
+        apart(None, look_at, uuid)      # one odd account stops no other, and does not close the owner's list
+    called, found = _called(state, people), []      # when all names are there
+    changed += [(uuid, one['user'], '', one['name']) for uuid, one in names.items()
+                if one.get('asked') and uuid in people and called.others(one['name'], uuid, full=False)]
+    for uuid, user, before, now in changed:
+        others = sorted({called(each) or 'Somebody' for each in called.others(now, uuid)})
+        found.append(dict(_change('name here', uuid, before, now, name=called(uuid) or 'Somebody', others=others, by='', user=user), kind='account'))
+    return found
+
+
+def differences(state, people, digests, impersonate, called=None):
+    """What the owner must decide, and the people as they may be kept without asking. `called`: how somebody is named (`_called`)."""
+    label = lambda uuid, p: (called(uuid) or 'Somebody') if called else p['username']
     found, kept = [], {uuid: dict(p) for uuid, p in state['people'].items()}
     for uuid, now in people.items():
         old = kept.get(uuid)
         known = old or dict(now, mailbox='', groups=[], username='', email='', chat='')
         next_one = dict(known, pk=now['pk'], name=now['name'], drive=now['drive'])
+        if old and '*' in old['groups'] and old['name'] != now['name']:      # an administrator's shown name: others know them by it
+            next_one['name'] = old['name']
+            found.append(_change('account', uuid, old['name'], now['name'], name=label(uuid, now), others=[]))
         if now['drive'] and uuid != state['drive_admin']:     # an old approval that somebody put back
-            found.append(_change('drive_admin', uuid, False, True, name=now['name'] or now['username'], others=[]))
+            found.append(_change('drive_admin', uuid, False, True, name=label(uuid, now), others=[]))
         for field in FIELDS:
             before, after = known[field], now[field]
             if before == after:
                 continue
             # The others who have it or had it: people who are gone still keep their names and mailbox.
             had = state['had'].get(field, {}).get(after) if field in UNIQUE and after else None
-            others = sorted({p['name'] or p['username'] for u, p in state['people'].items() if u != uuid and p[field] == after}
-                            | ({had[1]} if had and had[0] != uuid else set())
-                            | {p['name'] or p['username'] for u, p in people.items() if u != uuid and p[field] == after}) if field in UNIQUE and after else []
+            others = sorted({label(u, p) for u, p in state['people'].items() if u != uuid and p[field] == after}
+                            | ({label(had[0], {'username': had[1]})} if had and had[0] != uuid else set())
+                            | ({label(u, {}) for u in called.others(after, uuid)} if called and field in ('username', 'email') else set())
+                            | {label(u, p) for u, p in people.items() if u != uuid and p[field] == after}) if field in UNIQUE and after else []
             takes_away = set(after) <= set(before) if field == 'groups' else not after
             # A first name of one's own opens nothing, unless somebody else has or had it. A mailbox may hold mail without having a person.
             harmless = takes_away or (not before and field in ('username', 'email', 'chat') and not others)
             if harmless:
                 next_one[field] = after
             else:
-                found.append(_change(field, uuid, before, after, name=now['name'] or now['username'], others=others))
+                found.append(_change(field, uuid, before, after, name=label(uuid, now), others=others))
         kept[uuid] = next_one
     for name in sorted(set(digests) | set(state['rules'])):
         if digests.get(name) != state['rules'].get(name):
@@ -360,6 +499,29 @@ def _in_turn(state, new):
     return [change for _, _, change in sorted(turns, key=lambda turn: turn[:2])]
 
 
+def _beginning(state, urgent, now):
+    """What was there already when the owner is told for the first time (the texts are new, or set-up has just ended) is no news: one notice a
+    day, the gravest first, instead of all of them on the first day. All of it stands in the owner's list meanwhile. What happens afterwards is
+    told at once. Answers (new, what may be told today of the rest)."""
+    if not state.get('began'):
+        state.update(began=now, held=[c['id'] for c in urgent])
+    again = lambda c: c['id'] in state['entries'] and state['entries'][c['id']]['at'] > state['began']      # it happened once more
+    waits = [c for c in urgent if c['id'] in state['held'] and not again(c)]
+    state['held'] = [c['id'] for c in waits]
+    return [c for c in urgent if c not in waits], waits if now - state.get('held_at', 0) >= DAY else []
+
+
+def _sentences(changes):
+    """What to say of them, in their order. Those with the same sentence are told as one: a sentence does not name a rule, and three rules
+    changed by one update would be the same line three times."""
+    found = {}
+    for c in changes:
+        code = 'notice_content_' + c['kind']
+        values = {'name': c['name'] or 'Somebody', 'by': c.get('by') or 'Somebody', 'value': shown(c['after']), 'others': ', '.join(c['others'])}
+        found.setdefault(rules.text(code, **values) if code in rules.TEXTS else c['id'], {'code': code, 'values': values, 'changes': []})['changes'].append(c)
+    return list(found.values())
+
+
 def _told(state, found):
     """Tell the owner of what is new, the gravest first: a difference once as long as it is there, an entry of the log again when more came
     after an hour. Only what was sent counts as told; the rest follows at the next comparisons. What was only written down because its text
@@ -369,7 +531,9 @@ def _told(state, found):
     entry = lambda c: state['entries'].get(c['id'])
     again = lambda c: entry(c) and entry(c)['at'] > entry(c)['told_at'] and now - entry(c)['told_at'] >= AGAIN_SECONDS
     known, sent = set(state['told']), 0
-    new = _in_turn(state, [c for c in found if mark(c) not in known or again(c)])
+    # A line that was kept before its notice had a text is not kept again; what the owner must know at once is.
+    kept = lambda c: c['id'] + '?' in known and not _at_once(state, c)
+    new = _in_turn(state, [c for c in found if mark(c) not in known and not kept(c) or again(c)])
     urgent = [c for c in new if _at_once(state, c)]
     for change in [c for c in new if c not in urgent]:      # for Monday; a line is kept, so nothing has to wait for its turn
         _line(state, 'notice_content_' + change['kind'], name=change['name'], by=change.get('by') or 'Somebody', value=shown(change['after']),
@@ -379,19 +543,30 @@ def _told(state, found):
             entry(change)['told_at'] = now
         if change['kind'] == 'mailbox':
             _mailbox_waits(change)
-    new = urgent
-    for change in new[:NOTICES]:
-        done = _say('notice_content_' + change['kind'], name=change['name'], by=change.get('by') or 'Somebody', value=shown(change['after']),
-                    others=', '.join(change['others']))
+    from erpnext_drive_integrations.custom_hr import mailbox_access
+    if mailbox_access.quiet():      # the rest is not marked as told: it is, when set-up has ended
+        new, today = [c for c in urgent if c['kind'] in ALWAYS], []
+    else:
+        new, today = _beginning(state, urgent, now)
+    new, today = _sentences(new), _sentences(today)[:1]
+    for same in new[:NOTICES] + today:
+        done = apart(0, _say, same['code'], **same['values'])
         if done is None or done:
-            known.add(mark(change))
+            left = [i for i in state.get('held', []) if i not in [c['id'] for c in same['changes']]]
+            if left != state.get('held', []):      # only these count for the next day: a new notice every day must not hold the old ones back
+                state.update(held=left, held_at=now)
             sent += done or 0
-            if entry(change):
-                entry(change)['told_at'] = now
+            for change in same['changes']:
+                known.add(mark(change))
+                if entry(change):
+                    entry(change)['told_at'] = now
+            which = [c['name'] for c in same['changes'] if c['kind'] in ('rules', 'setup')]
+            if which:      # not in the sentence, but in the log and in the owner's list
+                frappe.log_error(title='Content guard: the owner was told of a changed rule or sign-in flow', message=', '.join(plain(w) for w in which))
     if len(new) > NOTICES and now - state['more_at'] >= AGAIN_SECONDS:
-        state['more_at'] = now
-        _say('notice_content_more', count=len(new) - NOTICES)
-    state['told'] = [mark(c) for c in found if mark(c) in known]
+        if _say('notice_content_more', count=len(new) - NOTICES) != 0:
+            state['more_at'] = now
+    state['told'] = [m for c in found for m in (mark(c), c['id'] + '?') if m in known]
     return sent
 
 
@@ -420,11 +595,39 @@ def _sign_again(state, people):
     return left
 
 
-def _say(code, **values):
-    """How many were told. Only an agreed text reaches the owner. Until then the administrators' error log has it (None), never the bare
+def plain(value, most=60):
+    """A name or value from the sign-in service, the mail server or an account, as it may stand in a sentence: on one line, without characters nobody
+    sees (the two joiners of Indian scripts stay), without double quotes, and cut. So nobody writes a second sentence into a warning about themselves."""
+    text = ''.join(c if c.isprintable() or c in '\u200c\u200d' else ' ' for c in str(value)).replace('"', "'").replace('\u201c', "'").replace('\u201d', "'")
+    if most == 60:
+        return ownership.short(text)
+    text = ' '.join(text.split())
+    return text if len(text) <= most else text[:most - 1].rstrip() + '\u2026'
+
+
+def _plain(values):
+    """An address may be longer than a name, and a list of groups names only those of the settings."""
+    most = {'by': 60, 'name': 60, 'whose': 60, 'others': 120, 'value': 120, 'mailbox': 120}
+    return {k: plain(v, most[k]) if k in most and isinstance(v, str) else v for k, v in values.items()}
+
+
+def apart(otherwise, check, *args, **values):
+    """One check by itself: when it fails, the error log says so and the others go on. Not when the database was busy or another was faster: then
+    the whole job is undone and runs again."""
+    try:
+        return check(*args, **values)
+    except (Changed, *ownership._busy()):
+        raise
+    except Exception:  # noqa: BLE001
+        frappe.log_error(title='Content guard: one check failed, the others went on')
+        return otherwise
+
+
+def _say(code, mail=True, **values):
+    """How many were told: 0 counts as not told, and it is tried again. Only an agreed text reaches the owner. Until then the administrators' error log has it (None), never the bare
     code on a screen."""
     if code in rules.TEXTS:
-        return ownership.tell(ownership.users(), code, **values)
+        return ownership.tell(ownership.users(), code, mail=mail, **_plain(values))
     unsaid(code, values)
     return None
 
@@ -437,7 +640,7 @@ def unsaid(code, values):
 def _line(state, code, **values):
     """One line for Monday's report (`report_lines`)."""
     from erpnext_drive_integrations.custom_hr import mailbox_access
-    state['lines'] = mailbox_access.still_needed(state.get('lines', []), TOLD) + [[int(time.time()), code, values]]
+    state['lines'] = mailbox_access.still_needed(state.get('lines', []), TOLD) + [[int(time.time()), code, _plain(values)]]
     unsaid(code, values)
 
 
@@ -457,7 +660,7 @@ def _mailbox_waits(change):
     if mailbox_access.quiet():
         return
     if code in rules.TEXTS:
-        ownership.tell(mailbox_access.access_holders(), code, name=change['name'], value=shown(change['after']))
+        ownership.tell(mailbox_access.access_holders(), code, **_plain({'name': change['name'], 'value': shown(change['after'])}))
     unsaid(code, {'name': change['name']})
 
 
@@ -470,15 +673,18 @@ def mode():
 
 def _keep_mode(state, people):
     """The setting as the sign-in service holds it, signed, on this system's own account there. Put back when it differs."""
-    want = mode()
+    want, was = mode(), _mode_of(state['mode'])[0]
+    if was in ORDER and ORDER.index(want) < ORDER.index(was) and (state.get('lowered') or {}).get('to') != want:      # the owner's own act, or somebody's with the owner's session
+        state['lowered'] = {'to': want, 'told': False}
+    if state.get('lowered') and not state['lowered']['told']:      # until somebody got it
+        state['lowered']['told'] = bool(_say('notice_content_lowered', value=want))
+    if state.get('lowered') and state['lowered']['told'] and was not in ORDER[ORDER.index(want) + 1:]:
+        state['lowered'] = None
     _caller(state, people)
     says, now = people[state['caller']]['says'], int(time.time())
     if _mode_of(says)[0] == want and LASTS / 2 < _mode_of(says)[1] - now <= LASTS:     # also `on`: what is written must show in the log
         state['mode'] = says
         return
-    was = _mode_of(state['mode'])[0]
-    if was in ORDER and ORDER.index(want) < ORDER.index(was):      # the owner's own act, or somebody's with the owner's session
-        _say('notice_content_lowered', value=want)
     text = f'{want} {now + LASTS}'
     state['unheard'] = state['unheard'] or now
     _store(people[state['caller']]['pk'], state['caller'], 'mode', text)
@@ -508,22 +714,44 @@ def setting_changed():
 
 
 def shown(value):
-    return ', '.join('administrator' if v == '*' else str(v) for v in value) if isinstance(value, list) else str(value or '')
+    # The administrators' group there always comes with '*': one word for both.
+    return ', '.join('administrator' if v == '*' else str(v) for v in value if v != signin_service.ADMIN_GROUP) if isinstance(value, list) else str(value or '')
+
+
+def _once_a_day(key, say):
+    """A trouble that lasts, each with a mark of its own; `say` None: it has ended, and the next one is told at once. Marked only when somebody got it."""
+    if say is None:
+        if frappe.cache.get_value(key):
+            frappe.cache.set_value(key, None)
+    elif not frappe.cache.get_value(key) and say() != 0:
+        frappe.cache.set_value(key, 1, expires_in_sec=86400)
 
 
 def compare():
-    """The job. {'code', 'open', 'told'}; `not_started` until the server command `start` ran."""
+    """The job. {'code', 'open', 'told'}; `not_started` until the server command `start` ran. Whatever fails in it counts as "could not be
+    checked", which the owner hears after an hour: a value nobody thought of must not switch the comparison off in silence."""
+    try:
+        return _compare()
+    except (Changed, *ownership._busy()):
+        raise
+    except Exception:  # noqa: BLE001
+        frappe.db.rollback()
+        frappe.log_error(title='Content guard: the comparison failed')
+        state = read()
+        if not isinstance(state, dict):
+            raise
+        before = json.dumps(state, sort_keys=True)
+        return _done(state, before, {'code': 'failed', 'told': _silent(state)})
+
+
+def _compare():
     state = read()
     if state is None:
         return {'code': 'not_started'}
     if state is ownership.UNREADABLE:
-        from erpnext_drive_integrations.custom_hr import app_settings
-        if 'notice_content_unreadable' in rules.TEXTS:
-            app_settings.alert('content-guard-unreadable', rules.text('notice_content_unreadable'), '', severity='critical')
-        if not frappe.cache.get_value('content-guard:unreadable'):
-            frappe.cache.set_value('content-guard:unreadable', 1, expires_in_sec=86400)
-            _say('notice_content_unreadable')
+        _once_a_day('content-guard:unreadable', lambda: _say('notice_content_unreadable'))
         return {'code': 'unreadable'}
+    _once_a_day('content-guard:unreadable', None)
     before = json.dumps(state, sort_keys=True)
     # The log first: what happens between the two is then seen in the people now, or in the log next time, never in neither. Without the log
     # everything else goes on: whoever takes that right away must not switch the comparison off.
@@ -539,13 +767,18 @@ def compare():
         _caller(state, people)
     except signin_service.Unavailable:
         pass     # `_keep_mode` says it
-    last, noted = {uuid: _digest(p) for uuid, p in people.items()}, []
+    last, noted, acted, renamed = {uuid: _digest(p) for uuid, p in people.items()}, [], {}, apart([], _names_here, state, people)
+    called = _called(state, people)
     try:
         if log:
-            noted = entries(log[0], people, state['caller'], {uuid for uuid in last if last[uuid] != state['last'].get(uuid)})
+            noted = entries(log[0], people, state['caller'], {uuid for uuid in last if last[uuid] != state['last'].get(uuid)}, called, acted)
     except signin_service.Unavailable:
         log = None
-    found, kept = differences(state, people, digests, impersonate)
+    found, kept = differences(state, people, digests, impersonate, called)
+    for change in found:
+        if change['kind'] == 'account':
+            change['by'] = acted.get(change['person'], '')
+    found += renamed
     _accept(state, kept)
     state['last'] = last
     if log:
@@ -557,14 +790,13 @@ def compare():
             state['silent'], log = state['silent'] or state['unheard'], None
     found += _setting(state, people) + _standing(state)
     told = _told(state, found) + (0 if log else _silent(state))
-    unsigned = _sign_again(state, people)
+    unsigned = apart([], _sign_again, state, people)
     try:
         _keep_mode(state, people)
     except signin_service.Unavailable:
         unsigned.append(SETTING)
-    if unsigned and not frappe.cache.get_value('content-guard:unsigned'):
-        frappe.cache.set_value('content-guard:unsigned', 1, expires_in_sec=86400)
-        frappe.log_error(title='Content guard: a signature was not stored at the sign-in service', message=', '.join(unsigned))
+    _once_a_day('content-guard:unsigned', unsigned and (lambda: frappe.log_error(title='Content guard: a signature was not stored at the sign-in service',
+                                                                                 message=', '.join(unsigned)) and None) or None)
     return _done(state, before, {'code': 'compared' if log else 'no_log', 'open': len(found), 'told': told})
 
 
@@ -572,10 +804,13 @@ def _silent(state):
     """Something could not be read: after an hour the owner is told, and again every day it lasts."""
     now = int(time.time())
     state['silent'] = state['silent'] or now
-    if now - state['silent'] < SILENT_SECONDS or now - state['silent_told'] < 86400:
+    from erpnext_drive_integrations.custom_hr import mailbox_access
+    if mailbox_access.quiet() or now - state['silent'] < SILENT_SECONDS or now - state['silent_told'] < 86400:
         return 0
-    state['silent_told'] = now
-    return _say('notice_content_silent') or 0
+    told = _say('notice_content_silent')
+    if told != 0:
+        state['silent_told'] = now
+    return told or 0
 
 
 def _done(state, before, answer):
@@ -604,9 +839,10 @@ def _open():
         people, digests, impersonate = look()
     except signin_service.Unavailable as error:
         _not_read(error)
-    found, kept = differences(state, people, digests, impersonate)
+    renamed = _names_here(state, people)
+    found, kept = differences(state, people, digests, impersonate, _called(state, people))
     _accept(state, kept)
-    return state, people, found + _setting(state, people) + _standing(state)
+    return state, people, found + renamed + _setting(state, people) + _standing(state)
 
 
 def _store(pk, uuid, kind, value):
@@ -668,9 +904,11 @@ def _decide(ids, approve, may):
             own.append({'who': frappe.session.user, 'name': change['name'], 'mailbox': value})
         if kind == 'rules':
             state['rules'] = {k: v for k, v in dict(state['rules'], **{who: value}).items() if v is not None}
+        elif 'user' in change:      # their name here
+            state['names'][who] = {'user': change['user'], 'name': value}
         elif kind != 'drive_admin':
             _had(state, who, state['people'][who], kind, value) if kind in UNIQUE else None
-            state['people'][who][kind] = value
+            state['people'][who]['name' if kind == 'account' else kind] = value      # of an account only the shown name is compared
         ownership.record(f'{"approved" if approve else "refused"}: {kind} of {change["name"]}: {shown(change["after"])}')
     state['told'] = [i for i in state['told'] if i.rstrip('?') not in ids or i.rstrip('?') in stays]
     try:
@@ -686,7 +924,7 @@ def _decide(ids, approve, may):
 @frappe.whitelist(methods=['GET'])
 def content_changes():
     """`items`: `id`, `kind` (username, email, mailbox, chat, groups, drive_admin, rules, impersonate; from the event log: account, setup,
-    secret, recovery, log, with `by`, and how often in `after`), `name`, `before`, `after`, `others` (who has or had the same); `started`. Refusals: phone_only, owner_only, server_only, signin_service_error."""
+    secret, recovery, log, with `by`, and how often in `after`; an `account` whose shown name, there or here, was changed has the names in `before` and `after`), `name`, `before`, `after`, `others` (who has or had the same); `started`. Refusals: phone_only, owner_only, server_only, signin_service_error."""
     from erpnext_drive_integrations.custom_hr import access
     if not access.is_owner(ownership.require_app()):
         ownership.refuse('owner_only')
@@ -730,6 +968,10 @@ def start():
     people, digests, impersonate = look()
     state = {'v': 0, 'people': people, 'rules': digests, 'told': [], 'silent': 0, 'silent_told': 0, 'more_at': 0, 'unheard': 0, 'drive_admin': '', 'caller': '', 'mode': '',
              'had': {}, 'entries': {}, 'lines': [], 'log': place, 'last': {uuid: _digest(p) for uuid, p in people.items()}}
+    from erpnext_drive_integrations.custom_hr import mailbox_access
+    if not mailbox_access.quiet():      # else it begins when set-up has ended
+        state.update(began=int(time.time()), held=[c['id'] for c in differences(state, people, digests, impersonate)[0]], held_at=0)
+    _names_here(state, people)
     unsigned = _sign_again(state, people)
     _keep_mode(state, people)
     _keep(state)

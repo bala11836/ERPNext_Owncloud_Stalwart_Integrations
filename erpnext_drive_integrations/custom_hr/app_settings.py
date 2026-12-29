@@ -318,6 +318,17 @@ SETTINGS = (
             'with their Apple passkey; no: it ends at once', owner_only=True, phone=False),
     Setting('browser_apple_mac', 'yes', 'yes_no', 'Apple group: browser on a Mac', 'until the Apple client is out; '
             'with their Apple passkey; no: it ends at once', owner_only=True, phone=False),
+    # P409 (owner, 28 December 2026): outside_access/; people from outside who may only read, for a time.
+    Setting('outside_days', 30, 'number', 'Days an outside reader may read, when nothing else is chosen', 'an auditor or inspector who reads chosen projects; longer than the most needs a new request',
+            1, 90, owner_only=True, phone=False),
+    Setting('outside_days_most', 90, 'number', 'Most days one access for outside readers may last', 'a request for more is refused; a longer time needs a new yes',
+            1, 90, owner_only=True, phone=False),
+    Setting('outside_session_hours', 8, 'number', 'Hours until an outside reader must sign in again', 'counted from the sign-in, also while they work',
+            1, 8, owner_only=True, phone=False),
+    Setting('outside_report_rows', 1000, 'number', 'Most rows an outside reader sees, prints or exports in one report', 'a longer report is refused as a whole, never cut off',
+            50, 5000, owner_only=True, phone=False),
+    Setting('outside_takes_per_day', 20, 'number', 'Prints and exports of one outside reader in a day', 'both together, by the day of the site',
+            1, 100, owner_only=True, phone=False),
     # Owner, 27 December 2026: thinclient_sessions/desktop_client_api.py; the program itself blocks until it hears "no".
     Setting('screen_copies_blocked', 'yes', 'yes_no', 'Block copies of the screen in ERP Desktop',
             'a screenshot or a recording by another program does not show its window; it pauses only while the person '
@@ -462,6 +473,13 @@ SETTINGS = (
     # Owner, 27 December 2026: a numbered problem nobody took within an hour is told again, once (admin_alerts/problems.py).
     Setting('problem_remind_minutes', 60, 'number', 'Minutes before a problem nobody took is told to the administrators again',
             'once; a problem is a fault with a number of its own, such as HELP-4', 10, 1440, phone=False),
+    # P198 (owner, 28 December 2026: "send logs automatically when something unusual happens"): fault_logs/service.py.
+    Setting('fault_keep_days', 30, 'number', "Days the log of a PC's fault is kept",
+            'its problem stays in the alerts', 7, 90, phone=False),
+    Setting('fault_serious_pcs', 3, 'number', 'PCs with the same fault that make it serious',
+            'within an hour, for a failed update within a day; the administrators get a mail at once', 2, 50, phone=False),
+    Setting('fault_serious_times', 3, 'number', "Times one PC's screen may freeze in a day before it is serious",
+            'the administrators get a mail at once', 2, 50, phone=False),
     Setting('windows_client_name', 'ERP Desktop', 'text', 'Name of the Windows client',
             'as `name` in its config.json; shown on the page for its updates', pattern=SHOWN_NAME, phone=False),
 )

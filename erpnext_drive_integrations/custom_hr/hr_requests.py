@@ -198,8 +198,8 @@ def install():
     kinds = [doctype for doctype in KINDS if frappe.db.exists('DocType', doctype)]
     if not kinds:
         return
-    from frappe.custom.doctype.custom_field.custom_field import create_custom_fields
-    create_custom_fields({doctype: [MARK_FIELD] for doctype in kinds}, update=True)
+    from erpnext_drive_integrations.migrate_steps import own_fields
+    own_fields({doctype: [MARK_FIELD] for doctype in kinds})
     for doctype in kinds:
         for name in sorted(set(frappe.get_all('Activity Log', filters={
                 'reference_doctype': doctype, 'subject': ['like', f'{ACTIVITY}: {MADE}%']}, pluck='reference_name'))):

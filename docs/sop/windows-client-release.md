@@ -102,6 +102,7 @@ pauses, the advisories checked, the test PC's result, the previous version.
 - **The code on the phone differs from GitHub's:** "Not me". Do not try again. Take the business system off the network, look for what was changed, and approve nothing
   until that is clear. PCs run on with the version they have.
 - **The new list does not appear on the update server:** run `write_published` by hand and read its answer. `off`: the setting is missing. An error: the folder is not there or not writable.
+  `kept, a step was signed too early`: the PCs would refuse the new list; the old one stays out. Approve nothing more and tell the developer.
 - **`list_expired`** on the PCs: section C. The program goes on working; it only gets no updates.
 - **`phone_removed` in the overview:** the update that is out was approved on a phone that no longer counts. Section C, on another phone.
 - **`phone_not_trusted`:** your phone does not count: [adding a phone](update-approval-phones.md).

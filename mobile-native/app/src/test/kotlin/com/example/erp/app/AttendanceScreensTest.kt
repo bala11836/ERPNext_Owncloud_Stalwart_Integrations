@@ -57,8 +57,11 @@ import com.example.erp.core.TeamSheet
 import com.example.erp.core.TeamSite
 import com.example.erp.core.TeamWorker
 import com.example.erp.core.Tracer
+import com.example.erp.core.Transport
 import java.time.LocalDate
 import java.time.LocalDateTime
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotEquals
@@ -3300,6 +3303,39 @@ class AttendanceScreensTest {
         absent("No good live face was seen. Nothing was sent. Try again in good light, facing the camera.")
         assertEquals(4, script.cuesAsked)
         assertTrue(script.sent.isEmpty())
+    }
+
+    /** The server does not answer: My attendance, My team and Faces of the team each have a Back arrow while they read, and it leaves. */
+    @Test
+    fun aWaitingPageHasABackArrow() {
+        val held = CountDownLatch(1)
+        val silent = Transport { _, _, _ ->
+            held.await(30, TimeUnit.SECONDS)
+            Reply.NoConnection("test")
+        }
+        val server = ServerAttendance(silent, silent, Tracer())
+        var page by mutableStateOf(0)
+        try {
+            compose.setContent {
+                ErpTheme(Palettes.LIGHT) {
+                    when (page) {
+                        0 -> ServerAttendanceScreen(server, sign, onLeave = { left++ }, settings = AppSettings.DEFAULTS)
+                        1 -> ServerTeamScreen(server, sign, onLeave = { left++ }, faces = null)
+                        else -> FacesScreen(server, everywhere = true, onLeave = { left++ })
+                    }
+                }
+            }
+            for ((index, words) in listOf("Reading your attendance.", "Reading your team.", "Reading the workers.").withIndex()) {
+                compose.runOnUiThread { page = index }
+                compose.waitForIdle()
+                compose.onNodeWithText(words).assertIsDisplayed()
+                compose.onNodeWithContentDescription("Back").assertIsDisplayed().performClick()
+                compose.waitForIdle()
+                assertEquals(words, index + 1, left)
+            }
+        } finally {
+            held.countDown()
+        }
     }
 
     /** P349: "Remove my face from this phone" shows its sentence while the removal is not finished, and goes with it. */

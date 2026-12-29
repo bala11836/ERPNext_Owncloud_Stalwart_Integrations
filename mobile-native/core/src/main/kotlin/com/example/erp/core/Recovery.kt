@@ -196,14 +196,21 @@ class Recovery(private val spread: Spread = Spread.NONE) {
          */
         fun keeps(reply: Reply): Boolean = waits(reply) != null || (reply is Reply.Answer && reply.status >= 500 && reply.fields["code"] == null)
 
-        /** Said under a reading that a pass reads again (R11). */
-        const val BY_ITSELF = "It is read again by itself when the connection is back."
+        /** Said under a reading that found no connection; a pass reads it again (R11). */
+        const val BY_ITSELF = "Check your connection."
 
-        /** R15: said under a reading the server asked to wait for. */
-        const val BY_ITSELF_SOON = "It is read again by itself shortly."
+        /** Said under a reading that failed for another reason, only while the app reads it again by itself. */
+        const val BY_ITSELF_SOON = "Didn't work. Trying..."
 
-        /** R11, R15: what is said under a reading that failed for [why] and is read again by itself. */
-        fun byItself(why: Why): String = if (why == Why.SLOW_DOWN) BY_ITSELF_SOON else BY_ITSELF
+        /** Said of a reading once the app's own tries did not help, beside "Try again"; never of something sent or signed. */
+        const val NOT_HELPED = "Didn't work."
+
+        /** R11, R12, R15: what is said under a reading that failed for [why] and is read again by itself; [slow]: its tries slowed down. */
+        fun byItself(why: Why, slow: Boolean = false): String = when {
+            why == Why.NO_CONNECTION -> BY_ITSELF
+            slow -> NOT_HELPED
+            else -> BY_ITSELF_SOON
+        }
 
         // ---- The place (L rows).
 

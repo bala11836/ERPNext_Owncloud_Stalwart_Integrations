@@ -1078,8 +1078,8 @@ class AdminPhoneScreensTest {
         showPages()
         val words = mapOf(Page.PEOPLE to "Engineer One", Page.SETTINGS to "Grace minutes", Page.SITES to "Set up a new site")
         fun waits(why: String) {
-            shown(com.example.erp.core.Why.SLOW_DOWN.sentence)
             shown(com.example.erp.core.Recovery.BY_ITSELF_SOON)
+            assertEquals("said once", 1, compose.onAllNodesWithText(com.example.erp.core.Why.SLOW_DOWN.sentence, substring = true).fetchSemanticsNodes().size)
             absent(com.example.erp.core.Recovery.BY_ITSELF)
             assertEquals(why, 0, compose.onAllNodes(hasText("Try again") and hasClickAction()).fetchSemanticsNodes().size)
         }
@@ -1110,7 +1110,8 @@ class AdminPhoneScreensTest {
             turnTo(each)
             shown(com.example.erp.core.UNSAFE)
             shown("Try again")
-            absent("by itself")
+            absent("Trying...")
+            absent(com.example.erp.core.Recovery.BY_ITSELF)
             passes()
             assertEquals(each.name, 1, times(each.reads))
         }

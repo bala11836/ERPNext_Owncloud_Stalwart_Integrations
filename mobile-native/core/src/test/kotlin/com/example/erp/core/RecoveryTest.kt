@@ -228,7 +228,11 @@ class RecoveryTest {
         assertFalse(two.pass(9_999, open))
         assertTrue(two.pass(10_000, open))
         // The words: "shortly" for a wait, "when the connection is back" for the rest.
-        assertEquals("It is read again by itself shortly.", Recovery.byItself(Why.SLOW_DOWN))
+        assertEquals("Check your connection.", Recovery.byItself(Why.NO_CONNECTION, slow = true))
+        for (why in listOf(Why.SLOW_DOWN, Why.SERVER_FAILED)) {
+            assertEquals("Didn't work. Trying...", Recovery.byItself(why))
+            assertEquals("Didn't work.", Recovery.byItself(why, slow = true))
+        }
         assertEquals(Recovery.BY_ITSELF, Recovery.byItself(Why.NO_CONNECTION))
     }
 

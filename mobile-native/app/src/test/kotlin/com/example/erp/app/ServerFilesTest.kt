@@ -937,7 +937,6 @@ class ServerFilesTest {
     fun filesAskedToWaitAreReadAgainByThemselves() {
         for (method in listOf(DriveFiles.PLACES, DriveFiles.MINE, DriveFiles.FOLDER, DriveFiles.DETAILS)) replies[method] = Reply.Answer(429)
         fun waitsThen(method: String, good: Reply? = null) {
-            waitFor(com.example.erp.core.Why.SLOW_DOWN.sentence)
             shown(com.example.erp.core.Recovery.BY_ITSELF_SOON)
             absent(com.example.erp.core.Recovery.BY_ITSELF)
             noButton("Try again")
@@ -972,7 +971,8 @@ class ServerFilesTest {
         replies[DriveFiles.PLACES] = refused("drive_unavailable")
         tap("Try again")
         shown(DriveFiles.DRIVE_BUSY)
-        absent("by itself")
+        absent("Trying...")
+        absent(com.example.erp.core.Recovery.BY_ITSELF)
         passes()
         assertEquals(2, times(DriveFiles.PLACES))
         replies.remove(DriveFiles.PLACES)

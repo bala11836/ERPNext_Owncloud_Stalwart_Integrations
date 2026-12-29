@@ -379,7 +379,7 @@ fun ServerTasksScreen(
                 // tries slowed down; a refusal or a damaged answer keeps its own sentence and its "Try again".
                 if (retry) {
                     AutoRecover(true) { loaded = false; version++ }
-                    Notice(StatusKind.NONE, "$why ${Recovery.BY_ITSELF}")
+                    Notice(StatusKind.NONE, "$why ${byItselfNow(offline = why == Tasks.NO_CONNECTION)}")
                     QuietRetry { loaded = false; version++ }
                 } else {
                     Notice(StatusKind.NONE, why)

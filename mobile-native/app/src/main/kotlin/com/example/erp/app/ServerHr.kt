@@ -724,7 +724,7 @@ private fun HomeParts(
     // b42: parts lost to the connection are read again by itself; a refusal among them keeps the "Try again" card.
     if (missing.isNotEmpty() && missing.all { Recovery.auto(it.why) }) {
         AutoRecover(true, onAgain)
-        Notice(StatusKind.WARN, "Some parts could not be read. Each says why. ${Recovery.BY_ITSELF}")
+        Notice(StatusKind.WARN, "Some parts could not be read. Each says why. ${Recovery.byItself(if (missing.any { it.why == Why.NO_CONNECTION }) Why.NO_CONNECTION else Why.SERVER_FAILED, Recover.slow)}")
         QuietRetry(onAgain)
     } else if (missing.isNotEmpty()) ActionMessage(StatusKind.WARN, "Some parts could not be read. Each says why.", "Try again", onAgain)
 

@@ -28,7 +28,7 @@ import java.util.Locale
  * | DF6  | the bytes' SHA-256 or length differ from the server's         | the file deleted; "The file arrived damaged. Try again."       |
  * | DF7  | `no_access`, `path_invalid`, `file_not_found`                 | its sentence; back to the folder                               |
  * | DF8  | `drive_unavailable`, `rate_limited`                           | "Drive is not answering. Try again in a few minutes."          |
- * | DF8b | a 429 without a code (the phone's own hold too), at a reading | "Please try again later."; read again by itself shortly        |
+ * | DF8b | a 429 without a code (the phone's own hold too), at a reading | "Didn't work. Trying..."; "Didn't work." once the tries slowed  |
  * | DF9  | a picture or a PDF                                            | shown inside the app; the file gone after closing              |
  * | DF10 | another kind, ordinary                                        | the chooser, read-only grant; revoked and deleted on return    |
  * | DF11 | another kind, `sensitive`                                     | PRIVATE_NOT_SHOWN; no chooser (office preview: later, R28)     |

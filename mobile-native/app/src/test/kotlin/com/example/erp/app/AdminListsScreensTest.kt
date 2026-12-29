@@ -928,10 +928,11 @@ class AdminListsScreensTest {
     fun aFailureOrAWaitKeepsTheListReadBefore() {
         phonesAsOf()
         compose.runOnIdle { slowNow() }
-        for ((answer, words) in listOf(Reply.Answer(503) to com.example.erp.core.Why.SERVER_FAILED.sentence, Reply.Answer(429) to com.example.erp.core.Recovery.BY_ITSELF_SOON)) {
+        for ((answer, words) in listOf(Reply.Answer(503) to com.example.erp.core.Why.SERVER_FAILED.sentence, Reply.Answer(429) to com.example.erp.core.Recovery.NOT_HELPED)) {
             phones = answer
             tap("Try again")
             shown(words)
+            absent("Trying...") // the app's own tries slowed down
             absent("Supervisor One")
             phones = noConnection
             tap("Try again")
@@ -975,8 +976,8 @@ class AdminListsScreensTest {
         receivers = Reply.Answer(429)
         compose.setContent { ErpTheme(Palettes.LIGHT) { if (second) ReceiversScreen(server, { _, done -> done(true, null) }, onLeave = {}) else PhonesScreen(server, { _, done -> done(true, null) }, onLeave = {}) } }
         for ((before, name) in listOf(0 to "Supervisor One", 2 to "Receiver One")) {
-            shown(com.example.erp.core.Why.SLOW_DOWN.sentence)
             shown(com.example.erp.core.Recovery.BY_ITSELF_SOON)
+            assertEquals("said once", 1, compose.onAllNodesWithText(com.example.erp.core.Why.SLOW_DOWN.sentence, substring = true).fetchSemanticsNodes().size)
             absent("connection")
             absent("Try again")
             assertEquals(before + 1, reads.get())
@@ -984,7 +985,7 @@ class AdminListsScreensTest {
             if (second) receivers = goodReceivers
             passNow()
             shown(name)
-            absent("by itself")
+            absent(com.example.erp.core.Why.SLOW_DOWN.sentence)
             assertEquals(before + 2, reads.get())
             compose.runOnUiThread { second = true }
             compose.waitForIdle()
@@ -1000,7 +1001,8 @@ class AdminListsScreensTest {
         for ((count, next) in listOf(Reply.Answer(417, fields = mapOf("code" to "refused")), Reply.Answer(429, fields = mapOf("code" to "limit")), null).withIndex()) {
             compose.waitUntil(WAIT_MS) { reads.get() == count + 1 }
             shown("Try again")
-            absent("by itself")
+            absent("Trying...")
+            absent(com.example.erp.core.Recovery.BY_ITSELF)
             passes()
             assertEquals(count + 1, reads.get())
             if (next != null) {
@@ -1022,7 +1024,8 @@ class AdminListsScreensTest {
         phones = Reply.Answer(417, fields = mapOf("code" to "phone_only"))
         tap("Try again")
         shown("Open this on your key phone.")
-        absent("by itself")
+        absent("Trying...")
+        absent(com.example.erp.core.Recovery.BY_ITSELF)
         passes()
         assertEquals(2, reads.get())
         phones = good

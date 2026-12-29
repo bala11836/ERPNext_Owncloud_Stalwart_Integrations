@@ -233,6 +233,9 @@ internal fun QuietRetry(onClick: () -> Unit) {
     if (Recover.slow) SmallAction("Try again", onClick)
 }
 
+/** [Recovery.byItself] for a page that keeps no [Why]: [offline] as it knows it, else as the phone's own network tells. */
+internal fun byItselfNow(offline: Boolean = Recover.online == false): String = Recovery.byItself(if (offline) Why.NO_CONNECTION else Why.SERVER_FAILED, Recover.slow)
+
 /**
  * A part that could not be read, in place of a "Try again" card: read again by itself where that can help (R11), with
  * the quiet "Try again" once the automatic tries slowed down; otherwise (a refusal the person or the admin must act
@@ -249,8 +252,13 @@ internal fun MissingRead(why: Why, again: () -> Unit, text: String = why.sentenc
 @Composable
 internal fun WaitingRead(why: Why, text: String, tap: () -> Unit) {
     Panel {
-        Status(if (why == Why.NO_CONNECTION) StatusKind.NONE else StatusKind.BAD, text, report = true)
-        Text(Recovery.byItself(why), style = MaterialTheme.typography.bodyMedium, color = Look.Muted)
+        val line = Recovery.byItself(why, Recover.slow)
+        // A 429's own sentence is that line already: said once.
+        if (text == Why.SLOW_DOWN.sentence) Status(StatusKind.BAD, line, report = true)
+        else {
+            Status(if (why == Why.NO_CONNECTION) StatusKind.NONE else StatusKind.BAD, text, report = true)
+            Text(line, style = MaterialTheme.typography.bodyMedium, color = Look.Muted)
+        }
         QuietRetry(tap)
     }
 }

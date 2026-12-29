@@ -1897,8 +1897,8 @@ shown, every 20 s +-20 % (core `PollSpread`), and the tasks are no longer read a
 lane and wait only for their own call's "slow down"; the person's tap (lane 2: a screen opened, Try again there) waits
 in no lane either, one try (both take their turn among the 4 ordinary calls, P333; a signed decision has the 2 kept ones); background reads (lane 3: Cockpit's readings and the bar's numbers, marked by `OfflineReads.background`
 and decided in `KeptCopies.around`, where every screen read passes) go at most two at a time, are not sent during the
-busy hold (a kept copy with its "Shown as of" line, else "Please try again later."), and the same read within 5 s is not
-sent again unless the person tapped, a save went through or something arrived in between; one recovery pass runs at the hold's end (core `Recovery` R15: "It is read again by itself shortly."); big transfers (lane 4: the face files, through
+busy hold (a kept copy with its "Shown as of" line, else "Didn't work. Trying..."), and the same read within 5 s is not
+sent again unless the person tapped, a save went through or something arrived in between; one recovery pass runs at the hold's end (core `Recovery` R15: "Didn't work. Trying...", and "Didn't work." with "Try again" once the tries slowed down); big transfers (lane 4: the face files, through
 `Account.fetch`) go one at a time and wait while waiting attendance is being sent or the busy hold is on (at most 30 min).
 The busy hold is one shared "come back after" time from any 429 or 503 with Retry-After (b56 `SlowDown`, steady clock,
 so a change of the phone's clock does not move it); every sign-out, ending and key erase clears it.

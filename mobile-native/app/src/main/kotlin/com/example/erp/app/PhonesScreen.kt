@@ -96,7 +96,8 @@ class ServerAdminLists(
     fun testMessage(receiver: String): Pair<TestMessage?, String?> {
         val reply = reader.call(AdminLists.RECEIVER_TEST, mapOf("receiver" to receiver), UUID.randomUUID().toString())
         if (reply is Reply.Answer && reply.status !in 200..299) AdminLists.testRefusal(reply.fields["code"])?.let { return null to it }
-        com.example.erp.core.HrRead.why(reply)?.let { return null to it.sentence }
+        // Something was asked for, not only read: a 429 keeps a save's words.
+        com.example.erp.core.HrRead.why(reply)?.let { return null to if (it == com.example.erp.core.Why.SLOW_DOWN) com.example.erp.core.SlowDown.SLOW_DOWN else it.sentence }
         return AdminLists.testMessage((reply as Reply.Answer).fields)?.let { it to null } ?: (null to com.example.erp.core.NumberCheck.BAD_NUMBER)
     }
 

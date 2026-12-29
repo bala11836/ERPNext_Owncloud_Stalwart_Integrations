@@ -43,7 +43,7 @@ class DriveFilesTest {
     /** Only a 429 without a code is "asked to wait"; a named refusal and a busy Drive keep their sentence and are not read again by themselves. */
     @Test
     fun df8bAskedToWaitIsReadAgainByItself() {
-        assertEquals(DriveGot.No("Please try again later.", waits = Why.SLOW_DOWN), DriveFiles.read(Reply.Answer(429)) { it })
+        assertEquals(DriveGot.No("Didn't work.", waits = Why.SLOW_DOWN), DriveFiles.read(Reply.Answer(429)) { it })
         for (reply in listOf(Reply.Answer(429, fields = mapOf("code" to "rate_limited")), Reply.Answer(503), Reply.Answer(417, fields = mapOf("code" to "no_access"))))
             assertEquals(reply.toString(), null, (DriveFiles.read(reply) { it } as DriveGot.No).waits)
     }

@@ -43,7 +43,6 @@ import androidx.compose.ui.unit.dp
 import com.example.erp.core.AppSettings
 import com.example.erp.core.DayWords
 import com.example.erp.core.FinishedPage
-import com.example.erp.core.Recovery
 import com.example.erp.core.Format
 import com.example.erp.core.NO_ANSWER
 import com.example.erp.core.NewTask
@@ -557,7 +556,7 @@ private fun FinishedList(
             // b42: a reading lost to the connection is read again by itself, with the quiet "Try again"; a refusal keeps its own.
             if (why.second) {
                 AutoRecover(true, onMore)
-                Notice(StatusKind.NONE, "${why.first} ${Recovery.BY_ITSELF}")
+                Notice(StatusKind.NONE, "${why.first} ${byItselfNow(offline = why.first == Tasks.NO_CONNECTION)}")
                 QuietRetry(onMore)
             } else {
                 Notice(StatusKind.NONE, why.first)

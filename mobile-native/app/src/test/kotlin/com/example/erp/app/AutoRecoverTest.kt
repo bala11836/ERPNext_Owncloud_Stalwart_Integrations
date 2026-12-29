@@ -130,6 +130,21 @@ class AutoRecoverTest {
         assertEquals(2, reads())
     }
 
+    /** Not the connection: "Trying..." only while the app's own tries run, then "Didn't work." beside "Try again". */
+    @Test
+    fun aFailingServerSaysTryingThenDidntWork() {
+        list = Reply.Answer(503)
+        compose.setContent { ErpTheme(Palettes.LIGHT) { Column { CockpitFigures(cockpit) } } }
+        waitFor(Recovery.BY_ITSELF_SOON)
+        absent(Recovery.BY_ITSELF)
+        fun buttons() = compose.onAllNodes(hasText("Try again") and hasClickAction()).fetchSemanticsNodes().size
+        assertEquals(0, buttons())
+        compose.runOnIdle { slowNow() }
+        compose.waitUntil(WAIT_MS) { buttons() == 1 }
+        waitFor(Recovery.NOT_HELPED)
+        absent("Trying...")
+    }
+
     @Test
     fun aRefusalKeepsItsTryAgainAndIsNotReadByItself() {
         list = Reply.Answer(403, fields = mapOf("code" to "not_allowed"))

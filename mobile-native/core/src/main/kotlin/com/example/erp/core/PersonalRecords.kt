@@ -19,7 +19,8 @@ import java.time.LocalDateTime
  * | OR2 | whose record      | the name the server sends, cleaned as other names          | missing, null, blank, no text, a sign-in name: the  |
  * |     |                   |                                                            | page says that the name is not shown                |
  * |     |                   | `person_is`: why this person is not told, before the yes   | any other value, or no name: nothing                |
- * | OR3 | who asks          | the name                                                   | a sign-in name is never shown: "An administrator"   |
+ * | OR3 | who asks          | the name; without a staff record the mail address, whole   | nothing sent: "An administrator"                    |
+ * |     |                   | (owner, 28 December 2026)                                  |                                                     |
  * | OR4 | times             | with a blank or a "T" between day and time, with fractions | anything else: none                                 |
  * | OR5 | the minutes       | a whole number from 5 to 60 (the setting's own limits)     | anything else: nothing is said of the length        |
  * | OR6 | what is sent      | `case` and `approve` (`request_id` joins them once signed) | `hold_back` is never sent                           |
@@ -148,14 +149,17 @@ object PersonalRecords {
         fun text(key: String): String? = (fields[key] as? String)?.takeIf { it.isNotBlank() }
         if (fields["kind"] != "record" || fields["state"] != state) return null
         return RecordRequest(
-            name = text("name") ?: return null, asker = person(text("administrator_name")), whose = person(text("whose")),
+            name = text("name") ?: return null, asker = asker(text("administrator_name")), whose = person(text("whose")),
             type = text("record_type") ?: return null, number = text("record_name") ?: return null,
             reason = text("reason"), askedAt = time(text("creation")), until = time(text("ends_at")), mayEnd = fields["may_end"] as? Boolean,
             personIs = text("person_is")?.takeIf { it in setOf("left", "asker") },
         )
     }
 
-    /** OR2, OR3: one safe line; never a sign-in name (the server sends that for an account without a name). */
+    /** OR3: the server sends the staff record's name, else the mail address: that one stands whole, so two of them are told apart. */
+    private fun asker(name: String?): String? = name?.let(Inbox::clean)?.takeIf { '@' in it } ?: person(name)
+
+    /** OR2, and a name of OR3: one safe line; an address is no name here. */
     private fun person(name: String?): String? = Format.person(name?.let(Inbox::short), null)
 
     /** OR4: the list writes a blank between day and time, the decision's answer a "T". */

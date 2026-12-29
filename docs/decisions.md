@@ -1559,6 +1559,8 @@ affected. The points are design, not the owner's words.
 - **What:** under More, only for who the server names in its start answer. The question shows who asks, which record, whose
   it is, why and, when the server says it, for how many minutes. Yes and no are signed with the fingerprint; ending a
   running one is not, since it only takes something away.
+- **Who asks:** the name on the staff record; an administrator without one is shown by the mail address, whole, so that two of them
+  are told apart (owner, 28 December 2026). The alert names nobody.
 - **Why online only:** the answer opens a personal record at that moment. So nothing of the page is kept on the phone, nobody
   decides from an older list, and an answer the server did not confirm is never sent later: only the open page repeats it,
   with the same request ID, while the server still takes the signature.

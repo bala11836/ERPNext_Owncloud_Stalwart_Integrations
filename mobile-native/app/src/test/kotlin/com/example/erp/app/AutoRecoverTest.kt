@@ -49,6 +49,17 @@ internal fun passNow() {
     androidx.compose.runtime.snapshots.Snapshot.sendApplyNotifications()
 }
 
+/** Something on the screen fails for a minute: the app's own tries slowed down, so the quiet "Try again" shows (R12). Locked meanwhile: nothing is read by it. */
+internal fun slowNow() {
+    val from = Recover.clock()
+    for (after in listOf(0L, 30_000L, 60_000L)) {
+        Recover.clock = { from + after }
+        Recover.tick(open = false)
+    }
+    androidx.compose.runtime.snapshots.Snapshot.sendApplyNotifications()
+    org.junit.Assert.assertTrue("nothing on the screen fails", Recover.slow)
+}
+
 /**
  * b42: the recovery pass against pretend servers: a screen that could not read reads again without a tap when the
  * connection returns; a refusal keeps its "Try again"; a locked app reads and sends nothing; a lost answer is settled by
@@ -117,6 +128,49 @@ class AutoRecoverTest {
         tick()
         waitFor("No figures are set up for you.")
         assertEquals(2, reads())
+    }
+
+    /** Not the connection: "Trying..." only while the app's own tries run, then "Didn't work." beside "Try again". */
+    @Test
+    fun aFailingServerSaysTryingThenDidntWork() {
+        list = Reply.Answer(503)
+        compose.setContent { ErpTheme(Palettes.LIGHT) { Column { CockpitFigures(cockpit) } } }
+        waitFor(Recovery.BY_ITSELF_SOON)
+        absent(Recovery.BY_ITSELF)
+        fun buttons() = compose.onAllNodes(hasText("Try again") and hasClickAction()).fetchSemanticsNodes().size
+        assertEquals(0, buttons())
+        compose.runOnIdle { slowNow() }
+        compose.waitUntil(WAIT_MS) { buttons() == 1 }
+        waitFor(Recovery.NOT_HELPED)
+        absent("Trying...")
+    }
+
+    /** R7: without a network no pass goes, so "Trying..." would be untrue, also after a server that failed. */
+    @Test
+    fun aFailingServerThenNoNetworkSaysCheckYourConnection() {
+        list = Reply.Answer(429)
+        compose.setContent { ErpTheme(Palettes.LIGHT) { Column { CockpitFigures(cockpit) } } }
+        waitFor(Recovery.BY_ITSELF_SOON)
+        compose.runOnIdle { Recover.network(false) }
+        waitFor(Recovery.BY_ITSELF)
+        absent("Trying...")
+        assertEquals("Check your connection.", byItselfNow())
+        compose.runOnIdle { Recover.known(true) }
+        waitFor(Recovery.BY_ITSELF_SOON)
+        assertEquals("Didn't work. Trying...", byItselfNow())
+    }
+
+    /** Beside something sent, "shortly" is said only while the phone has a network. */
+    @Test
+    fun besideSomethingSentTheReadingSaysShortlyOnlyWithANetwork() {
+        compose.setContent { ErpTheme(Palettes.LIGHT) { WaitingRead(Why.SLOW_DOWN, Why.SLOW_DOWN.sentence, sent = true) {} } }
+        waitFor("Please try again later.")
+        waitFor(Recovery.AFTER_SEND)
+        compose.runOnIdle { Recover.network(false) }
+        waitFor(Recovery.BY_ITSELF)
+        waitFor("Please try again later.")
+        absent(Recovery.AFTER_SEND)
+        absent("Didn't work.")
     }
 
     @Test

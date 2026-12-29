@@ -373,6 +373,21 @@ class ServerHrTest {
         absent("web")
     }
 
+    /** A month is no part of the page's own reading again, so a failure there has its button. */
+    @Test
+    fun aMonthThatDidNotLoadHasItsButton() {
+        replies[ServerAttendance.MY_ATTENDANCE] = ok("value" to hundredDays())
+        show()
+        shown("4.5 days left of 12 days.")
+        replies[ServerAttendance.MY_ATTENDANCE] = Reply.Answer(429)
+        month("Aug")
+        shown("Didn't work.")
+        replies[ServerAttendance.MY_ATTENDANCE] = ok("value" to hundredDays())
+        tap("Try again")
+        shown("August 2026")
+        absent("Didn't work.")
+    }
+
     /** R3 on a server before P237 (no `month`): the newest 100 only, said plainly, no web pointer. */
     @Test
     fun aServerWithoutMonthSaysOlderCheckInsAreNotSent() {

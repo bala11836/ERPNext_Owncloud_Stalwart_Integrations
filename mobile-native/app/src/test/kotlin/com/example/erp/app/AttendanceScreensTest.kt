@@ -251,7 +251,7 @@ class AttendanceScreensTest {
         val entryPages = EntryPages(entry = { name, done -> done(pages[name]) }, photo = { name, done -> done(if (name in photoEntries) androidx.compose.ui.graphics.ImageBitmap(8, 8) else null) })
     }
 
-    private var ownFacts by mutableStateOf(OwnFacts("EMP-ME", listOf(ownSite), emptyList()))
+    private var ownFacts by mutableStateOf(OwnFacts("EMP-ME", listOf(ownSite), emptyList(), online = true))
     private var onScreen by mutableStateOf(true)
 
     private fun showOwn(script: Script, facts: OwnFacts = ownFacts, settings: AppSettings = AppSettings.DEFAULTS, draft: AttendanceDraft = AttendanceDraft(), palette: Palette = Palettes.LIGHT) {
@@ -569,7 +569,7 @@ class AttendanceScreensTest {
     @Test
     fun o3_noLocation_everyReasonIsSaidAndThePhonesSettingsAreOffered() {
         val script = Script(checkedIn).apply { place = PlaceRead.Missing(NoPlace.PERMISSION_REFUSED); verdict = null }
-        showOwn(script, OwnFacts("EMP-ME", listOf(poorGps), emptyList()))
+        showOwn(script, OwnFacts("EMP-ME", listOf(poorGps), emptyList(), online = true))
         shown("No location: the app is not allowed to read it.")
         tap("Phone settings for location")
         assertEquals(1, script.settingsOpened)
@@ -605,7 +605,7 @@ class AttendanceScreensTest {
         val far = PlaceRead.Fix(17.05, 78.0, 8.0, now)
         val refused = Reply.Answer(417, "Not for supervisors.", mapOf("code" to "wfh_not_for_supervisors"))
         val script = Script(refused, Reply.Answer(200, fields = checkedIn.fields + ("work_from_home" to "true"))).apply { place = far }
-        showOwn(script, OwnFacts("EMP-ME", listOf(home), emptyList()))
+        showOwn(script, OwnFacts("EMP-ME", listOf(home), emptyList(), online = true))
         shown("Work from home today (approved).")
         absent("outside")
         shown("Work from home: a selfie with your own face check is needed.")
@@ -625,7 +625,7 @@ class AttendanceScreensTest {
     @Test
     fun o39_aWorkFromHomeDayAtAPoorGpsSite_offersNoCheckInWithoutALocation() {
         val script = Script(checkedIn).apply { place = PlaceRead.Missing(NoPlace.LOCATION_OFF) }
-        showOwn(script, OwnFacts("EMP-ME", listOf(poorGps.copy(workFromHomeToday = true)), emptyList()))
+        showOwn(script, OwnFacts("EMP-ME", listOf(poorGps.copy(workFromHomeToday = true)), emptyList(), online = true))
         shown("Turn on location to check in.")
         absent("without a location")
         absent("You can go on without a location")
@@ -699,7 +699,7 @@ class AttendanceScreensTest {
     fun o28_aPlaceThatAgedDuringTheSelfie_isReadAgain() {
         var clock = now
         val script = Script(checkedIn).apply { place = PlaceRead.Fix(17.0, 78.0, 8.0, now.minusMinutes(4)) }
-        val facts = OwnFacts("EMP-ME", listOf(ownSite.copy(selfPhotoRequired = true)), emptyList())
+        val facts = OwnFacts("EMP-ME", listOf(ownSite.copy(selfPhotoRequired = true)), emptyList(), online = true)
         ownFacts = facts
         settingsNow = AppSettings.DEFAULTS
         val actions = AttendanceActions(
@@ -724,7 +724,7 @@ class AttendanceScreensTest {
         FingerprintQuestion.close = { closes++ }
         try {
             val script = Script(checkedIn).apply { place = PlaceRead.Fix(17.0, 78.0, 8.0, now) }
-            val facts = OwnFacts("EMP-ME", listOf(ownSite), emptyList())
+            val facts = OwnFacts("EMP-ME", listOf(ownSite), emptyList(), online = true)
             val signed = AppSettings.DEFAULTS.with(AppSettings.OWN_REQUEST_FINGERPRINT, true)!!
             var asked = 0
             val actions = AttendanceActions(
@@ -758,7 +758,7 @@ class AttendanceScreensTest {
         FingerprintQuestion.close = { closes++ }
         try {
             val script = Script(checkedIn).apply { place = PlaceRead.Fix(17.0, 78.0, 8.0, now) }
-            val facts = OwnFacts("EMP-ME", listOf(ownSite), emptyList())
+            val facts = OwnFacts("EMP-ME", listOf(ownSite), emptyList(), online = true)
             val signed = AppSettings.DEFAULTS.with(AppSettings.OWN_REQUEST_FINGERPRINT, true)!!
             var asked = 0
             // The app refuses a second question while one is open, at once, as MainActivity.sign does.
@@ -787,7 +787,7 @@ class AttendanceScreensTest {
     fun o28_aPlaceThatAgedDuringTheFingerprintQuestion_isReadAgain() {
         var clock = now
         val script = Script(checkedIn).apply { place = PlaceRead.Fix(17.0, 78.0, 8.0, now.minusMinutes(4)) }
-        val facts = OwnFacts("EMP-ME", listOf(ownSite), emptyList())
+        val facts = OwnFacts("EMP-ME", listOf(ownSite), emptyList(), online = true)
         val signed = AppSettings.DEFAULTS.with(AppSettings.OWN_REQUEST_FINGERPRINT, true)!!
         val actions = AttendanceActions(
             // The person takes two minutes over the fingerprint: the place is then six minutes old.
@@ -847,7 +847,7 @@ class AttendanceScreensTest {
     @Test
     fun o27_aRefusedNoLocationCheckIn_saysTurnItOnAndReadsTheSiteAgain() {
         val script = Script(Reply.Answer(417, "Turn on location to check in", mapOf("code" to "location_needed"))).apply { place = PlaceRead.Missing(NoPlace.NO_FIX); verdict = null }
-        showOwn(script, OwnFacts("EMP-ME", listOf(poorGps), emptyList()))
+        showOwn(script, OwnFacts("EMP-ME", listOf(poorGps), emptyList(), online = true))
         tap("Take a selfie and check in without a location")
         shown("Turn on location to check in.")
         absent("Go on without a location")
@@ -1272,14 +1272,14 @@ class AttendanceScreensTest {
     @Test
     fun o19_nowhereToCheckIn_saysWhyAndOffersNothing() {
         val script = Script()
-        showOwn(script, OwnFacts(null, emptyList(), emptyList()))
+        showOwn(script, OwnFacts(null, emptyList(), emptyList(), online = true))
         shown("Your sign-in is not linked to an employee record. Ask HR.")
         cannotBeTapped("heck in")
-        ownFacts = OwnFacts("EMP-ME", emptyList(), emptyList())
+        ownFacts = OwnFacts("EMP-ME", emptyList(), emptyList(), online = true)
         compose.waitForIdle()
         shown("Your sign-in has no site to check in at. If your supervisor records your attendance, nothing is needed here.")
         // The sites could not be loaded: said, with a way on.
-        ownFacts = OwnFacts("EMP-ME", null, emptyList())
+        ownFacts = OwnFacts("EMP-ME", null, emptyList(), online = true)
         compose.waitForIdle()
         shown("Your check-in sites could not be loaded.")
         tap("Refresh")
@@ -1289,13 +1289,13 @@ class AttendanceScreensTest {
     @Test
     fun o20_whenMyDaysCannotBeRead_nothingIsOfferedAndNothingIsClaimed() {
         val script = Script()
-        showOwn(script, OwnFacts("EMP-ME", listOf(ownSite), null))
+        showOwn(script, OwnFacts("EMP-ME", listOf(ownSite), null, online = true))
         shown("Your attendance could not be loaded, so nothing can be recorded from here just now.")
         absent("Not checked in yet.")
         cannotBeTapped("heck in")
         shown("Your days could not be loaded.")
         // Another site's entry of today is not this site's.
-        ownFacts = OwnFacts("EMP-ME", listOf(ownSite), listOf(OwnEntry("FAE-9", "SITE-B", "SHIFT-DAY", today, "Submitted", now)))
+        ownFacts = OwnFacts("EMP-ME", listOf(ownSite), listOf(OwnEntry("FAE-9", "SITE-B", "SHIFT-DAY", today, "Submitted", now)), online = true)
         compose.waitForIdle()
         shown("Not checked in yet.")
     }
@@ -2226,7 +2226,7 @@ class AttendanceScreensTest {
     // ---- The signed check-in (P172, P173; O29-O37 in core Attendance.kt).
 
     /** P172: every site sends `own_face_required` true, so the selfie is checked against oneself. */
-    private val me = OwnFacts("EMP-ME", listOf(ownSite.copy(ownFaceRequired = true)), emptyList(), user = "a@example.com")
+    private val me = OwnFacts("EMP-ME", listOf(ownSite.copy(ownFaceRequired = true)), emptyList(), user = "a@example.com", online = true)
     private fun signedJson(payload: JSONObject) = JSONObject(String(java.util.Base64.getUrlDecoder().decode(payload.getString("signed")), Charsets.UTF_8))
 
     @Test

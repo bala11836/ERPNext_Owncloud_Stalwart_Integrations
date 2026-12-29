@@ -683,13 +683,13 @@ class ServerApprovalsTest {
         waitFor("Supplier: Supplier A")
     }
 
-    /** A server that failed says so itself, never "no connection", and is read again by itself. */
+    /** A server that failed says only the short text, never "no connection", and is read again by itself. */
     @Test
-    fun aFailingServersWholeDocumentSaysItsOwnReason() {
+    fun aFailingServersWholeDocumentSaysTheShortText() {
         documentReply = Reply.Answer(500)
         showDocument()
-        waitFor(com.example.erp.core.Why.SERVER_FAILED.sentence)
-        shown(com.example.erp.core.Recovery.byItself(com.example.erp.core.Why.SERVER_FAILED))
+        waitFor(com.example.erp.core.Recovery.byItself(com.example.erp.core.Why.SERVER_FAILED))
+        absent(com.example.erp.core.Why.SERVER_FAILED.sentence)
         absent("no connection")
         assertEquals(0, compose.onAllNodes(hasText("Try again") and hasClickAction()).fetchSemanticsNodes().size)
         documentReply = null

@@ -39,8 +39,9 @@ on 28 December 2026 ("A it is"), and took two lines off every page of the sign-i
 | `brand_domain` | none | the brand whose style and sign-in change |
 | `signin_flow` | none | the slug of today's sign-in flow |
 | `name` | `cloud-signin` | small letters, digits, `-`, `_` |
-| `refusal` | `cloud-recovery-deny` | the deny stage that refuses in today's flow |
+| `refusal` | `cloud-recovery-deny` | the deny stage whose words our own refusal (`cloud-signin-refused`) says; without such a stage it says authentik's own |
 | `answer_rules` | `["app-keys-handle"]` | names of the rules on the old passkey step that read the key's answer and do not ask who the person is (nobody is known yet at that moment); one that reads the request and is not named here stops the tool |
+| `login_rules` | `{}` | `{name: sha256 of its text}` for each expression policy on the old login step, once somebody has read it; any other text stops the tool |
 
 Only an operator with a shell on the sign-in service changes them.
 
@@ -61,11 +62,12 @@ The business system's part (`portal/sso.py`) goes first or together: without it 
 | --- | --- | --- | --- |
 | 1. The rules for the phones' keys (`app-keys`) | nothing new to install; run its `check` | no way in without its rules, each policy current | its own `rollback` with the receipt of its first `apply` (one of step 5 holds the state with the rules already in) |
 | 2. The claim (`login-claim`) | `apply` with today's flow in `login_flows` | its `check` is `[]`; a sign-in has the claim | its `rollback` |
-| 3. This page, nobody sent there yet | `plan`, `apply` | `check` names at most other tools ("run its own tool with both") | `rollback` |
+| 3. This page, nobody sent there yet | `plan`, `apply` | `check` names at most other tools ("run its own tool with both"), also a claim that does not name both flows | `rollback` |
 | 4. The claim again | `apply` with **both** flows, `["cloud-passkey-login", "cloud-signin"]`: only now does the new one exist. Without it Guest on a thin client keeps nothing | its `check` is `[]` | `apply` with today's flow only |
 | 5. The other tools again | `app-keys`, `browser-block`, `thinclient-only`, `outside-reader`, the fingerprint of `full-rights` | each one's `check`; `app-keys` names `cloud-signin` as gated; then `check(profile)` here is `[]`; when it names the steps, `apply` here again, so that no refusal stands behind the end of somebody's login | each its own |
 | 6. Try it alone | `https://<sign-in service>/if/flow/cloud-signin/` in a private window, with a phone | signed in | close it |
 | 7. Everybody | `switch_on(profile)`; it refuses while step 4 or 5 is open | `check(profile)` is `[]` | `switch_off(profile)`: the old page at once |
+| 8. Watch it | whoever installs it sets up `check(profile)` on a schedule, at least daily, with a message to an administrator when it is not `[]` | the schedule has run once and said so | end the schedule |
 
 Then in a browser: sign in by QR; close the QR window, "Show QR"; "Use email instead"; the phone app signs out and in; an outside reader signs in; Guest on a thin
 client asks for the passkey once.
@@ -74,8 +76,34 @@ client asks for the passkey once.
 `check` of `app-keys` and of the claim. The claim's own `check` stops while it names a flow that is gone.
 
 After every change of the old flow or its policies: `check(profile)`, and `apply` again when it names a difference. Until then the new flow has the guards of before.
-The tool refuses when the old flow has a step before the name, or beside the name, the passkey or the login; a rule on the name or the login step itself; or an end date
+The tool refuses when the old flow has a step before the name, or beside the name, the passkey or the login; a rule on the name step itself; or an end date
 on a rule of the passkey step: the new flow could not have the same.
+
+**Rules on the login step** stay there as they are: the same rules, their order, any or all, turned round or not, the answer on an error, the time. Just before it
+our own step asks authentik's engine what the login step will say, and refuses when that is "no": so nobody's login ends for a sign-in that is refused. In the
+old flow such a "no" only leaves the login out, and the person is back at the start.
+The tool takes over groups, persons and expression policies.
+
+A program cannot show that a text means the same here, so a person reads each expression policy first and puts its name and sha256 into `login_rules`; `plan` says the
+sum. For another text, or a changed one, `plan` and `check` name it, and `apply` and `switch_on` refuse; after reading, `apply` goes on with the same receipt. The changed rule itself holds in both flows at once, for both ask the same policy. When
+reading, make sure that:
+
+- it decides by the person and the proven key. `check` sees a change of its text only, not of what it looks up (groups, attributes, tables) or code it imports. `auth_method_args` has the key in `mfa_devices` in both flows; `device` is there only in the new one (as long as the name step asks for no passkey of its own), so a
+  rule that looks at `device` alone is not the same;
+- it only reads. It is asked three times in one sign-in, twice just before a held login ends (here and on the old flow's step) and once at the login step: one that counts, uses up a token or asks another service could say yes and then
+  no, and the held login would be gone;
+- when it refuses, its own texts are not shown on the new page, for one may be the text of an error; the refusal says its own words. In the old flow authentik still shows them.
+
+The tool refuses on its own what is always different or hidden: the request, the address, `auth_method`, the typed name, the flow's own steps, `ak_call_policy`.
+
+A rule put on the old login step later is asked here at once, for our step asks that step live, too; whether it means the same here is only known once it was read (`login_rules`). Every other new rule or step of the old flow holds here only after `apply`.
+**So on production `check(profile)` runs on a schedule, at least daily, and once more after any tool has changed the flow; when it names a difference, `apply` again.** Nothing here
+sets that schedule up: it is step 8 above. When the old flow is renamed, deleted or left without a login step, nobody gets in here either: `switch_off` does not help then, bring the old flow back.
+
+While another tool's step stands between ours and the login step and would come, the page refuses where somebody's login would have ended; `apply` puts the order right.
+
+**A flow only for who is not signed in** (`require_unauthenticated`): the new flow is open to everybody, for authentik would send a browser with a held login straight back.
+"Use email instead" leads into the old flow, which still does that while a login is held.
 Whoever has the page open during `apply` may have to start again.
 
 ## Tests
@@ -88,6 +116,7 @@ Whoever has the page open during `apply` may have to start again.
 - The two texts are put in place by the style sheet, in English only. A screen reader may read authentik's words ("Retry authentication") too.
 - After a refused key authentik asks again by itself, as it does today behind the name. No setting changes that.
 - Whether a browser shows the QR at once or first its own choice of keys is the browser's decision. Older Windows shows its own choice first.
+- The button of another sign-in source on the name step is not on the new page; "Use email instead" leads to it.
 - Two sign-ins open at once in one browser: "Use email instead" can lead back to where the later one was going.
 - The link "Use email instead" stands in the footer of the whole service: another brand without our style sheet shows it on its pages too. It leads to the page with the name.
 - An administrator who acts as somebody: any proven key ends that login too.

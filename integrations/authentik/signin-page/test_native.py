@@ -22,17 +22,21 @@ import jwt
 from cryptography.hazmat.primitives import hashes, serialization
 from cryptography.hazmat.primitives.asymmetric import ec
 from django.conf import settings
-from django.test import Client
+from django.contrib.auth.models import AnonymousUser
+from django.test import Client, RequestFactory
 from django.utils import timezone
 
 from authentik.brands.models import Brand
 from authentik.core.models import Application, AuthenticatedSession, Group, User
 from authentik.events.models import Event
 from authentik.flows.models import Flow, FlowStageBinding, Stage
+from authentik.flows.planner import FlowPlan
 from authentik.lib.config import CONFIG
 from authentik.policies import process
+from authentik.policies.dummy.models import DummyPolicy
 from authentik.policies.expression.models import ExpressionPolicy
 from authentik.policies.models import PolicyBinding
+from authentik.policies.types import PolicyRequest
 from authentik.providers.oauth2.models import AccessToken, AuthorizationCode, OAuth2Provider, RedirectURI, RedirectURIMatchingMode
 from authentik.root.middleware import SessionMiddleware
 from authentik.stages.authenticator_validate.models import AuthenticatorValidateStage
@@ -55,7 +59,30 @@ CONFIG.set('cache.timeout_policies', 0)
 process.CACHE_TIMEOUT = 0
 module = {'__name__': 'signin_page'}
 exec(compile((HERE / 'signin_page.py').read_text(), 'signin_page.py', 'exec'), module)
-GOOGLE, FOREIGN = 'ea9b8d66-4d01-1d21-3ce4-b6b48cb575d4', '08987058-cadc-4b81-b6e1-30de50dcbe96'
+GOOGLE, FOREIGN, OTHER_KIND = 'ea9b8d66-4d01-1d21-3ce4-b6b48cb575d4', '08987058-cadc-4b81-b6e1-30de50dcbe96', 'd548826e-79b4-db40-a3d8-11116f7e8349'
+# GOOGLE and OTHER_KIND are both approved (passkey-providers.json): the gate before the login step lets both through, so only the login rule tells them apart.
+# A rule on the login step itself, in the form such rules have: the person, then the kind of the key that was proven, read from the database.
+ELIGIBLE = '''
+from authentik.stages.authenticator_webauthn.models import WebAuthnDevice
+user = request.context.get("pending_user")
+if not user or not user.pk or not user.is_active or user.username.startswith("unlisted"):
+    return False
+if user.username.startswith("broken"):
+    raise ValueError("made up")
+allowed = ["%s"] + (["%s"] if user.is_superuser else [])
+plan = request.context.get("flow_plan")
+ctx = plan.context if plan else request.context
+args = ctx.get("auth_method_args") or {}
+devices = list(args.get("mfa_devices") or [])
+if isinstance(args.get("device"), WebAuthnDevice):
+    devices.append(args["device"])
+for device in devices:
+    if isinstance(device, WebAuthnDevice):
+        now = WebAuthnDevice.objects.filter(pk=device.pk, user=user, confirmed=True).first()
+        if now and str(now.aaguid) in allowed:
+            return True
+return False
+''' % (GOOGLE, OTHER_KIND)
 BACK, OLD, NEW = 'https://x.example.com/back', 'today-signin', 'cloud-signin'
 PAGE = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64)'
 PHONE = 'Dalvik/2.1.0 (Linux; U; Android 15; Pixel 8 Build/AP4A.250105.002)'      # what Android writes for an app that names nothing
@@ -262,6 +289,10 @@ def person(name, *groups, active=True):
     return user
 
 
+def read(text):
+    return hashlib.sha256(text.encode()).hexdigest()
+
+
 def rule(name, expression, target, negate, failure):
     policy = ExpressionPolicy.objects.create(name=name, expression=expression)
     PolicyBinding.objects.create(target=target, policy=policy, order=0, negate=negate, failure_result=failure)
@@ -270,19 +301,20 @@ def rule(name, expression, target, negate, failure):
 
 def build():
     """Today's sign-in, as configuration.json makes it, and an application."""
-    for aaguid in (GOOGLE, FOREIGN):
+    for aaguid in (GOOGLE, FOREIGN, OTHER_KIND):
         WebAuthnDeviceType.objects.get_or_create(aaguid=aaguid, defaults={'description': 'test'})
     staff, _ = Group.objects.get_or_create(name='Workspace Users')
     flow = Flow.objects.create(slug=OLD, name=OLD, title='Log in to continue', designation='authentication', authentication='none')
     ask = IdentificationStage.objects.create(name='page-ask', user_fields=['username', 'email'], pretend_user_exists=True)
     use = AuthenticatorValidateStage.objects.create(name='page-use', device_classes=['webauthn'], not_configured_action='deny', webauthn_user_verification='required')
-    use.webauthn_allowed_device_types.set(WebAuthnDeviceType.objects.filter(aaguid=GOOGLE))
+    use.webauthn_allowed_device_types.set(WebAuthnDeviceType.objects.filter(aaguid__in=[GOOGLE, OTHER_KIND]))
     refusal, _ = DenyStage.objects.get_or_create(name='cloud-recovery-deny', defaults={'deny_message': 'refused by the gate'})
     block = DenyStage.objects.create(name='page-block', deny_message='refused by the block')
     device, after = (DenyStage.objects.create(name=f'page-{k}', deny_message=f'refused {t}') for k, t in (('device', 'by the device'), ('after', 'after the login')))
     at = {}
     for order, stage in ((10, ask), (20, use), (21, device), (28, block), (29, refusal), (30, UserLoginStage.objects.create(name='page-login')), (31, after)):
-        at[order] = FlowStageBinding.objects.create(target=flow, stage=stage, order=order, evaluate_on_plan=False, re_evaluate_policies=True, policy_engine_mode='all')
+        at[order] = FlowStageBinding.objects.create(target=flow, stage=stage, order=order, evaluate_on_plan=False, re_evaluate_policies=True, policy_engine_mode='any' if order == 30 else 'all')
+    rule('page-eligible', ELIGIBLE, at[30], False, False)
     graph = json.loads(Path('/configuration.json').read_text())['entries']
     approved = next(e for e in graph if e['identifiers'].get('name') == 'cloud-passkey-approved-account')['attrs']['expression']
     rule('page-approved', approved, at[20], False, False)
@@ -340,7 +372,7 @@ def everything():
     else:
         staff, old, provider, brand = build()
     before = {'css': brand.branding_custom_css, 'links': list(get_current_tenant().footer_links or [])}
-    profile = {'expect_base_url': BASE, 'brand_domain': BRAND, 'signin_flow': OLD, 'answer_rules': ['page-handle']}
+    profile = {'expect_base_url': BASE, 'brand_domain': BRAND, 'signin_flow': OLD, 'answer_rules': ['page-handle'], 'login_rules': {'page-eligible': read(ELIGIBLE)}}
     receipt = Path(tempfile.mkdtemp()) / 'receipt.json'
     said = module['plan'](profile)
     check(said['problems'] == [] and said['after'] == [], f'the plan has no problem {said["problems"] or said["after"] or ""}')
@@ -371,11 +403,13 @@ def everything():
     a, b = meant(OLD), meant(NEW)
     for line in sorted(a | b, key=str):
         print('  guard', line, 'old:', line in a, 'new:', line in b, flush=True)
-    check(a == b and len(a) == 6, 'every rule of the old flow stands in the new one, turned the same way, also on an error, and no other')
+    check(a == b and len(a) == 7, 'every rule of the old flow stands in the new one, turned the same way, also on an error, and no other')
 
     others = {'switched off': person('off@staff.example', staff, active=False), 'not of the workspace': person('stranger@staff.example'),
               'blocked': person('blocked@staff.example', staff), 'refused after the login': person('late@staff.example', staff)}
+    others |= {'the login rule, not this person': person('unlisted@staff.example', staff), 'the login rule breaks': person('broken@staff.example', staff)}
     rows = {who: (user, Passkey().kept_for(user), None) for who, user in others.items()}
+    rows['the login rule, not this kind of key'] = (ben, Passkey(OTHER_KIND).kept_for(ben), None)
     rows['a key of a provider that is not allowed'] = (ann, Passkey(FOREIGN).kept_for(ann), None)
     rows['the same, without a kind on record'] = (ann, Passkey(FOREIGN).kept_for(ann, typed=False), None)
     rows['a key nobody has'] = (ann, Passkey(), None)
@@ -390,6 +424,8 @@ def everything():
         one, two = Tab().open().on(key=its), Tab().open().email().on(user.username, its)
         check(one.who() is None and one.code is None and one.keys == 1, f'{case}: refused on the passkey page {one.told()}')
         check(two.who() is None and two.code is None, f'{case}: refused with the name {two.told()}')
+        if case.startswith('the login rule'):       # the login step is left out, and only the step after it speaks: no gate before it refused
+            check(two.last.get('error_message') == 'refused after the login', f'{case}: it is the login step that refuses')
     off = Tab().open().on(key=rows['switched off'][1])
     told = json.dumps(off.last)
     check('ann@' not in told and 'ben@' not in told, f'the refusal of a proven key names nobody else {told[:600]}')
@@ -444,7 +480,8 @@ def everything():
             mine.flow, mine.query, mine.code, mine.landed = NEW, urlencode({'next': '/x?' + urlencode({**more, 'n': n})}), None, None
             mine.step()
             check(mine.last['device_challenges'][0]['challenge']['allowCredentials'] == [] and mine.who() == ann.username, f'a link from elsewhere, {case}, {n}: her login stays')
-        for name, wrong_key in (('a key nobody has', Passkey()), ('a wrong signature', liar), ('somebody switched off', rows['switched off'][1]), ('somebody blocked', rows['blocked'][1])):
+        for name, wrong_key in (('a key nobody has', Passkey()), ('a wrong signature', liar), ('somebody switched off', rows['switched off'][1]), ('somebody blocked', rows['blocked'][1]),
+                                *((who, its) for who, (_, its, _) in rows.items() if who.startswith('the login rule'))):
             mine.step()
             mine.on(key=wrong_key)
             check(mine.who() == ann.username, f'{case}, {name}: her login stays {mine.told()}')
@@ -522,6 +559,10 @@ def everything():
     except RuntimeError as error:
         stopped = str(error)
     check('unformat-login-claim' in stopped, f'and nobody is sent to the page before it is put right ({stopped[:160]})')
+    elsewhere = Flow.objects.create(slug='page-elsewhere', name='page-elsewhere', title='x', designation='authentication')
+    claim['apply']({**claims, 'login_flows': ['page-elsewhere']}, claim_receipt)
+    check(any('does not name both' in line for line in module['check'](profile)), 'a claim that names neither flow is told')
+    elsewhere.delete()
     claim['apply']({**claims, 'login_flows': both}, claim_receipt)
     check(claim['check']({**claims, 'login_flows': both}) == [] and module['check'](profile) == [], 'with both flows named both tools are content')
     module['switch_on'](profile)
@@ -587,9 +628,121 @@ def everything():
         step.delete()
         module['switch_on'](profile)
     login = FlowStageBinding.objects.get(target=old, order=30)
-    rule('page-on-login', 'return True\n', login, False, False)
-    check(any('the login step has rules' in line for line in module['check'](profile)), 'a rule on the login step itself is told')
-    ExpressionPolicy.objects.get(name='page-on-login').delete()
+    eligible = ExpressionPolicy.objects.get(name='page-eligible')
+    check(any('a rule nobody has read' in line for line in module['check']({**profile, 'login_rules': {}})), 'a login rule nobody has read: refused')
+    changed, only = ELIGIBLE + '# changed\n', 'return bool(request.context.get("auth_method_args", {}).get("device"))\n'
+    for text, known, why in ((changed, ELIGIBLE, 'not the text that was read'), (only, ELIGIBLE, 'not the text that was read'),
+                             *((ELIGIBLE + more, ELIGIBLE + more, 'reads what is different') for more in ('x = request.http_request\n', 'x = ctx.get("auth_method")\n', 'x = ak_call_policy("page-blocked")\n',
+                                                                                                               'return not ctx.get("pending_user_identifier", "").startswith("ext-")\n'))):
+        ExpressionPolicy.objects.filter(pk=eligible.pk).update(expression=text)
+        now = {**profile, 'login_rules': {'page-eligible': read(known)}}
+        check(any('page-eligible' in line and why in line for line in module['check'](now)), f'check names the login rule: {why}')
+        try:
+            module['apply'](now, receipt)
+            stopped = ''
+        except RuntimeError as error:
+            stopped = str(error)
+        check(why in stopped, f'and apply refuses ({stopped[:160]})')
+    ExpressionPolicy.objects.filter(pk=eligible.pk).update(expression=changed)
+    now = {**profile, 'login_rules': {'page-eligible': read(changed)}}
+    module['apply'](now, receipt)
+    check(module['check'](now) == [], 'the changed text, once read, is taken over with the same receipt')
+    try:
+        module['apply']({**now, 'refusal': early.name}, receipt)
+        stopped = ''
+    except RuntimeError as error:
+        stopped = str(error)
+    check('another profile' in stopped, f'another profile is still refused ({stopped[:120]})')
+    ExpressionPolicy.objects.filter(pk=eligible.pk).update(expression=ELIGIBLE)
+    module['apply'](profile, receipt)
+    bound = PolicyBinding.objects.filter(target=login, policy=eligible)
+    for change in ({'negate': True}, {'failure_result': True}, {'timeout': 31}, {'enabled': False}):
+        kept = {k: getattr(bound.get(), k) for k in change}
+        bound.update(**change)
+        check(any('its steps are not those' in line for line in module['check'](profile)), f'the login rule bound another way is told {change}')
+        bound.update(**kept)
+    FlowStageBinding.objects.filter(pk=login.pk).update(policy_engine_mode='all')
+    check(any('its steps are not those' in line for line in module['check'](profile)), 'any made all is told')
+    FlowStageBinding.objects.filter(pk=login.pk).update(policy_engine_mode='any')
+    strange = DummyPolicy.objects.create(name='page-dummy', result=True, wait_min=0, wait_max=1)
+    PolicyBinding.objects.create(target=login, policy=strange, order=5)
+    check(any('of a kind this tool does not know' in line for line in module['check'](profile)), 'a rule of another kind on the login step: refused')
+    strange.delete()
+    PolicyBinding.objects.create(target=login, group=chief.groups.get(name='page-chiefs'), order=5)      # any: this group, or the rule
+    module['apply'](profile, receipt)
+    unlisted = rows['the login rule, not this person']
+    chiefs_other = Passkey(OTHER_KIND).kept_for(chief)
+
+    def let_in():
+        """Who gets in, on the passkey page and with the name."""
+        people = ((ann, key), (unlisted[0], unlisted[1]), (chief, chiefs), (chief, chiefs_other))
+        return [bool(Tab().open().on(key=its).code) for _, its in people], [bool(Tab().open().email().on(who.username, its).code) for who, its in people]
+    # Worked out from the rules. The rule itself says yes to ann with GOOGLE and to the administrator with either kind, no to the unlisted person;
+    # the group has the administrator only. Any: yes, no, yes, yes. All: no, no, yes, yes. Turned round, without the group: no, yes, no, no.
+    new, was = let_in()
+    check(module['check'](profile) == [] and new == was == [True, False, True, True], f'two rules, any of them: the same people get in both ways {new} {was}')
+    FlowStageBinding.objects.filter(pk=login.pk).update(policy_engine_mode='all')
+    module['apply'](profile, receipt)
+    new, was = let_in()
+    check(new == was == [False, False, True, True], f'both of them: also {new} {was}')
+    FlowStageBinding.objects.filter(pk=login.pk).update(policy_engine_mode='any')
+    PolicyBinding.objects.filter(target=login, order=5).delete()
+    bound.update(negate=True)
+    module['apply'](profile, receipt)
+    new, was = let_in()
+    check(new == was == [False, True, False, False], f'the rule turned round: the same people both ways {new} {was}')
+    bound.update(negate=False)
+    module['apply'](profile, receipt)
+    check(module['check'](profile) == [], 'and back')
+    held = Tab().open().on(key=bens)
+    since = PolicyBinding.objects.create(target=login, group=chief.groups.get(name='page-chiefs'), order=5)
+    FlowStageBinding.objects.filter(pk=login.pk).update(policy_engine_mode='all')       # and `apply` does not run
+    held.open(state='shared', later=3600, max_age=600, anybody=1).on(key=key)
+    check(held.who() == ben.username and not held.code and Tab().open().on(key=chiefs).code, f'a rule put on the old login step since then holds at once, and ends nothing {held.told()}')
+    since.delete()
+    FlowStageBinding.objects.filter(pk=login.pk).update(policy_engine_mode='any')
+    broken = Tab().open().on(key=rows['the login rule breaks'][1])
+    check(broken.who() is None and 'made up' not in json.dumps(broken.last), f'the text of its error is not shown {broken.told()}')
+
+    # Another tool puts a step between ours and the login, and `apply` has not run again: while such a step comes, nobody's login ends.
+    tabs = [Tab().open().on(key=key) for _ in range(3)]
+    place = FlowStageBinding.objects.get(target__slug=NEW, stage__name='page-login')
+    between = FlowStageBinding.objects.create(target_id=place.target_id, stage=early, order=place.order - 1, evaluate_on_plan=False, re_evaluate_policies=True)
+    speaks = rule('page-between', 'return False\n', between, False, True)
+    for held, again, says, who in zip(tabs, (True, True, False), (False, True, False), (ben, ann, ann)):
+        ExpressionPolicy.objects.filter(pk=speaks.pk).update(expression=f'return {says}\n')
+        FlowStageBinding.objects.filter(pk=between.pk).update(re_evaluate_policies=again)
+        module['_forget_plans']()
+        held.open(state='shared', later=3600, max_age=600, anybody=1).on(key=bens)
+        check(held.who() == who.username and bool(held.code) == (who is ben), f'a step in between, asked again {again}, says {says}: {held.told()}')
+    ExpressionPolicy.objects.filter(pk=speaks.pk).update(expression='return True\n')
+    alone = Tab().open().on(key=key)
+    check(alone.last.get('error_message') == 'refused before the name', f'nobody signed in: that step speaks for itself {alone.told()}')
+    between.delete()
+    speaks.delete()
+    module['_forget_plans']()
+    check(module['check'](profile) == [], 'without it all is as before')
+
+    ours = list(FlowStageBinding.objects.filter(target__slug=NEW).order_by('order'))
+    empty = PolicyRequest(AnonymousUser())
+    empty.http_request = RequestFactory().get('/')
+    empty.http_request.user, empty.http_request.session = AnonymousUser(), {}
+    empty.context['flow_plan'] = FlowPlan(flow_pk=old.pk.hex, bindings=ours[[row.stage.name for row in ours].index('page-login') - 1:])
+    room = ExpressionPolicy.objects.get(name=NEW + '-room')
+    check(room.passes(empty).passing is True and eligible.passes(empty).passing is False, 'nobody known: the rule says no, and the step before it refuses')
+
+    # The old flow is only for who is not signed in: authentik would not even open such a flow while a login is held.
+    Flow.objects.filter(pk=old.pk).update(authentication='require_unauthenticated')
+    module['apply'](profile, receipt)
+    held = Tab().open().on(key=key)
+    held.open(state='shared', later=3600, max_age=600, anybody=1)
+    check(module['check'](profile) == [] and held.who() == ann.username and held.on(key=bens).who() == ben.username and held.code, f'a flow only for who is not signed in: the next person still gets in with one scan {held.told()}')
+    held = Tab().open().on(key=key)
+    held.open(state='shared', later=3600, max_age=600, anybody=1).email().on(ben.username, bens)
+    check(held.who() == ann.username and not held.code, f'there "Use email instead" does not lead on while a login is held, and ends nothing {held.told()}')
+    Flow.objects.filter(pk=old.pk).update(authentication='require_superuser')
+    check(any('is only for some requests' in line for line in module['check'](profile)), 'a flow for some requests only: refused')
+    Flow.objects.filter(pk=old.pk).update(authentication='none')
     check(any('page-handle on the passkey step reads the request' in line for line in module['check']({**profile, 'answer_rules': []})), 'a rule that reads the answer and is not named is told')
     ours = FlowStageBinding.objects.get(target__slug=NEW, stage__name=NEW + '-passkey')
     PolicyBinding.objects.filter(target=ours).update(order=0)
@@ -636,6 +789,9 @@ def everything():
     check(left == [] and brand.flow_authentication.slug == provider.authentication_flow.slug == OLD and brand.branding_custom_css.strip() == before['css']
           and list(get_current_tenant().footer_links or []) == before['links'], f'the way back leaves nothing {left}')
     check(Tab().open().on(ann.username, key).code, 'and the old sign-in works')
+    refused = [Tab().open().on(user.username, its) for case, (user, its, _) in rows.items() if case.startswith('the login rule')]
+    check(len(refused) == 3 and not [tab for tab in refused if tab.who() or tab.code] and PolicyBinding.objects.filter(target=login, policy=eligible, enabled=True, negate=False).count() == 1,
+          'its login rule still stands and still refuses')
 
 
 START = timezone.now()
@@ -643,7 +799,7 @@ try:
     everything()
 finally:
     errors = [json.dumps(e.context, default=str) for e in Event.objects.filter(action='policy_exception', created__gte=START)]
-    # today's own: a name nobody has is a person without a record, and the rule about the groups breaks on it; that refuses
-    ours = [e for e in errors if '/page-approved' not in e]
+    # today's own: a name nobody has is a person without a record, and the rule about the groups breaks on it; that refuses. One breaks on purpose.
+    ours = [e for e in errors if '/page-approved' not in e and 'made up' not in e]
     check(ours == [], f'no rule broke {[e[-900:] for e in ours]}')
 print('NATIVE_OK' if not failed else 'NATIVE_FAILED', len(passed), len(failed))

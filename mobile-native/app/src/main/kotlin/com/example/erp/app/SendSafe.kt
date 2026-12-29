@@ -61,6 +61,8 @@ object SendSafe {
     private const val WRAPPED = "wrapped"
     /** Set without the key: the server has replaced the token kept here, but the new one could not be written ([SendBox.keepNew]). */
     private const val REPLACED = "send-token-replaced"
+    /** Set without the key ([timesSaid]). */
+    private const val TIMES_SAID = "times-said"
     private val NAMES = setOf(ITEMS, CLOCK, TOKEN, ANSWERS, FENCE_PLAN, FENCE_EVENTS)
 
     /** The chip's part: Android's key store; a test plays it (the test phone has no key store). */
@@ -124,12 +126,14 @@ object SendSafe {
         val key = try {
             chip.unwrap(locked)
         } catch (e: KeyGone) {
+            SendSilence.answered(context)
             return null
         }
         if (key == null) {
             unanswered.incrementAndGet()
             return null
         }
+        SendSilence.answered(context)
         return try {
             use(key)
         } finally {
@@ -174,6 +178,28 @@ object SendSafe {
         return withKey(context) { key -> decode(sealed)?.let { Seal.open(key, name, it) } ?: ByteArray(0) }?.toString(Charsets.UTF_8)
     }
 
+    /** What one look at the key kept here gives. [LOST]: the key store says so, or what it locked is damaged; [ready] would never make another. */
+    internal enum class Look { NONE, OPENS, SILENT, LOST }
+
+    @Synchronized
+    internal fun look(context: Context): Look {
+        if (!prefs(context).contains(WRAPPED)) return Look.NONE
+        val before = silences
+        return if (withKey(context) { true } == true) Look.OPENS else if (silences != before) Look.SILENT else Look.LOST
+    }
+
+    /** [wipe] by the open app ([SendSilence]), only while the key store still does not answer: one step with the look. False: it answers, or did since. */
+    @Synchronized
+    internal fun wipeSilent(context: Context): Boolean = look(context) == Look.SILENT && SendSilence.begin(context).also { if (it) wipe(context, outboxStays = true) }
+
+    /** The person was told that the site times kept here are lost, and they are not gone yet: every wipe takes this note with them, in one write. */
+    internal fun timesSaid(context: Context): Boolean = prefs(context).contains(TIMES_SAID)
+
+    @SuppressLint("UseKtx") // the suggested form hides whether the write succeeded
+    @Synchronized
+    internal fun noteTimesSaid(context: Context, said: Boolean): Boolean =
+        prefs(context).edit().apply { if (said) putBoolean(TIMES_SAID, true) else remove(TIMES_SAID) }.commit()
+
     /** The token kept is one the server has replaced (read and written without the key; every wipe clears it). */
     internal fun replaced(context: Context): Boolean = prefs(context).contains(REPLACED)
 
@@ -202,6 +228,7 @@ object SendSafe {
         WaitCheck.cancel(context)
         val gone = chip.forget() // P323: false when the key, the file or the copies could not go
         val emptied = prefs(context).edit().clear().commit()
+        if (emptied) SendSilence.wiped(context)
         return dir(context).deleteRecursively() && emptied && gone
     }
 
@@ -268,7 +295,9 @@ object SendSafe {
 
     /**
      * One opening by [look] (null: no key found). Lost only as the lock's key is (P399): the store clearly says so ([lost])
-     * at two looks with [pause] between them, then [KeyGone]. Every other error is a passing fault: null.
+     * at two looks with [pause] between them, then [KeyGone]. Every other error is a passing fault: null. Below Android 12
+     * "not found" is one too: there the key store also answers that when its call failed (the owner, the MD, 29 Dec 2026),
+     * so only [SendSilence]'s three starts and a day end it.
      */
     internal fun opened(pause: () -> Unit = { SystemClock.sleep(LOOK_AGAIN_MS) }, look: () -> ByteArray?): ByteArray? {
         fun once(): Result<ByteArray> = try {
@@ -283,7 +312,8 @@ object SendSafe {
         }
         val error = got.exceptionOrNull() ?: return got.getOrNull()
         Log.e(TAG, "the send key did not open", error)
-        if (lost(error)) throw KeyGone()
+        val unsure = error is KeyGone && Build.VERSION.SDK_INT < Build.VERSION_CODES.S
+        if (lost(error) && !unsure) throw KeyGone()
         return null
     }
 
@@ -573,6 +603,8 @@ object SendBox {
         }
         SendSafe.keepOnlyItems(context, emptyList())
         // P288: site entries and exits are kept only while a token is held; without the plan the circles go at the next crossing.
+        // Times that go here are lost: a line that says so already stays ([SendSafe.timesSaid]).
+        if (SendSafe.timesSaid(context) && SendSafe.has(context, SendSafe.FENCE_EVENTS)) SendSafe.noteTimesSaid(context, false)
         SendSafe.remove(context, SendSafe.FENCE_EVENTS)
         SendSafe.remove(context, SendSafe.FENCE_PLAN)
         SendSafe.remove(context, SendSafe.TOKEN)

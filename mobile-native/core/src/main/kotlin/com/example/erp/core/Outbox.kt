@@ -193,6 +193,9 @@ object Outbox {
     /** P370: over the bottom of the open app while what is saved to send cannot be read (the background job may still send its own copies). */
     const val CANNOT_READ = "Some saved work cannot be read. Do not sign out. Tell your admin."
 
+    /** Site entry and exit times went unsent with a phone's store that could not be opened any more (the MD, 29 Dec 2026; on the owner's review list). */
+    const val TIMES_LOST = "Some site times were lost. Tell your supervisor."
+
     /** P370: the sign-out question's sentence about the same. */
     const val CANNOT_READ_ERASED = "This phone cannot read what it saved to send later. Some of it may not have been sent. Signing out erases it."
 

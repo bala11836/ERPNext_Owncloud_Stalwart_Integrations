@@ -19,6 +19,7 @@ Every sentence a person sees for [site entry and exit times](fence-times.md), as
 | | What is never noted: your route, where you go outside the site, or anything outside your shift. | | |
 | | Your approver sees the times only for a day you claim. They are kept for {keep days} days, then deleted. | | |
 | | For this, Android needs location "Allow all the time" for this app. Without it nothing is noted, and you can still check in as before. | | |
+| At the bottom of the open app: times that waited to be sent are gone, because the phone's key store lost its key or never answered, or the list was damaged (`core/Outbox.kt`; agreed: the MD, 29 December 2026; on the owner's review list) | Some site times were lost. Tell your supervisor. | | OK |
 
 The row is drawn only for a person it applies to (the switch on, own check-in sites with a circle and a shift).
 

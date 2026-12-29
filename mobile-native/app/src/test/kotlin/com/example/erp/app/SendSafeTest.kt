@@ -27,6 +27,8 @@ internal class PlayedChip(private val makes: Boolean = true, private val says: S
     var made = false
     /** The key store clearly says that the key is lost. */
     var gone = false
+    /** The key store says "no such key" at every look; what that means is the app's own rule ([SendSafe.opened]). */
+    var missing = false
     var forgot = 0
     var strongBoxAsked: Boolean? = null
 
@@ -34,6 +36,7 @@ internal class PlayedChip(private val makes: Boolean = true, private val says: S
         strongBoxAsked = strongBox
         made = makes
         gone = false
+        missing = false
         return says.takeIf { makes }
     }
 
@@ -41,7 +44,7 @@ internal class PlayedChip(private val makes: Boolean = true, private val says: S
     /** Called at every opening (a test locks the app there, to make the outbox's next write fail). */
     var onUnwrap: () -> Unit = {}
 
-    override fun unwrap(locked: ByteArray): ByteArray? = onUnwrap().let { if (gone) throw SendSafe.KeyGone() else if (made) locked.map { (it.toInt() xor 0x5a).toByte() }.toByteArray() else null }
+    override fun unwrap(locked: ByteArray): ByteArray? = onUnwrap().let { if (gone) throw SendSafe.KeyGone() else if (missing) SendSafe.opened(pause = {}) { null } else if (made) locked.map { (it.toInt() xor 0x5a).toByte() }.toByteArray() else null }
     /** P323: false plays a chip that does not let the key go. */
     var lets = true
 
@@ -49,6 +52,18 @@ internal class PlayedChip(private val makes: Boolean = true, private val says: S
         if (lets) made = false
         forgot++
         return lets
+    }
+}
+
+/** [act] on a phone that says it has Android's [sdk]. */
+internal fun onAndroid(sdk: Int, act: () -> Unit) {
+    val before = android.os.Build.VERSION.SDK_INT
+    fun says(level: Int) = org.robolectric.util.ReflectionHelpers.setStaticField(android.os.Build.VERSION::class.java, "SDK_INT", level)
+    says(sdk)
+    try {
+        act()
+    } finally {
+        says(before)
     }
 }
 
@@ -335,6 +350,25 @@ class SendSafeTest {
         assertNull(SendSafe.read(app, SendSafe.TOKEN))
         assertEquals(before + 1, SendSafe.silences)
         chip.made = true
+    }
+
+    /** Below Android 12 "no such key" at both looks is no answer; what is clearly lost stays lost there too. */
+    @Test
+    fun noSuchKeyMeansLostOnlyFromAndroid12() {
+        val none = { null as ByteArray? }
+        val destroyed: () -> ByteArray? = { throw java.security.UnrecoverableKeyException("destroyed") }
+        fun looked(vararg looks: () -> ByteArray?): Result<ByteArray?> {
+            var n = 0
+            return runCatching { SendSafe.opened(pause = {}) { looks[n++]() } }
+        }
+        for (sdk in listOf(28, 29, 30)) onAndroid(sdk) {
+            assertEquals("Android $sdk", Result.success(null), looked(none, none))
+            assertEquals("Android $sdk", Result.success(null), looked(destroyed, none))
+            assertTrue("Android $sdk", looked(none, destroyed).exceptionOrNull() is SendSafe.KeyGone)
+            val key = byteArrayOf(1)
+            assertEquals("Android $sdk", key, looked(none, { key }).getOrThrow())
+        }
+        for (sdk in listOf(31, 35)) onAndroid(sdk) { assertTrue("Android $sdk", looked(none, none).exceptionOrNull() is SendSafe.KeyGone) }
     }
 
     @Test

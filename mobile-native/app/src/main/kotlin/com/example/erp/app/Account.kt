@@ -1610,7 +1610,8 @@ class Account(
      *     goes, and its entries beside the display settings: the release asked for, its size, the day of "Later", "updated",
      *     and the release this phone refused.
      * Not wiped: the two Outdoor switches and the text size of Display, and whether the battery question and card were
-     * answered (P334, [BatteryAsk]), and the page about alerts (P382, [AlertAsk]), which are the phone's and say nothing about a person.
+     * answered (P334, [BatteryAsk]), the page about alerts (P382, [AlertAsk]), and the count of starts at which the key store
+     * did not answer ([SendSilence]), which are the phone's and say nothing about a person.
      * Whichever piece adds another kept list adds it here.
      * P323: false when a step failed or the note could not be written; the note then stays, the wipe runs again at the
      * next start, and until then no pair is handed out ([tokens]).

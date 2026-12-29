@@ -468,6 +468,18 @@ class OutboxStore private constructor(private val app: Context) {
         return done && still
     }
 
+    /** One line until its OK. A line still unread from an earlier loss says it already, and [timesNotLost] never takes that one. False: not said. */
+    private fun sayTimesLost(): Boolean {
+        val said = opened()?.told ?: return false
+        if (said.any { it.id == TIMES_LOST }) return true
+        return SendSafe.noteTimesSaid(app, true) && change { now -> now.copy(told = now.told + Told(TIMES_LOST, Outbox.TIMES_LOST, ok = false)) }
+    }
+
+    /** The site times are still there: the line [sayTimesLost] added goes. Not written now: the note stays and the next run does it. */
+    private fun timesNotLost() {
+        if (SendSafe.timesSaid(app) && change { now -> now.copy(told = now.told.filterNot { it.id == TIMES_LOST }) }) SendSafe.noteTimesSaid(app, false)
+    }
+
     /**
      * BG-1 (U1): what the job learnt while the app was locked or closed becomes what the person is told, once; an item
      * the job sent without an answer is asked about (`request_status`) before it is sent again (I4). The IDs the job
@@ -475,18 +487,27 @@ class OutboxStore private constructor(private val app: Context) {
      * could not be written. A send list that cannot be read (MD: never a stuck phone): every kept item is marked tried
      * ("cannot know" is never "not tried"), so each asks `request_status` first, and the run goes on. Only a list that is
      * damaged or whose key is lost wipes the second safe (its key and the job; the next unlocked start asks for a new
-     * token); while the key store does not answer ([SendSafe.silences]) that safe stays as it is.
+     * token); while the key store does not answer ([SendSafe.silences]) that safe stays as it is, but not for ever: [SendSilence].
      */
     private fun adoptAnswers(): Set<String>? {
         // Only while what is kept here can be read: a locked or damaged outbox decides nothing about the copies.
         val here = opened()?.items ?: return null
+        val look = SendSafe.look(app)
+        if (look == SendSafe.Look.OPENS) timesNotLost() // stopped between the line and the emptying, and it answers again
+        // A key store that never answers: that safe is emptied once ([SendSilence]). A lost key: always, also when no list
+        // is kept, for no new key is made beside it.
+        val dead = look == SendSafe.Look.SILENT && SendSilence.due(app, phoneClock(), trustedNowMs())
         val silences = SendSafe.silences
-        val tried = SendBox.tried(app) ?: run {
+        val tried = (if (dead || look == SendSafe.Look.LOST) null else SendBox.tried(app)) ?: run {
             val silent = SendSafe.silences != silences
             Log.e(TAG, "the send list could not be read; every waiting item is asked about first")
             // Every mark saved first: a mark not saved leaves the unreadable list, so the next run takes this path again.
             for (item in here) if (!markTried(item)) return null
-            if (!silent) SendSafe.wipe(app, outboxStays = true)
+            if (dead || !silent) {
+                // Site times that wait are kept nowhere else: said before they go, and nothing goes that could not be said.
+                if (SendSafe.has(app, SendSafe.FENCE_EVENTS) && !sayTimesLost()) return null
+                if (!dead) SendSafe.wipe(app, outboxStays = true) else if (!SendSafe.wipeSilent(app)) timesNotLost() // it answers after all: nothing went
+            }
             return here.map { it.id }.toSet()
         }
         for ((id, _) in SendBox.ids(app).orEmpty()) {
@@ -763,6 +784,9 @@ class OutboxStore private constructor(private val app: Context) {
 
         /** The ID of the line [tellErased] keeps. */
         private const val ERASED = "erased"
+
+        /** The line about site times that went with a second safe that cannot be opened any more, one until its OK. */
+        private const val TIMES_LOST = "site-times-lost"
 
         /** `act`'s proof photo (a data URL), kept here only as its file's name ([ProofPhotos]). */
         private const val PHOTO = "photo"

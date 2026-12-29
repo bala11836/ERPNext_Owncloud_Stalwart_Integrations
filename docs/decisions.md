@@ -28,6 +28,17 @@ discussion that led to a decision is not repeated here.
   at two looks 300 ms apart: not found, destroyed, damaged for good, or it did not lock what is kept. Any other error is a passing
   fault. As before, the open app then empties that store when its list of copies does not open, with the site plan and the site
   entries that wait in it, and the next start asks for a new token; the outbox keeps its items.
+- **A key store that never answers** (28 and 29 December 2026, after P410): when that store gets no answer at three unlocked starts
+  in a row, the first at least a day ago, the open app empties it once, after noting every kept item as sent before. Any answer
+  and any wipe set the count back; after such an emptying none follows until the key store has answered. The day is proven by the time since
+  boot or by the server's time, never by the phone's own date alone. Agreed: the owner, 28 December 2026; the MD, 29 December 2026.
+- **On Android 9 to 11 "no such key" counts as no answer,** also at both looks: there the key store answers the same when its
+  own call failed. So a send key that is not found empties the store only after the three starts and a day; the background job, which looks
+  at the lock's key first, then sends nothing and empties nothing either. From Android 12 on it means lost, as before. Agreed: the owner
+  and the MD, 29 December 2026.
+- **A lost key** empties that store also when no list of copies is kept in it: no new key was ever made beside the lost one.
+- **Site entries that go with that store**, for this reason or because the key is lost or the list damaged, are said to the person in one line: "Some site times were lost. Tell your supervisor.".
+  When the app stops between the line and the emptying and the key store then answers, the line is taken back.
 - **A new send-only token that could not be written** because the key store does not answer: the server has ended the one kept, so it is
   marked and not used any more, and its refusal takes nothing away. What waits stays, and the next start asks for a token again.
   On a full phone the mark may not be written either. It then holds only until the app's process ends; after that the old token is
@@ -35,12 +46,12 @@ discussion that led to a decision is not repeated here.
 - **Site entries that wait can still be lost** when the server has ended the token kept and the app does not know it: the answer with
   the new one is lost on the way, the app stops between that answer and the mark, or a background pass is refused while that
   answer is on its way. The refusal then takes them, as before this change. The outbox keeps its items.
-- **Known limits:** a key that is broken for good, but that Android reports as any other fault (a corrupted key before Android 13, or
-  one that shows it only at its use), counts as not answering, however long. The background sending, its check of what waits
-  and the site times then stay off and nobody is told; the open app still sends its items. Before this change the open app
-  emptied that store when its list of copies did not open, which healed this too. Proposed by the developer's agent, not decided:
-  when the store gave no answer at three unlocked starts in a row, the first at least a day ago, the open app empties it once as
-  before. Only site entries that still wait there would be lost.
+- **Known limits:** a new key that also never answers is not emptied a second time. The background sending, its check of what waits
+  and the site times then stay off and nobody is told, until the key store answers, or after a sign-out a new key does; the open app
+  still sends its items. On Android 9 to 11 a key that is really lost is noticed only after the three starts and a day; until then the background sending and the site times are paused. A key store call that never comes back is not counted. A change of the phone's time zone between two start
+  answers moves the server's time as the phone knows it by the difference, so the day can be some hours shorter or longer. A site
+  time the server had just taken when the key store fell silent is named as lost too. The line can show for a
+  moment before it is taken back. On a full phone an answer may not be written down; after the app's end the older count then goes on.
 - **Also:** not tried on a real phone. A crossing of a site's edge while the key store does not answer is not noted. After a
   restart of the phone in that state the site circles are registered again at the next start answer.
 - **Why:** one rule for every call: an answer counts for the call it belongs to; and what has the shortest time to be sent does not wait for the rest.

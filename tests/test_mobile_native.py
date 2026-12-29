@@ -1028,7 +1028,8 @@ class MobileNativeTests(unittest.TestCase):
         # Only the lock's own state and the display settings are stored unsealed.
         kotlin = {p.name: p.read_text(encoding='utf-8') for p in KOTLIN.glob('*.kt')}
         writers = sorted(name for name, text in kotlin.items() if 'getSharedPreferences(' in text)
-        self.assertEqual(writers, ['Account.kt', 'AlertCenter.kt', 'AppKey.kt', 'DecisionReminder.kt', 'MainActivity.kt', 'PhoneLock.kt', 'PrivateLink.kt', 'RingActivity.kt', 'Safe.kt', 'SendSafe.kt', 'SignUp.kt'])  # SendSafe: the wrapped key and sealed values only (BG-1); PrivateLink: one yes/no, the hold rule (b108); DecisionReminder: window end times only (b137); RingActivity (b132): reads the display settings' Outdoor switch only, writes nothing
+        self.assertEqual(writers, ['Account.kt', 'AlertCenter.kt', 'AppKey.kt', 'DecisionReminder.kt', 'MainActivity.kt', 'PhoneLock.kt', 'PrivateLink.kt', 'RingActivity.kt', 'Safe.kt', 'SendSafe.kt', 'SendSilence.kt', 'SignUp.kt'])  # SendSafe: the wrapped key and sealed values only (BG-1); SendSilence: how often the key store gave no answer, since when, and how far an emptying got; PrivateLink: one yes/no, the hold rule (b108); DecisionReminder: window end times only (b137); RingActivity (b132): reads the display settings' Outdoor switch only, writes nothing
+        self.assertEqual(sorted(set(re.findall(r'put(\w+)\(', kotlin['SendSilence.kt']))), ['Int', 'Long'], 'numbers only, never a text')
         self.assertEqual(kotlin['RingActivity.kt'].count('getSharedPreferences('), 1)
         self.assertIn('getSharedPreferences("display", MODE_PRIVATE).getBoolean("outdoor-forced", false)', kotlin['RingActivity.kt'])
         self.assertNotIn('.edit', kotlin['RingActivity.kt'])
@@ -3181,10 +3182,11 @@ class MobileNativeTests(unittest.TestCase):
         # P319: `outboxStays` keeps only the reminder of the decisions the outbox keeps; the safe goes just the same.
         self.assertIn('SendSafe.wipe(app, outboxStays = true)', account[account.index('private fun ended('):account.index('private fun mark(')])
         main = ''.join(f.read_text(encoding='utf-8') for f in NATIVE.glob('*/src/main/**/*.kt'))
-        self.assertEqual(main.count('outboxStays = true'), 2)
+        # The third: a key store that never answers (`wipeSilent`); the outbox keeps its items.
+        self.assertEqual(main.count('outboxStays = true'), 3)
         safe = (KOTLIN / 'SendSafe.kt').read_text(encoding='utf-8')
         self.assertIn('if (!outboxStays) DecisionReminder.cancel(context)', safe)
-        self.assertEqual(re.sub(r'(?s)/\*\*.*?\*/', '', safe).count('outboxStays'), 2)
+        self.assertEqual(re.sub(r'(?s)/\*\*.*?\*/', '', safe).count('outboxStays'), 3)
         rules = (NATIVE / 'core/src/main/kotlin/com/example/erp/core/BackgroundSend.kt').read_text(encoding='utf-8')
         self.assertIn('private val OWN_STEPS = setOf("start", "wait", "done")', rules)
         # The open app asks for the token only on its own sign-in, and ends it at sign-out with its header alone.

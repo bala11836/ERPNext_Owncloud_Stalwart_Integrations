@@ -1134,6 +1134,21 @@ class SendJobTest {
         assertEquals(1, SendBox.items(app)!!.items.size)
     }
 
+    /** Below Android 12 a lock key that is "not found" is no answer to the job; one the chip destroyed, or nothing locked by it, still ends it. */
+    @Test
+    fun aLockKeyNotFoundIsNoAnswerBelowAndroid12() {
+        val wrapped = ByteArray(PhoneLock.IV_BYTES + 48) { 1 }
+        val key = javax.crypto.spec.SecretKeySpec(ByteArray(32), "AES")
+        for (sdk in listOf(28, 30, 31, 35)) onAndroid(sdk) {
+            assertEquals("Android $sdk", if (sdk < 31) null else false, SendJob.looked(wrapped, null) { _, _ -> })
+            assertEquals("Android $sdk", false, SendJob.looked(null, null) { _, _ -> })
+            assertEquals("Android $sdk", false, SendJob.looked(ByteArray(PhoneLock.IV_BYTES), key) { _, _ -> })
+            assertEquals("Android $sdk", true, SendJob.looked(wrapped, key) { _, _ -> })
+            val destroyed = runCatching { SendJob.looked(wrapped, key) { _, _ -> throw android.security.keystore.KeyPermanentlyInvalidatedException() } }
+            assertTrue("Android $sdk", destroyed.exceptionOrNull() is android.security.keystore.KeyPermanentlyInvalidatedException)
+        }
+    }
+
     /** P323 (Opus re-review of a508a5c75, 2): nothing is sent for a person whose wipe is not finished. */
     @Test
     fun p323_nothingIsSentWhileAWipeIsUnfinished() {

@@ -254,6 +254,10 @@ colleague signs the app and we exchange the keys after the development", 1 Decem
   sign-in and the kept work the call began with. "Not signed in" (a 401 or a redirect) holds only the document it is about
   until the outbox's next run (the developer's proposal with P410); after a second one in the same run only the person's own check-ins and check-outs and saves
   made online are still tried, each document once.
+- **A key store that never answers does not block the phone for ever** (29 December 2026): after three unlocked starts without an answer,
+  over at least a day, the open app empties the background sending's own store once, and not again until the key store has answered. The outbox keeps its items. Site entry and exit times
+  that waited there are lost, and the person reads: "Some site times were lost. Tell your supervisor."
+  On Android 9 to 11 "no such key" counts as no answer too, so a key that is really lost there is replaced only at the third such start, a day or more later.
 - **The sign-out names the unsent work it erases, and damaged work is said or asked about** (owner, 23 December 2026;
   P370): the question before the sign-out names what waits: the outbox, how many chat messages, a kept site
   walk, signed fences drawn on the map, a leave request kept as a draft, site entry and exit times, number-check

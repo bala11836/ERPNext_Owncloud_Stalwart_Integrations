@@ -2514,6 +2514,287 @@ class OutboxStoreTest {
         }
     }
 
+    /** One unlocked start of the app in a new process, with one run of the outbox; [clock]: the phone's clocks then. */
+    private fun unlockedStart(clock: com.example.erp.core.ClockMark, server: Boolean = false, runs: Int = 1, ahead: Long = 0) {
+        SendSilence.seen = false
+        val box = newProcess().also { it.phoneClock = { clock } }
+        if (server) box.keepClock(ahead)
+        repeat(runs) { flush(box, Server()) }
+    }
+
+    private fun withSilentSafe(times: Boolean = true, act: (PlayedChip) -> Unit) {
+        val before = SendSafe.chip
+        val chip = PlayedChip()
+        SendSafe.chip = chip
+        app.getSharedPreferences("send-silence", Context.MODE_PRIVATE).edit().clear().commit()
+        try {
+            assertTrue(SendSafe.ready(app))
+            if (times) assertTrue(SendSafe.put(app, SendSafe.FENCE_EVENTS, """[{"id":"e-1"}]"""))
+            assertTrue(SendSafe.put(app, SendSafe.CLOCK, "{}"))
+            chip.made = false
+            act(chip)
+        } finally {
+            SendSafe.wipe(app)
+            app.getSharedPreferences("send-silence", Context.MODE_PRIVATE).edit().clear().commit()
+            SendSafe.chip = before
+        }
+    }
+
+    private fun at(day: Double, boot: Int = 3) = (day * Outbox.ONE_DAY_MS).toLong().let { com.example.erp.core.ClockMark(T0 + it, 50_000 + it, boot) }
+    private val held get() = SendSafe.has(app, SendSafe.CLOCK)
+    private val lostLines get() = store().told.filter { it.sentence == "Some site times were lost. Tell your supervisor." }
+
+    /** The key store never answers: three unlocked starts in a row, the first at least a day ago; then once, with the line, every item asked about first. */
+    @Test
+    fun silence_emptiesTheSecondSafeOnceAfterThreeStartsAndADay() = withSilentSafe { chip ->
+        unlockedStart(at(0.0), runs = 5)
+        assertTrue(store().keep(checkIn()))
+        assertTrue("many runs of one start are one", held && lostLines.isEmpty())
+        unlockedStart(at(1.5))
+        assertTrue("two starts, over a day", held && lostLines.isEmpty())
+        unlockedStart(at(1.6))
+        assertFalse(held)
+        assertEquals("said once", 1, lostLines.size)
+        assertTrue("asked about before it is sent again", store().waiting.single().tried)
+        // A new key that falls silent as well: never emptied again, until the key store has answered.
+        store().dismiss(lostLines.single().id)
+        assertTrue(SendSafe.ready(app))
+        app.getSharedPreferences(SendSafe.FILE, Context.MODE_PRIVATE).edit().putString(SendSafe.CLOCK, "x").putString(SendSafe.FENCE_EVENTS, "x").commit()
+        chip.made = false
+        for (day in 3..12) unlockedStart(at(day.toDouble()))
+        assertTrue("a dead chip is not emptied again and again", held && lostLines.isEmpty())
+        chip.made = true
+        unlockedStart(at(13.0))
+        chip.made = false
+        for (day in 14..15) unlockedStart(at(day.toDouble()))
+        assertTrue("two starts after an answer", held)
+        unlockedStart(at(16.0))
+        assertFalse("a new silence after an answer", held)
+    }
+
+    @Test
+    fun silence_threeStartsWithinADayEmptyNothing() = withSilentSafe {
+        for (i in 0..9) unlockedStart(at(i / 10.0))
+        assertTrue(held && lostLines.isEmpty())
+    }
+
+    @Test
+    fun silence_anAnswerInBetweenCountsFromTheStart() = withSilentSafe { chip ->
+        unlockedStart(at(0.0)); unlockedStart(at(1.5))
+        chip.made = true
+        assertEquals("the job read it", "{}", SendSafe.get(app, SendSafe.CLOCK))
+        chip.made = false
+        unlockedStart(at(2.0)); unlockedStart(at(4.0))
+        assertTrue(held)
+    }
+
+    /** After a restart of the phone its own date proves nothing: only the server's time does. */
+    @Test
+    fun silence_theDayNeverRestsOnTheWallClockAlone() = withSilentSafe {
+        for (boot in 3..8) unlockedStart(at(boot * 2.0, boot))
+        assertTrue("six restarts over ten days by the phone's date, never a server's time", held)
+        unlockedStart(at(20.0, 9), server = true)
+        assertTrue("the day runs from the first time the server gave", held)
+        unlockedStart(at(20.5, 10), server = true)
+        assertTrue(held)
+        unlockedStart(at(21.1, 11), server = true)
+        assertFalse(held)
+    }
+
+    @Test
+    fun silence_noLineWhereNoSiteTimeWaited() = withSilentSafe(times = false) {
+        for (day in 0..2) unlockedStart(at(day.toDouble()))
+        assertFalse(held)
+        assertTrue(lostLines.isEmpty())
+    }
+
+    /** Locked just then, the line cannot be kept: nothing goes; the next start says it and empties. */
+    @Test
+    fun silence_nothingGoesThatCouldNotBeSaid() = withSilentSafe { chip ->
+        for (day in 0..1) unlockedStart(at(day.toDouble()))
+        chip.onUnwrap = { Session.lock() }
+        unlockedStart(at(2.0))
+        chip.onUnwrap = {}
+        Session.open(ByteArray(32) { 7 })
+        assertTrue(held && lostLines.isEmpty())
+        unlockedStart(at(2.1))
+        assertFalse(held)
+        assertEquals(1, lostLines.size)
+    }
+
+    /** It answers again at the last look: nothing goes and nothing is said. */
+    @Test
+    fun silence_anAnswerAtTheLastLookKeepsEverything() = withSilentSafe { chip ->
+        for (day in 0..1) unlockedStart(at(day.toDouble()))
+        var looks = 0
+        chip.onUnwrap = { if (++looks == 2) chip.made = true }
+        unlockedStart(at(2.0))
+        assertTrue(held && lostLines.isEmpty())
+        assertEquals("""[{"id":"e-1"}]""", SendSafe.get(app, SendSafe.FENCE_EVENTS))
+    }
+
+    /** Stopped between the note and the emptying: the next start finishes it. */
+    @Test
+    fun silence_aStopHalfWayIsFinishedAtTheNextStart() = withSilentSafe {
+        app.getSharedPreferences("send-silence", Context.MODE_PRIVATE).edit().putInt("step", 1).commit()
+        unlockedStart(at(0.0))
+        assertFalse(held)
+        assertEquals(1, lostLines.size)
+    }
+
+    /** Android keeps a count it could not write in its memory: more runs of the same start on a full phone are still one start. */
+    @Test
+    fun silence_aFullPhoneNeverCountsOneStartTwice() = withSilentSafe {
+        unlockedStart(at(0.0))
+        val file = java.io.File(app.dataDir, "shared_prefs/send-silence.xml")
+        val backup = java.io.File(file.path + ".bak")
+        file.delete()
+        java.io.File(file, "left").mkdirs()
+        backup.mkdirs()
+        SendSilence.seen = false
+        val box = newProcess().also { it.phoneClock = { at(1.5) } }
+        try {
+            assertFalse("the write really fails", app.getSharedPreferences("send-silence", Context.MODE_PRIVATE).edit().putInt("full", 1).commit())
+            repeat(3) { flush(box, Server()) }
+        } finally {
+            backup.delete()
+            file.deleteRecursively()
+        }
+        flush(box, Server())
+        assertTrue("the second start", held && lostLines.isEmpty())
+        unlockedStart(at(1.6))
+        assertFalse("the third", held)
+    }
+
+    /** The key store answered between the decision and the emptying, and is silent again: nothing goes. */
+    @Test
+    fun silence_anAnswerAfterTheDecisionStopsIt() = withSilentSafe { chip ->
+        for (day in 0..1) unlockedStart(at(day.toDouble()))
+        var looks = 0
+        chip.onUnwrap = { if (++looks == 2) SendSilence.answered(app) }
+        unlockedStart(at(2.0))
+        assertTrue("both looks were made", looks >= 2)
+        assertTrue(held && lostLines.isEmpty())
+    }
+
+    /** Stopped after the line was kept and before the emptying; then the key store answers: the times are there, so the line goes. */
+    @Test
+    fun silence_theLineGoesWhenTheTimesAreStillThere() = withSilentSafe { chip ->
+        for (day in 0..1) unlockedStart(at(day.toDouble()))
+        var looks = 0
+        chip.onUnwrap = { if (++looks == 2) error("the app is stopped here") }
+        try {
+            unlockedStart(at(2.0))
+        } catch (_: IllegalStateException) {
+        }
+        chip.onUnwrap = {}
+        assertTrue("said, not emptied yet", held && lostLines.size == 1)
+        chip.made = true
+        unlockedStart(at(2.1))
+        assertTrue(held && lostLines.isEmpty())
+    }
+
+    /** Android 11: "no such key" waits as a silent key store does; a key that is really lost is replaced after three starts and a day. */
+    @Test
+    fun silence_noSuchKeyOnAndroid11WaitsThreeStartsAndADay() = onAndroid(30) {
+        withSilentSafe { chip ->
+            chip.missing = true
+            unlockedStart(at(0.0))
+            unlockedStart(at(0.6))
+            unlockedStart(at(0.9))
+            assertTrue("three starts, not a day", held && lostLines.isEmpty())
+            unlockedStart(at(1.1))
+            assertFalse(held)
+            assertEquals(1, lostLines.size)
+            assertTrue("a new key", SendSafe.ready(app))
+        }
+    }
+
+    /** The key is there again at the second start: nothing went, nothing is said, and the count begins anew. */
+    @Test
+    fun silence_aKeyThatComesBackOnAndroid11LeavesEverything() = onAndroid(30) {
+        withSilentSafe { chip ->
+            assertTrue(store().keep(checkIn()))
+            chip.missing = true
+            unlockedStart(at(0.0))
+            chip.missing = false
+            chip.made = true
+            unlockedStart(at(1.5))
+            assertTrue(held && lostLines.isEmpty())
+            assertEquals("""[{"id":"e-1"}]""", SendSafe.get(app, SendSafe.FENCE_EVENTS))
+            chip.missing = true
+            for (day in 2..3) unlockedStart(at(day.toDouble()))
+            assertTrue("two starts after an answer", held && lostLines.isEmpty())
+        }
+    }
+
+    /** Android 12: "no such key" at both looks is lost, at the first start. */
+    @Test
+    fun silence_noSuchKeyOnAndroid12IsLostAtOnce() = onAndroid(31) {
+        withSilentSafe { chip ->
+            chip.missing = true
+            unlockedStart(at(0.0))
+            assertFalse(held)
+            assertEquals(1, lostLines.size)
+        }
+    }
+
+    /** The same stop, but the token is refused before the next run: the times go with it, so the line has become true and stays. */
+    @Test
+    fun silence_theLineStaysWhenTheTokensEndTakesTheTimes() = withSilentSafe { chip ->
+        for (day in 0..1) unlockedStart(at(day.toDouble()))
+        var looks = 0
+        chip.onUnwrap = { if (++looks == 2) error("the app is stopped here") }
+        try {
+            unlockedStart(at(2.0))
+        } catch (_: IllegalStateException) {
+        }
+        chip.onUnwrap = {}
+        assertEquals(1, lostLines.size)
+        chip.made = true
+        SendBox.forgetToken(app)
+        unlockedStart(at(2.1))
+        assertFalse(SendSafe.has(app, SendSafe.FENCE_EVENTS))
+        assertEquals(1, lostLines.size)
+    }
+
+    /** A line still unread from a real loss stays when a later emptying does not happen. */
+    @Test
+    fun silence_anEarlierTrueLineIsNeverTakenBack() = withSilentSafe { chip ->
+        for (day in 0..2) unlockedStart(at(day.toDouble()))
+        assertEquals(1, lostLines.size)
+        assertTrue(SendSafe.ready(app))
+        assertTrue(SendSafe.put(app, SendSafe.FENCE_EVENTS, "[]"))
+        assertTrue(SendSafe.put(app, SendSafe.CLOCK, "{}"))
+        chip.made = false
+        for (day in 3..4) unlockedStart(at(day.toDouble()))
+        var looks = 0
+        chip.onUnwrap = { if (++looks == 2) chip.made = true }
+        unlockedStart(at(5.0))
+        assertTrue(held)
+        assertEquals(1, lostLines.size)
+    }
+
+    /** The server's clock was far ahead at the first start: the day runs from its corrected time. */
+    @Test
+    fun silence_aServerTimeFarAheadIsCorrected() = withSilentSafe {
+        unlockedStart(at(0.0, 3), server = true, ahead = 30 * 86_400L)
+        unlockedStart(at(1.0, 4), server = true)
+        assertTrue(held)
+        unlockedStart(at(2.1, 5), server = true)
+        assertFalse(held)
+    }
+
+    /** The older way (the key is lost, or the list damaged) says it too. */
+    @Test
+    fun silence_aLostKeySaysTheSame() = withSilentSafe { chip ->
+        assertFalse("no list of copies was ever kept", SendSafe.has(app, SendSafe.ITEMS))
+        chip.gone = true
+        unlockedStart(at(0.0))
+        assertFalse(held)
+        assertEquals(1, lostLines.size)
+    }
+
     /** P370 row 6. */
     @Test
     fun p370_row6_aLineShowsWhileKeptWorkCannotBeRead() {

@@ -39,6 +39,7 @@ import java.util.concurrent.CopyOnWriteArrayList
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
+import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -63,6 +64,10 @@ class CockpitCardsTest {
 
     @get:Rule
     val compose = createComposeRule()
+
+    /** The network state another test left behind changes the words of a failed reading. */
+    @Before
+    fun fresh() = Recover.reset()
 
     private val calls = CopyOnWriteArrayList<Pair<String, Map<String, String?>>>()
     private val figures = ConcurrentHashMap<String, Reply>()
@@ -267,7 +272,9 @@ class CockpitCardsTest {
         rowsReply = Reply.Answer(500)
         val card = NumberCard("Paid", "Paid", null, false, "Count", Cockpit.GET_RESULT, emptyMap(), "Payment Entry", emptyList<Any?>())
         compose.setContent { ErpTheme(Palettes.LIGHT) { CardListScreen(server, card, null, { _, done -> done(true, null) }, onBack = {}) } }
-        shown(Why.SERVER_FAILED.sentence)
+        shown("Didn't work.")
+        // P412: the short text stands alone.
+        absent(Why.SERVER_FAILED.sentence)
         absent("Nothing in this list now.")
     }
 

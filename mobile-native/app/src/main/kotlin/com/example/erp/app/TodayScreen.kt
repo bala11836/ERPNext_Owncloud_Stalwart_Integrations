@@ -29,7 +29,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
-import com.example.erp.core.Recovery
 import com.example.erp.core.Source
 import com.example.erp.core.TaskBook
 import com.example.erp.core.TaskRow
@@ -166,7 +165,7 @@ fun TodayScreen(
                 for (warning in Today.warnings(facts)) Notice(StatusKind.WARN, warning)
                 // An Inbox list that is not known is said once, by the vault card, which has "Try again" itself.
                 Today.failedLine(facts, said = if (hero != null && !hero.open) setOf(Source.APPROVALS) else emptySet())?.let {
-                    if (retry) ActionMessage(StatusKind.BAD, it, "Try again", onRefresh) else Notice(StatusKind.BAD, "$it ${Recovery.BY_ITSELF}")
+                    if (retry) ActionMessage(StatusKind.BAD, it, "Try again", onRefresh) else Notice(StatusKind.BAD, "$it ${byItselfNow()}")
                 }
 
                 // "Nothing is waiting" also counts the vault's cards and the tasks: never over something that waits.

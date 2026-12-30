@@ -186,7 +186,8 @@ private sealed interface ZonePage {
 @Composable
 fun ZonesScreen(server: ServerZones, place: PlaceReader, sign: (String, (Boolean, String?) -> Unit) -> Unit, onLeave: () -> Unit, walk: ServerWalk? = null, open: String? = null) {
     var version by remember { mutableIntStateOf(0) }
-    val read = rememberListed(version) { server.sites() }
+    // Without a connection the sites are read again by themselves once it is back.
+    val read = rememberListed(version, byItself = true) { server.sites() }
     var chosen by remember { mutableStateOf<TeamSite?>(null) }
     var asked by remember(open) { mutableStateOf(open) }
     val sites = read?.value
@@ -199,12 +200,10 @@ fun ZonesScreen(server: ServerZones, place: PlaceReader, sign: (String, (Boolean
         SiteZonesPage(server, only, place, sign, walk, onBack = onLeave)
         return
     }
-    // Only here, with no site open: without a connection the sites are read again by themselves once it is back.
-    AutoRecover(read?.offline == true) { version++ }
     AdminPage(onLeave, "Site zones", test = TestPage.SITE_ZONES) {
         when {
             read == null -> Status(StatusKind.WAIT, "Reading your sites.")
-            sites == null -> ActionMessage(if (read.offline) StatusKind.NONE else StatusKind.BAD, read.problem ?: "", "Try again", onAct = { version++ })
+            sites == null -> ListedProblem(read) { version++ }
             sites.isEmpty() -> Notice(StatusKind.INFO, "You look after the zones of no site.")
             else -> {
                 Text("Zones are the places of a site where a check-in counts as at the site.", style = MaterialTheme.typography.bodyMedium, color = Look.Muted)
@@ -218,11 +217,13 @@ fun ZonesScreen(server: ServerZones, place: PlaceReader, sign: (String, (Boolean
 private fun SiteZonesPage(server: ServerZones, site: TeamSite, place: PlaceReader, sign: (String, (Boolean, String?) -> Unit) -> Unit, walk: ServerWalk?, onBack: () -> Unit) {
     val scope = rememberCoroutineScope()
     var version by remember { mutableIntStateOf(0) }
-    val read = rememberListed(version) { server.zones(site.name) }
-    var inviteAsk by remember { mutableIntStateOf(0) } // the invitations alone, read again by themselves
-    val invitations = if (server.admin) rememberListed(version + inviteAsk) { server.invitations(site.name) } else null
     var page by remember { mutableStateOf<ZonePage?>(null) }
     val sending = remember { ZoneSending(server, sign, scope) }
+    // Each list is read again by itself once the connection is back, what is drawn and the last answer in words stay; never
+    // while a form, a walk or a drawing is open, or something is signed or sent.
+    val quiet = page == null && !sending.busy
+    val read = rememberListed(version, byItself = quiet) { server.zones(site.name) }
+    val invitations = if (server.admin) rememberListed(version, byItself = quiet) { server.invitations(site.name) } else null
     val again: () -> Unit = { page = null; sending.answer = null; version++ }
     val zones = read?.value
     val zoneWalks = walk?.let { rememberZoneWalks(it) } == true
@@ -247,15 +248,10 @@ private fun SiteZonesPage(server: ServerZones, site: TeamSite, place: PlaceReade
         return
     }
 
-    // Only here, with no form, walk or drawing open (a reading closes them), and not while something is signed or sent: read
-    // again by itself once the connection is back. Never [again]: the last answer in words stays.
-    AutoRecover(read?.offline == true && !sending.busy) { version++ }
-    // Only the invitations are missing: the zones, and their buttons, stay as they are.
-    AutoRecover(read?.offline == false && invitations?.offline == true && !sending.busy) { inviteAsk++ }
     AdminPage({ if (!sending.busy) onBack() }, "Zones: ${site.label}", test = TestPage.SITE_ZONES) {
         when {
             read == null -> Status(StatusKind.WAIT, "Reading the zones.")
-            zones == null -> ActionMessage(if (read.offline) StatusKind.NONE else StatusKind.BAD, read.problem ?: "", "Try again", onAct = again)
+            zones == null -> ListedProblem(read, byItself = quiet, again = again)
             else -> {
                 if (read.problem != null) ActionMessage(StatusKind.NONE, read.problem, "Try again", onAct = again)
                 val fresh = read.problem == null && !sending.busy

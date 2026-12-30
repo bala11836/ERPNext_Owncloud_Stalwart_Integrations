@@ -110,8 +110,13 @@ class ZonesScreenTest {
     @Volatile
     private var refused: String? = null
 
+    /** The zones' reading waits here (the test lets it go). */
+    @Volatile
+    private var hold: java.util.concurrent.CountDownLatch? = null
+
     private val reader = Transport { method, args, _ ->
         calls += method
+        if (method == Zones.ZONES) hold?.await(10, java.util.concurrent.TimeUnit.SECONDS)
         if (method in dead) Reply.NoConnection("no signal") else if (method == refused) Reply.Answer(403, fields = mapOf("code" to "not_allowed")) else when (method) {
             ServerAttendance.BOOTSTRAP -> Reply.Answer(200, fields = mapOf("user" to "admin@example.com", "sites" to BOOT, "contract" to contract))
             Zones.ZONES -> Reply.Answer(
@@ -355,6 +360,35 @@ class ZonesScreenTest {
         assertTrue(sent.isEmpty())
     }
 
+    /** A list read before stays on the page, with its time and closed to every step, however often it is tried without a signal. */
+    @Test
+    fun aKeptListStaysDrawnWhileItIsReadAgain() {
+        show()
+        shown("Approve North camp")
+        answers += Reply.Answer(200, fields = mapOf("ok" to "true"))
+        tap("Cancel the invitation of Ravi")
+        dead = setOf(Zones.ZONES, Zones.INVITATIONS)
+        tap("Read the list again")
+        shown("As of")
+        repeat(3) {
+            val before = reads(Zones.ZONES)
+            val gate = java.util.concurrent.CountDownLatch(1)
+            hold = gate // this reading is on its way until the test lets it go
+            // More than one is offered: a pass is left out while the reading before it still ends.
+            compose.waitUntil(WAIT_MS) { if (reads(Zones.ZONES) == before) passNow(); reads(Zones.ZONES) > before }
+            compose.waitForIdle()
+            shown("North camp")
+            absent("Reading the zones.")
+            absent("Approve North camp")
+            hold = null
+            gate.countDown()
+            shown("As of")
+        }
+        dead = emptySet()
+        compose.waitUntil(WAIT_MS) { passNow(); compose.onAllNodesWithText("Approve North camp", substring = true).fetchSemanticsNodes().isNotEmpty() }
+        absent("As of")
+    }
+
     @Test
     fun theSitesAreReadAgainWhenTheConnectionReturns() {
         dead = setOf(ServerAttendance.BOOTSTRAP)
@@ -482,7 +516,7 @@ class ZonesScreenTest {
         absent("Why?")
     }
 
-    /** The invitations are not read again by themselves, so a failure there has its button. */
+    /** The invitations are read again by themselves only without a connection, so another failure there has its button. */
     @Test
     fun invitationsThatDidNotLoadHaveTheirButton() {
         invitationsInstead = Reply.Answer(429)

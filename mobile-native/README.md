@@ -101,7 +101,7 @@ tap leads to a finished screen. This folder currently holds the foundation every
     5 s, 15 s, 60 s and then every 5 minutes while something on screen still fails; at most one every 2 s, nothing
     while locked. A pass reads again what could not be read for the connection (Cockpit and its figures, the bar's
     numbers, Inbox, Tasks, HR, attendance and team, away-day incidents, number checks, other sign-ins, sign-up
-    checks, faces of the team, the admin's Phones, Receivers, People, Settings and Site setup, and Files), asks `request_status` for a check-in or mark whose answer was lost (settled once it
+    checks, faces of the team, the admin's Phones, Receivers, People, Settings and Site setup, Site zones, and Files), asks `request_status` for a check-in or mark whose answer was lost (settled once it
     arrived, never sent twice), and looks for the place again (a rough fix or outside the site: every 3 s for 20 s;
     location off: every 3 s; no fix: at the pass). The waits are shared by all screens: one pass serves every screen,
     and while any screen still fails, all wait the same steps. "Try again" shows only after the fast tries, or after a

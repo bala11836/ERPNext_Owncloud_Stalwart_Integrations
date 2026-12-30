@@ -1597,7 +1597,10 @@ tap leads to a finished screen. This folder currently holds the foundation every
   key, with its own sentence), before the relay or the advert (H24); a fault while starting opens the one-at-a-time
   gate again; the handshake is tested against a computer without the QR code's private key (its frames are never
   accepted) and against a fixed-key vector from an independent Noise library (noiseprotocol 0.3.1;
-  made again with `tools/noise_vector.py`, not run by `checkAll`). Whether the test site's sign-in service
+  made again with `tools/noise_vector.py`, not run by `checkAll`). Under the title a card shows the exact name to type on
+  the computer (P383; the start answer's `signin_user`, never guessed), whole at every text size, or whom to ask when the server
+  has not told it. It is there only before scanning. "Copy" marks the name private for the clipboard; a long press does nothing;
+  Android 12 and older then shows "Copied.", newer ones say it themselves. The name is in no log line. Whether the test site's sign-in service
   accepts a computer signed in through the app's key is not known here.
   Risk notes: (L6) the Bluetooth nearness check proves that the computer heard this phone's advert, not that it is in
   the room: someone with a Bluetooth relay near the phone can forward the advert to a computer far away, and the

@@ -221,6 +221,10 @@ colleague signs the app and we exchange the keys after the development", 1 Decem
   Settings on App Crash Settings (`docs/sop/phone-app-settings.md` step 5).
 - **Cockpit's figures are ERPNext's own Number Cards, read as the person** (owner, 1 December 2026, S7): our call only
   lists which cards a role sees (Cockpit Settings); a Custom card calls only a method the admin listed.
+  With each card the server also says what its list is (27 December 2026): a row opens the whole document only where that
+  document type is decided as an approval, else the rows are plain text; Draft, Submitted or Cancelled stands only where
+  documents can be submitted; a row is named by its title when the person may read that field (its number then stands below it), else by its number, and
+  where the number is only a random code by the figure's name with the day and time.
 - **The phone's stored copy carries no amounts** (owner, 1 December 2026; P141): of Cockpit's figures the app keeps, for
   reading without a connection, only the counts (the card's function is Count). A sum, an average or any function the
   app does not know is read live only; without a connection its row says "Not read" and "No connection. This is read
@@ -246,6 +250,10 @@ colleague signs the app and we exchange the keys after the development", 1 Decem
   carries nothing else, at normal priority (it shows nothing), at most one every 10 seconds; a change inside that
   window gets one more message at the next minute's run, so the last change always reaches the phone. Notices
   marked read on the Desk (the business system's own bell) are at most 60 seconds old in the app.
+- **An answer counts for the call it belongs to** (P410, 28 December 2026): the app acts on it for the person, the
+  sign-in and the kept work the call began with. "Not signed in" (a 401 or a redirect) holds only the document it is about
+  until the outbox's next run (the developer's proposal with P410); after a second one in the same run only the person's own check-ins and check-outs and saves
+  made online are still tried, each document once.
 - **The sign-out names the unsent work it erases, and damaged work is said or asked about** (owner, 23 December 2026;
   P370): the question before the sign-out names what waits: the outbox, how many chat messages, a kept site
   walk, signed fences drawn on the map, a leave request kept as a draft, site entry and exit times, number-check

@@ -4,6 +4,71 @@ What we decided and why, for anyone building a similar setup from scratch.
 Newest first. Each entry: **decision**, **why**, and where it lives. The
 discussion that led to a decision is not repeated here.
 
+### "Sign in on a computer" shows the sign-in name to type — P383 (28 December 2026)
+
+- **Decided:** agreed: the owner, 24 December 2026 (#225, 8032500598 and 8034123876: the three questions of the table 8033442715,
+  "Yes, as written"); the MD, the same day (#225, 8033235366). The table holds every situation and text.
+- **Why:** on the test site a short name was typed on the computer. The computer did not say that it was wrong and refused only
+  later. With the full sign-in name that step worked.
+- **Now:** a card under the title shows the name of the start answer (`signin_user`, P284), and "Copy". The app never guesses a
+  name: when the server has not told it, the card says only "This phone has not been told your sign-in name. Ask your admin for it."
+- **Only before scanning, and only where the computer sign-in is offered:** from the tap on "Scan the computer's code" to the end
+  sentence only the state is seen. A build without it, a tablet and a phone that cannot send over Bluetooth have no card.
+- **The name is personal data:** "Copy" marks it private, so Android's preview does not show it; a long press does nothing, because
+  Android's own copy would not mark it. Android 12 and older may show nothing by itself, so "Copied." comes under the button. The
+  app writes the name to no log line and keeps nothing new: the start answer is kept encrypted, as before.
+- **Known limits:** a changed name is shown after the person's next sign-in. The copied name stays in the phone's clipboard until
+  something else is copied or the phone clears it. A test report's picture of this page (P331) can hold the name.
+- **Not changed:** the server, the sign-in, the keys, the lock, the offline hours, the scan and the switch of P322.
+- **Where:** `mobile-native` `hybrid/ComputerSignInScreen.kt` (`SignInNameCard`), `AppFrame.kt`, `MainActivity.kt`, core `SignIn.kt`
+  (`signinUser`); SOP `docs/sop/second-devices.md`; tests `p383*` in `ComputerSignInScreenTest` and
+  `SigningOutTest`, `CockpitFrameTest`, `SignInTest`. AI-assisted by Claude Code.
+
+### Phone app: answers are matched to the call they belong to — P410 (28 December 2026)
+
+- **Decided:** P410, 28 December 2026. The app acts on an answer for the person, the sign-in and the kept work
+  its call began with. The look and the act are one step. This holds for leave, tasks, chat, mail, the
+  faces on the phone, the send-only token, the background sending and its check of what waits, and the site entry and exit times.
+- **The server's order to delete the faces** is obeyed for the person whose call it answers, also after a lock or when the same person signed in again.
+- **The send-only token (B1):** a request for one ends the token held only when the server refuses it by its own code (such as
+  `phone_only` or `key_suspended`), or answers with success and a token that cannot be read. After any other answer, or none,
+  the token held stays and the next start asks again.
+- **"Not signed in" as the answer to a leave request** (a 401 or a redirect) says nothing about the leave: the request stays on the phone
+  and is asked about under its request ID before it is sent again.
+- **"Not signed in" in the outbox of the open app** (the developer's proposal, part of this change) holds only the document it is about until the next run. After a second one in
+  the same run only the person's own check-ins and check-outs (kept one day) and saves made online (kept minutes) are still tried,
+  each document once.
+- **Once "Sign out" is confirmed** no new site walk, leave request or fence drawn on the map is taken, and none is sent; what
+  was kept stays for the wipe. "Nothing was sent" is said of them only when no call of theirs can have begun.
+- **While the phone's key store does not answer** it is not known what the background sending's own store holds. Nothing is sent on a
+  look at the send-only token that gets no answer, and the token, the copies, the site plan and the site entries that wait stay. A pass
+  in which any opening got no answer is not finished and comes back; the system's growing pauses (up to 5 hours) hold it
+  back. The open app goes on: every kept item is asked about under its request ID before it is sent.
+- **A send key that is lost, or a list that is damaged,** is told apart from that. The key is lost only when the key store says so
+  at two looks 300 ms apart: not found, destroyed, damaged for good, or it did not lock what is kept. Any other error is a passing
+  fault. As before, the open app then empties that store when its list of copies does not open, with the site plan and the site
+  entries that wait in it, and the next start asks for a new token; the outbox keeps its items.
+- **A new send-only token that could not be written** because the key store does not answer: the server has ended the one kept, so it is
+  marked and not used any more, and its refusal takes nothing away. What waits stays, and the next start asks for a token again.
+  On a full phone the mark may not be written either. It then holds only until the app's process ends; after that the old token is
+  used and refused, and the site entries that wait are lost.
+- **Site entries that wait can still be lost** when the server has ended the token kept and the app does not know it: the answer with
+  the new one is lost on the way, the app stops between that answer and the mark, or a background pass is refused while that
+  answer is on its way. The refusal then takes them, as before this change. The outbox keeps its items.
+- **Known limits:** a key that is broken for good, but that Android reports as any other fault (a corrupted key before Android 13, or
+  one that shows it only at its use), counts as not answering, however long. The background sending, its check of what waits
+  and the site times then stay off and nobody is told; the open app still sends its items. Before this change the open app
+  emptied that store when its list of copies did not open, which healed this too. Proposed by the developer's agent, not decided:
+  when the store gave no answer at three unlocked starts in a row, the first at least a day ago, the open app empties it once as
+  before. Only site entries that still wait there would be lost.
+- **Also:** not tried on a real phone. A crossing of a site's edge while the key store does not answer is not noted. After a
+  restart of the phone in that state the site circles are registered again at the next start answer.
+- **Why:** one rule for every call: an answer counts for the call it belongs to; and what has the shortest time to be sent does not wait for the rest.
+- **Where:** no manual step: the app does it by itself. `mobile-native` `ServerHr.kt` (`WorkOwner`), `ServerTasks.kt`, `ServerAttendance.kt`
+  (`faceOrder`), `SendSafe.kt` (`ifStill`), `SendJob.kt`, `WaitCheck.kt`, `FenceWatch.kt`, `ChatLink.kt`, `MailLink.kt`, `PhoneFaces.kt`, `TeamMarks.kt`,
+  `OwnFaceKeep.kt`, `Account.kt`, `OutboxStore.kt`, core `Outbox.kt` (OB5); guides `docs/guides/phone-app.md` and
+  `docs/guides/device-and-presence.md`; tests beside each file. AI-assisted by Claude Code.
+
 ### Phone app: a chat room is read back after a gap — P406 (27 December 2026)
 
 - **Decided:** agreed: the owner, 27 December 2026 (#225, comment 8119398639, from his agent: "go"), with the table of texts of

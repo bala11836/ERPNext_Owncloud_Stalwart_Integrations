@@ -638,7 +638,7 @@ class OtherApprovalsTest {
         // Only a claim needs it.
         assertFalse(item("facts" to listOf(claimed)).factsMissing)
         // Nothing left to offer: the page says why; a rejected claim (one line, no action) keeps its own sentence.
-        assertEquals(OtherApprovals.AMOUNT_MISSING, OtherApprovals.notHere(claim("facts" to listOf(claimed), "actions" to listOf("Approve"))))
+        assertEquals(OtherApprovals.AMOUNT_UNREAD, OtherApprovals.notHere(claim("facts" to listOf(claimed), "actions" to listOf("Approve"))))
         assertEquals("You cannot decide this one now. If you think you should, ask your admin.", OtherApprovals.notHere(claim("facts" to listOf(claimed), "actions" to emptyList<String>())))
     }
 

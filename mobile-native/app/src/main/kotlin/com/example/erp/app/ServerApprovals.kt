@@ -491,7 +491,7 @@ private fun Shown(
         // b129: the look and the actions are in the bar at the foot of the page.
         else -> {
             // P28: why only a reject is offered.
-            if (item.factsMissing) Notice(StatusKind.INFO, OtherApprovals.AMOUNT_MISSING)
+            if (item.factsMissing) Notice(StatusKind.INFO, OtherApprovals.AMOUNT_UNREAD)
             Text("Its lines, taxes and attachments are in the whole document.", style = MaterialTheme.typography.bodyMedium, color = Look.Muted)
             document()
             // P311 (SignedDecision SD16): how this kind behaves without signal, from the server's hours, before the fingerprint.

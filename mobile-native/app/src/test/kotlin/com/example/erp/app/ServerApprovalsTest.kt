@@ -1698,7 +1698,7 @@ class ServerApprovalsTest {
     @Test
     fun p28_aDamagedAmountLeavesOnlyTheReject() {
         openClaim(claimed, fact("total_sanctioned_amount", "Granted", "a lot"))
-        shown(OtherApprovals.AMOUNT_MISSING)
+        shown(OtherApprovals.AMOUNT_UNREAD)
         absent("Claimed")
         absent("Amount: ")
         look()
@@ -1714,7 +1714,7 @@ class ServerApprovalsTest {
     fun p28_aClaimWithoutItsGrantedAmountOffersNoApprove() {
         openClaim(claimed)
         shown("Claimed: ₹1,50,000.00")
-        shown(OtherApprovals.AMOUNT_MISSING)
+        shown(OtherApprovals.AMOUNT_UNREAD)
         look()
         shown("Reject with your fingerprint")
         absent("Approve with your fingerprint")
@@ -1726,7 +1726,7 @@ class ServerApprovalsTest {
         openItem(claim.first, About.PETTY_CASH)
         shown("Amount: ₹1,50,000.00")
         absent("Claimed")
-        absent(OtherApprovals.AMOUNT_MISSING)
+        absent(OtherApprovals.AMOUNT_UNREAD)
         look()
         shown("Approve with your fingerprint")
         shown("Reject with your fingerprint")

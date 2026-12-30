@@ -48,7 +48,7 @@ import java.time.LocalDateTime
  * | P26 | P173, R11: the web decides nothing (web sessions are `phone_only`) | no sentence sends anyone to the web; the whole document (`ApprovalDocument`) opens in the app |
  * | P21 | `approval` refused                                           | `not_allowed`/404: may be decided already; `own_screen`/`no_workflow`: nothing to decide here (the whole document opens in the app); signed out: sign in again; unreadable: Try again |
  * | P27 | `facts` (a list: `field`, `label`, `type`, `value`, `currency`) | every entry in the server's order, by the server's label, each amount exact (as P5); the headline figure then carries no word of the app's own |
- * | P28 | `facts` with an entry that cannot be read, or an Expense Claim whose `facts` carry no `total_sanctioned_amount` | no action but a reject ([withheld]), and why ([AMOUNT_MISSING]); a damaged list shows no entry, never a shorter one |
+ * | P28 | `facts` with an entry that cannot be read, or an Expense Claim whose `facts` carry no `total_sanctioned_amount` | no action but a reject ([withheld]), and why ([AMOUNT_UNREAD]); a damaged list shows no entry, never a shorter one |
  * | P29 | no `facts` (an older server, every other type)                | the page as before                                                 |
  * | P22 | `others`                                                     | "Also waiting for: <names>" (names only, never a user ID)          |
  */
@@ -175,6 +175,9 @@ object OtherApprovals {
      * read the amount field). The normal path is the amount, sent for every money type (P238).
      */
     const val AMOUNT_MISSING = "The company system did not send this document's amount, so it cannot be approved on the phone yet."
+
+    /** P28: one of the amounts the server sent cannot be read, or the claim came without the amount it grants. */
+    const val AMOUNT_UNREAD = "An amount can't be read, so this can't be approved."
 
     /** P6b: the last guard for an amount without its currency: never shown as rupees, never decided. */
     const val CURRENCY_MISSING = "The company system did not send the currency of this amount to you, so it cannot be decided. Ask your admin to let your role read the currency."
@@ -342,7 +345,7 @@ object OtherApprovals {
     /** P4, P6, P8, P28: why no button is offered; null when at least one of the server's actions is. */
     fun notHere(item: OtherItem): String? = blocked(item) ?: when {
         item.actions.isEmpty() -> "You cannot decide this one now. If you think you should, ask your admin."
-        offered(item).isEmpty() -> AMOUNT_MISSING
+        offered(item).isEmpty() -> AMOUNT_UNREAD
         else -> null
     }
 

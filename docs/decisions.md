@@ -4,6 +4,22 @@ What we decided and why, for anyone building a similar setup from scratch.
 Newest first. Each entry: **decision**, **why**, and where it lives. The
 discussion that led to a decision is not repeated here.
 
+### An approval shows every amount the server names, above Approve — P118 (30 December 2026)
+
+- **Decided:** agreed: the owner, 29 December 2026; the MD, 30 December 2026.
+- **Why:** an approver may grant less than was claimed. With one amount on the page nobody could see which of the two it was.
+- **Now:** when the server's `approval` carries `facts` (a list of `field`, `label`, `type`, `value`, `currency`), the page shows every
+  entry in the server's order, by the server's label, exact and in the Indian form. The app counts on no number of entries and
+  shows no field's name. The headline figure (`amount`) then has no word of the app's own beside it: only the server knows what it stands for.
+- **No Approve** when an entry cannot be read, or when an Expense Claim's `facts` carry no granted amount (`total_sanctioned_amount`, the
+  one field looked for by its name). The page says why, and a reject stays. Which action is a reject comes from the server's `intents`;
+  a server that sends none is asked by ERPNext's own action code `Reject`. Every other action is held back.
+- **No `facts`** (an older server, every other document type): the page is as before. No server on main sends `facts` yet.
+- **Alternatives not taken:** fixed fields for the claimed and the granted amount (taxes and advances add more entries); showing the
+  entries that can be read beside one that cannot (a shorter list would pass for the whole).
+- **Where:** `mobile-native` core `OtherApprovals.kt` (rows P27 to P29), `ServerApprovals.kt`; tests `p27*`, `p28*`, `p29*` in
+  `OtherApprovalsTest` and `ServerApprovalsTest`. AI-assisted by Claude Code.
+
 ### "Sign in on a computer" shows the sign-in name to type — P383 (28 December 2026)
 
 - **Decided:** agreed: the owner, 24 December 2026 (#225, 8032500598 and 8034123876: the three questions of the table 8033442715,

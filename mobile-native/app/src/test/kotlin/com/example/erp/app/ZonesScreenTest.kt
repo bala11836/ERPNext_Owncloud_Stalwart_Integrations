@@ -350,8 +350,7 @@ class ZonesScreenTest {
         waitFor(Why.NO_CONNECTION.sentence)
         val before = reads(Zones.ZONES)
         dead = emptySet()
-        passNow()
-        shown("Ravi")
+        compose.waitUntil(WAIT_MS) { passNow(); compose.onAllNodesWithText("Ravi", substring = true).fetchSemanticsNodes().isNotEmpty() }
         assertEquals("the zones stood there: not read again", before, reads(Zones.ZONES))
         val invites = reads(Zones.INVITATIONS)
         passNow()
@@ -377,8 +376,8 @@ class ZonesScreenTest {
             // More than one is offered: a pass is left out while the reading before it still ends.
             compose.waitUntil(WAIT_MS) { if (reads(Zones.ZONES) == before) passNow(); reads(Zones.ZONES) > before }
             compose.waitForIdle()
+            absent("Reading the zones.") // at once: [shown] waits, and would outlast the reading
             shown("North camp")
-            absent("Reading the zones.")
             absent("Approve North camp")
             hold = null
             gate.countDown()
@@ -386,6 +385,24 @@ class ZonesScreenTest {
         }
         dead = emptySet()
         compose.waitUntil(WAIT_MS) { passNow(); compose.onAllNodesWithText("Approve North camp", substring = true).fetchSemanticsNodes().isNotEmpty() }
+        absent("As of")
+    }
+
+    /** The invitations alone without a signal: the kept ones say from when they are, and none can be cancelled. */
+    @Test
+    fun keptInvitationsSayTheirTimeAndAreClosed() {
+        show()
+        shown("Approve North camp")
+        answers += Reply.Answer(200, fields = mapOf("ok" to "true"))
+        tap("Cancel the invitation of Ravi")
+        dead = setOf(Zones.INVITATIONS)
+        tap("Read the list again")
+        shown("Approve North camp")
+        shown("As of")
+        shown("Ravi")
+        absent("Cancel the invitation of Ravi")
+        dead = emptySet()
+        compose.waitUntil(WAIT_MS) { passNow(); compose.onAllNodesWithText("Cancel the invitation of Ravi", substring = true).fetchSemanticsNodes().isNotEmpty() }
         absent("As of")
     }
 

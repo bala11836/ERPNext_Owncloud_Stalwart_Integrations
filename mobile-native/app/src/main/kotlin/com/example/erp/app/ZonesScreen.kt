@@ -301,9 +301,10 @@ private fun Invitations(site: TeamSite, read: Listed<List<WalkInvitation>>?, fre
         list.isEmpty() -> Text("No open invitation.", style = MaterialTheme.typography.bodyLarge, color = Look.Muted)
         else -> {
             val now = LocalDateTime.now()
+            if (read.problem != null) Status(StatusKind.NONE, read.problem)
             for (one in list) {
                 RowCard(R.drawable.ic_person, one.to, Zones.invitationLine(one, now), pill = StatusKind.WAIT to "Open")
-                if (fresh) OutlineButton("Cancel the invitation of ${one.to}", {
+                if (fresh && read.problem == null) OutlineButton("Cancel the invitation of ${one.to}", {
                     sending.send("Cancel the walk invitation of ${one.to} at ${site.label}", "Cancel a walk invitation", Zones.CANCEL_INVITE, mapOf("token" to one.name)) {
                         "Cancelled. The invitation can no longer be used."
                     }

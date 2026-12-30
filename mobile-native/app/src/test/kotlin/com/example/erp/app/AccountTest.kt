@@ -365,6 +365,25 @@ class AccountTest {
         assertFalse("the sign-in's report thread has ended", it.isAlive)
     }
 
+    /**
+     * The two background jobs that a start answer begins for a person with face work have ended, so each of their requests was
+     * asked and answered: the phone's face check (PhoneFaces.contact), then the face files it begins (FaceFiles.start). Waited
+     * for by the end of the jobs, not by their requests: how many they ask depends on whether the app opened before they ran.
+     */
+    private fun faceReadsDone(server: Pretend) {
+        fun ended(job: String, of: Class<*>) {
+            val line = of.getDeclaredField("worker").apply { isAccessible = true }.get(null) as java.util.concurrent.ExecutorService
+            try {
+                line.submit(Runnable {}).get(10, java.util.concurrent.TimeUnit.SECONDS) // one thread: its turn comes when what was begun before has ended
+            } catch (e: java.util.concurrent.TimeoutException) {
+                throw AssertionError("the sign-in's $job had not ended after 10 s; asked so far: ${server.asked}", e)
+            }
+        }
+        // Twice: a check asked for while an earlier one runs is put in line by that one, perhaps behind the first turn.
+        repeat(2) { ended("face check", com.example.erp.face.PhoneFaces::class.java) }
+        ended("face files", com.example.erp.face.FaceFiles::class.java)
+    }
+
     /** The server ends the sign-in: it accepts no token and renews none. The next call finds out. */
     private fun serverEndsIt(server: Pretend, account: Account) {
         server.valid.clear()
@@ -3424,6 +3443,33 @@ class AccountTest {
         assertFalse(kept(account, ServerHr.DRAFT, keptLeave))
     }
 
+    /**
+     * From the tap that confirms "Sign out": no new site walk, leave request or drawn fence is taken, and none of them leaves
+     * the phone; what was kept stays as it was for the wipe. The write is refused before a call, so "nothing was sent" is true.
+     */
+    @Test
+    fun onceASignOutIsConfirmedNoNewWalkLeaveRequestOrFenceIsTaken() = Pretend().use { server ->
+        OutboxStoreTest.newStore()
+        val account = signedInAndOpen(server)
+        until("the start answer is used") { account.door is Door.In }
+        keepWalkAndLeave(account)
+        val sends = listOf(com.example.erp.core.LeaveSend.APPLY, com.example.erp.core.BoundaryWalk.START, com.example.erp.core.DrawnFence.PROPOSE)
+        fun sent() = server.requests.count { request -> sends.any { request.path.endsWith(it) } }
+        signOutAsked(true)
+        try {
+            for (name in listOf(ServerWalk.KEPT, ServerHr.DRAFT, ServerWalk.DRAWN)) assertFalse(name, kept(account, name, "new"))
+            for (method in sends) assertEquals(method, 401, (account.transport.call(method, emptyMap(), callId) as Reply.Answer).status)
+            val hr = ServerHr(account.reader, account.transport, Tracer(), loadDraft = { null }, saveDraft = { text -> text != null && kept(account, ServerHr.DRAFT, text) })
+            val day = java.time.LocalDate.of(2026, 12, 28)
+            assertEquals(LeaveAnswer(false, ServerHr.NOT_SEALED), hr.ask(com.example.erp.core.LeaveForm("Casual Leave", day, day), "req-leave-0000000002", "EMP-A"))
+            assertEquals("no call began", 0, sent())
+            assertEquals(listOf<String?>(keptWalk, keptLeave, null), listOf(ServerWalk.KEPT, ServerHr.DRAFT, ServerWalk.DRAWN).map(::stored))
+        } finally {
+            signOutAsked(false)
+        }
+        assertTrue("without the mark it is taken", kept(account, ServerWalk.DRAWN, "{}"))
+    }
+
     /** P370 with SD22: an admin change the server takes only within minutes goes with the erase and is counted; its page's next try sends nothing. */
     @Test
     fun p370_anAdminChangeBetweenItsTriesGoesWithTheEraseAndIsNotSentAgain() {
@@ -3904,6 +3950,33 @@ class AccountTest {
         account.start()
         assertEquals(listOf(com.example.erp.core.Outbox.erasedWords(2)), OutboxStore.of(app).told.map { it.sentence })
         assertEquals(0, unsaid())
+    }
+
+    /** `no_access`: what goes with it goes under the account's lock, to the last (here chat, held up). */
+    @Test
+    fun theAccountsRefusalHoldsTheLockToTheLast() = Pretend().use { server ->
+        OutboxStoreTest.newStore()
+        val account = signedInAndOpen(server)
+        until("the start answer is used") { account.door is Door.In }
+        Account.countWaitMs = countWaitBefore
+        server.bootstrapStatus = 403
+        server.bootstrapCode = "no_access"
+        val (held, go) = java.util.concurrent.CountDownLatch(1) to java.util.concurrent.CountDownLatch(1)
+        val holder = thread { synchronized(ChatStore) { held.countDown(); go.await() } }
+        held.await()
+        val refusal = thread { account.start() }
+        val next = java.util.concurrent.CountDownLatch(1)
+        try {
+            until("the start answer goes", 20_000) { Safe(app).sealed(Account.START) == null }
+            thread { synchronized(account) { next.countDown() } }
+            assertFalse("the lock is held", next.await(2, java.util.concurrent.TimeUnit.SECONDS))
+        } finally {
+            go.countDown()
+            holder.join()
+            refusal.join(20_000)
+        }
+        assertTrue("and then free", next.await(20, java.util.concurrent.TimeUnit.SECONDS))
+        assertEquals(Door.Stuck(erased(com.example.erp.core.Outbox.UNCOUNTED), retry = false), account.door)
     }
 
     @Test
@@ -8227,11 +8300,12 @@ class AccountTest {
         server.boot = bootWith(7, hr = false)
         val account = signedInAndOpen(server)
         until("in") { account.door is Door.In }
+        faceReadsDone(server) // begun by the sign-in, while the app was not locked
         Session.lock()
         val before = server.requests.size
         account.accessAlert()
         account.transport.call(ping, emptyMap(), callId)
-        assertEquals("a locked app sends nothing", before, server.requests.size)
+        assertEquals("a locked app sends nothing", emptyList<String>(), server.asked.drop(before)) // names what came late
         server.boot = bootWith(8, hr = true)
         Session.open(ByteArray(32) { 7 })
         assertTrue(account.opened())

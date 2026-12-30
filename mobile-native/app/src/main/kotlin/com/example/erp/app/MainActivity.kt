@@ -122,7 +122,7 @@ class MainActivity : FragmentActivity() {
     private val keptReader by lazy { copies.around(account.reader) }
 
     /** Attendance through the signed-in connection; offered only while someone is signed in. */
-    private val serverAttendance by lazy { ServerAttendance(keptReader, account.transport, account.tracer, withdrawFace = { com.example.erp.face.FaceKit.withdraw(applicationContext) }, kept = account::keptStart, picture = account::picture) }
+    private val serverAttendance by lazy { ServerAttendance(keptReader, account.transport, account.tracer, withdrawFace = { faceOrder(applicationContext) }, kept = account::keptStart, picture = account::picture) }
 
     /** Inbox through the signed-in connection; offered only while someone is signed in. */
     // R11: an approval's attachments come through the same file lane as Drive's.
@@ -1218,6 +1218,7 @@ class MainActivity : FragmentActivity() {
                         newerServer = (now as? Door.In)?.newerServer == true,
                         // The name the server gave at sign-in, for the letters on Cockpit's account button (never the user ID).
                         person = (now as? Door.In)?.person?.shownName,
+                        signinUser = (now as? Door.In)?.person?.signinUser,
                         // P387: Chat and Mail only in test builds and the phone test's release; a production release has neither.
                         chat = if (now is Door.In && BuildConfig.CHAT_AND_MAIL) {
                             ChatHere(chatLink, chatVersion, start = ::startChat, walk = oneSignIn.tapped(OneSignIn.Service.CHAT) { request, done -> asserts(SIGN_IN_TO_CHAT, request, done) }, hiddenIn = account::copiesHiddenInMs)

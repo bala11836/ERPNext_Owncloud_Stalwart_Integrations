@@ -250,9 +250,12 @@ object ChatStore {
      * C24: the chat server is told afterwards ([goodbye]); a chat alert still shown goes, and that can fail without
      * stopping anything here.
      */
-    fun forget(context: Context): Boolean {
+    fun forget(context: Context): Boolean = forget(context, null) == true
+
+    /** [forget], only while no wipe came since [seen] (null: always); null when one came: the call does not match what is here. */
+    internal fun forget(context: Context, seen: Int?): Boolean? {
         val goodbye = goodbye(context) // before this store's lock (see there)
-        val done = emptied(context)
+        val done = emptied(context, seen) ?: return null
         goodbye()
         runCatching { AlertCenter.receive(context, mapOf("kind" to "read", "what" to "chat"), tell = false) }
         return done
@@ -260,7 +263,8 @@ object ChatStore {
 
     /** [forget]'s own part, under this store's lock: it never opens the safe, only takes out of it. */
     @Synchronized
-    private fun emptied(context: Context): Boolean {
+    private fun emptied(context: Context, seen: Int?): Boolean? {
+        if (seen != null && wipes != seen) return null
         wipes++
         unsent.clear()
         close()
@@ -457,7 +461,7 @@ class ChatLink(
         synchronized(ChatStore) {
             if (ChatStore.wipes != seen) return gate
             if (ChatStore.client() == null) {
-                val client = connect(ChatOpen(ChatStore.dir(app), key, session, roots, ::renewed, ::endedByServer, ChatStore.shutting()))
+                val client = connect(ChatOpen(ChatStore.dir(app), key, session, roots, { renewed(it, seen) }, { endedByServer(seen) }, ChatStore.shutting()))
                 if (ChatStore.wipes != seen) {
                     client.close() // a wipe came while it was made
                     return gate
@@ -638,20 +642,28 @@ class ChatLink(
         return true
     }
 
-    /** C11: the library renewed the token; written to the safe or chat pauses. Never written anywhere else. */
+    /**
+     * C11: the library renewed the token; written to the safe or chat pauses. Never written anywhere else. Matched
+     * by [seen], the count of wipes when that client was opened: with another count nothing is written or paused.
+     */
     @Synchronized
-    fun renewed(session: ChatSession): Boolean {
-        if (safe.put(ChatStore.SESSION, session.sealed())) return true
-        storageFull = true
-        gate = ChatGate.PAUSED
-        ChatStore.close()
+    fun renewed(session: ChatSession, seen: Int): Boolean {
+        // The locks of [signedIn], in its order: the look at the count and the write are one step.
+        val kept = Session.withKey { synchronized(ChatStore) { ChatStore.wipes == seen && safe.put(ChatStore.SESSION, session.sealed()) } }
+        if (kept == true) return true
+        synchronized(ChatStore) {
+            if (ChatStore.wipes != seen) return false
+            storageFull = true
+            gate = ChatGate.PAUSED
+            ChatStore.close()
+        }
         return false
     }
 
-    /** C10: the chat server refused the renewal: chat only is wiped; the rest of the app is untouched. */
+    /** C10: the chat server refused the renewal: chat only is wiped; the rest of the app is untouched. [seen]: as [renewed]. */
     @Synchronized
-    fun endedByServer() {
-        ChatStore.forget(app)
+    fun endedByServer(seen: Int) {
+        if (ChatStore.forget(app, seen) == null) return
         ended = true
         gate = ChatGate.ENDED
     }

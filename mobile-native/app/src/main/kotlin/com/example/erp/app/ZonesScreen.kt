@@ -292,6 +292,7 @@ private fun Invitations(site: TeamSite, read: Listed<List<WalkInvitation>>?, fre
     Eyebrow("Walk invitations")
     Text("Open invitations to walk this site. Cancel one that is no longer needed.", style = MaterialTheme.typography.bodyMedium, color = Look.Muted)
     val list = read?.value
+    if (list != null && read.problem != null) Status(StatusKind.NONE, read.problem) // also over a kept empty list
     when {
         read == null -> Status(StatusKind.WAIT, "Reading the invitations.")
         list == null -> {
@@ -301,7 +302,6 @@ private fun Invitations(site: TeamSite, read: Listed<List<WalkInvitation>>?, fre
         list.isEmpty() -> Text("No open invitation.", style = MaterialTheme.typography.bodyLarge, color = Look.Muted)
         else -> {
             val now = LocalDateTime.now()
-            if (read.problem != null) Status(StatusKind.NONE, read.problem)
             for (one in list) {
                 RowCard(R.drawable.ic_person, one.to, Zones.invitationLine(one, now), pill = StatusKind.WAIT to "Open")
                 if (fresh && read.problem == null) OutlineButton("Cancel the invitation of ${one.to}", {

@@ -174,6 +174,7 @@ class ZonesScreenTest {
         reach(compose.onAllNodesWithText(text, substring = true)[0]).assertIsDisplayed()
     }
     private fun absent(text: String) = assertEquals(text, 0, compose.onAllNodesWithText(text, substring = true).fetchSemanticsNodes().size)
+    private fun gone(text: String) = compose.waitUntil(WAIT_MS) { passNow(); compose.onAllNodesWithText(text, substring = true).fetchSemanticsNodes().isEmpty() }
     private fun type(label: String, text: String) {
         waitFor(label)
         val field = reach(compose.onNode(hasSetTextAction() and hasText(label, substring = true)))
@@ -385,7 +386,7 @@ class ZonesScreenTest {
         }
         dead = emptySet()
         compose.waitUntil(WAIT_MS) { passNow(); compose.onAllNodesWithText("Approve North camp", substring = true).fetchSemanticsNodes().isNotEmpty() }
-        absent("As of")
+        gone("As of") // the zones and the invitations are two readings
     }
 
     /** The invitations alone without a signal: the kept ones say from when they are, and none can be cancelled. */
@@ -403,7 +404,23 @@ class ZonesScreenTest {
         absent("Cancel the invitation of Ravi")
         dead = emptySet()
         compose.waitUntil(WAIT_MS) { passNow(); compose.onAllNodesWithText("Cancel the invitation of Ravi", substring = true).fetchSemanticsNodes().isNotEmpty() }
-        absent("As of")
+        gone("As of") // the zones and the invitations are two readings
+    }
+
+    /** A kept list without a single invitation says from when it is too. */
+    @Test
+    fun aKeptEmptyInvitationsListSaysItsTime() {
+        invitationsInstead = Reply.Answer(200, fields = mapOf("ok" to "true", "invitations" to "[]"))
+        show()
+        shown("No open invitation.")
+        answers += Reply.Answer(200, fields = mapOf("ok" to "true"))
+        tap("Approve North camp")
+        type(Zones.REASON_LABEL, "Checked on the map")
+        tap("Approve with your fingerprint")
+        dead = setOf(Zones.INVITATIONS)
+        tap("Back to the zones")
+        shown("As of")
+        shown("No open invitation.")
     }
 
     @Test

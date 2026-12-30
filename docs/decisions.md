@@ -16341,14 +16341,16 @@ check themselves in keep their existing workflows.
     refusal before the server named who signs in does not say it, so the kept number is never said to another person (see "Known limits" for the work itself).
   - **The sign-out question** reads what waits off the main thread, each store once. Meanwhile it says "Loading…" and
     "Sign out" cannot be tapped; "Cancel" can. After 5 seconds without an answer it says that what waits could not be counted
-    or read, and "Sign out" works, so a phone that does not answer never keeps a person signed in.
+    or read, and "Sign out" works, so a phone that does not answer never keeps a person signed in. The 5 seconds are one
+    limit for the whole wait: a change meanwhile does not start them anew, and an answer that comes later still shows.
   - **Chat messages:** named by how many: what was typed and not queued yet, and the chat library's own queue, never a
     word of them. Chat's store opens only when the person opens Chat, so the queue's number is also kept on the phone, in
     chat's own folder: a number only, in the clear, never a word, a room or a person. A message can start to wait only while
     Chat is open (no reply from an alert, no share into chat), so the number is written before a message enters the queue and
     again when one was sent or removed. An app stopped in between leaves it too high, never too low, and chat's next opening
     puts it right. A chat that closes (the app locks) while a message is handed over counts that message too: the library may
-    have stored it. Only a message the library refused is taken off the number. With 0 nothing is said. The question says "could not be counted" only when the number is missing (Chat not
+    have stored it. Only a message the library refused is taken off the number. While Chat is
+    open the higher of the two numbers counts, so a message just handed over is not left out. With 0 nothing is said. The question says "could not be counted" only when the number is missing (Chat not
     opened since this update; a sign-in on a new store notes 0, P392) or cannot be read or written. The number goes with the folder, so with
     every wipe and every ending that erases chat; no step of the wipe was added. Not taken: asking the library at the question.
     It needs its whole client opened on the store, starts the sending of what waits, and may not run past the offline hours.

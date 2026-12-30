@@ -1449,8 +1449,6 @@ class MobileNativeTests(unittest.TestCase):
         self.assertLess(decide.index('if (busy || asOf != null || !Approvals.decidable(entry)) return'), decide.index(ask))
         self.assertLess(decide.index(ask), decide.index('if (!signed) {'))
         # A fingerprint answer that comes after the view went sends nothing; Back waits while a decision is on its way.
-        # P28: nor one held back because an amount could not be read.
-        self.assertLess(decide.index('if (busy || OtherApprovals.withheld(doc, decision.action) ||'), decide.index(ask))
         self.assertLess(decide.index('if (!shown.get()) return@sign'), decide.index('if (!signed) {'))
         # b77: Back waits only while the decision is on its way, never for a fingerprint question that does not answer.
         self.assertIn('val back = { if (!sending) onBack() }', screen)

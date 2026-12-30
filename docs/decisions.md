@@ -17,8 +17,8 @@ discussion that led to a decision is not repeated here.
 - **No `facts`** (an older server, every other document type): the page is as before. No server on main sends `facts` yet.
 - **Alternatives not taken:** fixed fields for the claimed and the granted amount (taxes and advances add more entries); showing the
   entries that can be read beside one that cannot (a shorter list would pass for the whole).
-- **Where:** `mobile-native` core `OtherApprovals.kt` (rows P27 to P29), `ServerApprovals.kt`; tests `p27*`, `p28*`, `p29*` in
-  `OtherApprovalsTest` and `ServerApprovalsTest`. AI-assisted by Claude Code.
+- **Where:** `mobile-native` core `OtherApprovals.kt` (rows P27 to P29), `ServerApprovals.kt`; guide
+  `docs/guides/phone-app.md`; tests `p27*`, `p28*`, `p29*` in `OtherApprovalsTest` and `ServerApprovalsTest`. AI-assisted by Claude Code.
 
 ### "Sign in on a computer" shows the sign-in name to type — P383 (28 December 2026)
 
